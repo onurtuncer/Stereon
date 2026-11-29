@@ -5,7 +5,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-
 #include <memory>
 #include <print>
 
@@ -19,8 +18,8 @@ constexpr Vec3 X{1, 0, 0};
 constexpr Vec3 Y{0, 1, 0};
 constexpr Vec3 Z{0, 0, 1};
 
-// Each example deliberately passes one missing operand. Report its diagnostic
-// and check the category, so an unrelated failure cannot pass the example.
+/// Each example deliberately passes one missing operand. Report its diagnostic
+/// and check the category, so an unrelated failure cannot pass the example.
 template <typename T>
 bool MissingOperand(const Result<T>& result)
 {
@@ -31,6 +30,8 @@ bool MissingOperand(const Result<T>& result)
     return result.error().GetCode() == ErrorCode::InvalidInput;
 }
 
+/// Two lines: a missing operand, apart, meeting at one point, and coincident
+/// over a shared interval in the same direction.
 bool CurveCurve(const Context& ctx)
 {
     const Curve line{Line{Point3{}, X}};
@@ -42,12 +43,14 @@ bool CurveCurve(const Context& ctx)
     const bool missing = MissingOperand(Intersect(line, Curve{}, ctx));
     const bool disjoint = separate && separate->IsEmpty();
     const bool onePoint = meeting && meeting->Points.size() == 1 && meeting->Overlaps.empty();
-    const bool sharedInterval = coincident && !coincident->IsEmpty() && coincident->Points.empty() &&
-                                coincident->Overlaps.size() == 1 &&
+    const bool sharedInterval = coincident && !coincident->IsEmpty() &&
+                                coincident->Points.empty() && coincident->Overlaps.size() == 1 &&
                                 coincident->Overlaps.front().SameDirection;
     return missing && disjoint && onePoint && sharedInterval;
 }
 
+/// A line against the unit sphere: a missing operand, apart, tangent at one
+/// decided point, crossing at two, and a line lying in a plane as an overlap.
 bool CurveSurface(const Context& ctx)
 {
     const Surface sphere{Sphere{Point3{}, 1, X, Y}};
@@ -60,12 +63,9 @@ bool CurveSurface(const Context& ctx)
     const Curve line{Line{Point3{}, X}};
     const auto contained = Intersect(line, Surface{Plane{Point3{}, X, Y}}, ctx);
 
-    // Check Decided before relying on the point's contact classification.
-    const auto decidedCrossing = [](const CurveSurfacePoint& point) {
-        return point.Decided && point.Contact == ContactType::Crossing;
-    };
     const bool missing = MissingOperand(Intersect(Curve{}, sphere, ctx));
     const bool disjoint = separate && separate->IsEmpty();
+    // Check Decided before relying on the point's contact classification.
     const auto decidedAs = [](const CurveSurfacePoint& point, ContactType contact) {
         return point.Decided && point.Contact == contact;
     };
@@ -79,6 +79,9 @@ bool CurveSurface(const Context& ctx)
     return missing && disjoint && touches && crosses && liesInPlane;
 }
 
+/// The xy plane: a missing operand, a parallel plane apart, a crossing plane
+/// along one branch, a sphere touching at an isolated point, and itself
+/// coincident over an exact shared area.
 bool SurfaceSurface(const Context& ctx)
 {
     const Surface xy{Plane{Point3{}, X, Y}};
@@ -93,19 +96,23 @@ bool SurfaceSurface(const Context& ctx)
     const bool isolated = touching && touching->Points.size() == 1 && touching->Branches.empty();
     const bool crosses = crossing && crossing->Points.empty() && crossing->Branches.size() == 1 &&
                          crossing->Branches.front().Contact == ContactType::Crossing;
-    const bool sharedArea = coincident && !coincident->IsEmpty() && coincident->Overlaps.size() == 1 &&
+    const bool sharedArea = coincident && !coincident->IsEmpty() &&
+                            coincident->Overlaps.size() == 1 &&
                             coincident->Overlaps.front().Evidence == CoincidenceEvidence::Exact;
     return missing && disjoint && isolated && crosses && sharedArea;
 }
 
 } // namespace
 
+/// Runs the three workflows and fails unless each outcome is told apart as
+/// expected.
 int main()
 {
     const auto ctx = Context::Default();
     const bool curves = CurveCurve(ctx);
     const bool mixed = CurveSurface(ctx);
     const bool surfaces = SurfaceSurface(ctx);
-    std::println("curve-curve: {}, curve-surface: {}, surface-surface: {}", curves, mixed, surfaces);
+    std::println("curve-curve: {}, curve-surface: {}, surface-surface: {}", curves, mixed,
+                 surfaces);
     return curves && mixed && surfaces ? 0 : 1;
 }

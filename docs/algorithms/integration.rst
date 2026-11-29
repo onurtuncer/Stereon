@@ -82,6 +82,7 @@ Implementation notes
    examples/curves.cpp
    examples/geometry_file.cpp
    examples/intersection.cpp
+   examples/intersection_outcomes.cpp
    examples/steinmetz.cpp
    python/CMakeLists.txt
    src/CMakeLists.txt
