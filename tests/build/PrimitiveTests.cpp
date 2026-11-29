@@ -325,3 +325,32 @@ TEST_CASE("spheres and ellipsoids refuse bad dimensions and frames", "[build][pr
                                              std::numeric_limits<double>::quiet_NaN(), ctx)) ==
             ErrorCode::InvalidInput);
 }
+
+TEST_CASE("axis cylinder preserves seam and height across direction scales", "[build][primitives]")
+{
+    const Point3 base{2, 3, 4};
+    for (const double scale : {1.0, std::numeric_limits<double>::max(),
+                               std::numeric_limits<double>::min()}) {
+        const auto cylinder =
+            Stereon::MakeCylinderSolid(base, Vec3{0, -scale, -scale}, 2, 3, Context::Default());
+        REQUIRE(cylinder);
+        const auto vertices = *Stereon::AllEntities<EntityKind::Vertex>(cylinder->Shape);
+        const Point3 bottom = base + Vec3{2, 0, 0};
+        const Point3 top = bottom + 3.0 * Normalized(Vec3{0, -1, -1});
+        bool foundBottom = false;
+        bool foundTop = false;
+        for (const auto vertex : vertices) {
+            const Point3 p = Stereon::PositionOf(cylinder->Shape, vertex);
+            foundBottom |= Stereon::Distance(p, bottom) < 1e-12;
+            foundTop |= Stereon::Distance(p, top) < 1e-12;
+        }
+        REQUIRE(foundBottom);
+        REQUIRE(foundTop);
+    }
+    for (const Vec3 direction : {Vec3{}, Vec3{1, std::numeric_limits<double>::quiet_NaN(), 0},
+                                 Vec3{0, 0, std::numeric_limits<double>::infinity()}}) {
+        const auto result = Stereon::MakeCylinderSolid(base, direction, 2, 3, Context::Default());
+        REQUIRE_FALSE(result);
+        REQUIRE(result.error().GetCode() == ErrorCode::InvalidInput);
+    }
+}
