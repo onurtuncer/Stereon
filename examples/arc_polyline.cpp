@@ -5,7 +5,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-
 #include <algorithm>
 #include <cstddef>
 #include <cstdio>
@@ -16,6 +15,8 @@ import Stereon.Mesh;
 
 using namespace Stereon;
 
+/// Samples a quarter circle of radius 10 to a 0.01 chord tolerance and checks
+/// that both ends are exact and no chord strays further than the tolerance.
 int main()
 {
     constexpr double radius = 10.0;

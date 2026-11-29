@@ -5,7 +5,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-
 #include <array>
 #include <cstddef>
 #include <cstdio>
@@ -15,6 +14,8 @@ import Stereon.Surface;
 
 using namespace Stereon;
 
+/// Evaluates a bilinear patch on a 3 by 4 grid of parameters and checks each
+/// point against its closed form (4u, 2v, 3uv).
 int main()
 {
     // Raising one corner gives the bilinear patch (4u, 2v, 3uv).
