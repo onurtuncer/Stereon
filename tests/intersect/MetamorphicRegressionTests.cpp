@@ -1452,6 +1452,12 @@ TEST_CASE("MR AUDIT-20261113-narrow-sphere-seam plane section stays one whole ci
     // MR-01: a cyclic turn of the axes and the translation (8, -4, 2),
     // exact; MR-02: both orders; MR-03: the scale 2 with the context;
     // MR-04: the sphere's chart turned a quarter about its axis.
+    //
+    // Since #360 the dispatcher answers this section in closed form, so it
+    // no longer reaches the trace; the trace is still used for sections the
+    // closed forms do not take. Each case therefore runs through both the
+    // dispatcher and the trace itself, called as the dispatcher called it
+    // before #360, on each surface's whole domain.
     const Vec3 normal{-2.5, -4.875, -3.0};
     const Vec3 ex{1, 0, 0};
     const Vec3 ey{0, 1, 0};
@@ -1476,19 +1482,23 @@ TEST_CASE("MR AUDIT-20261113-narrow-sphere-seam plane section stays one whole ci
                 for (const bool quarter : {false, true}) {
                     const Sphere sphere{center, scale, quarter ? y : x, quarter ? -x : y};
                     for (const bool exchanged : {false, true}) {
-                        INFO("narrow-sphere-seam turn " << t << " scale " << scale << " shift "
-                                                        << shift.X << " quarter " << quarter
-                                                        << " exchanged " << exchanged);
                         const Surface a = exchanged ? Surface{sphere} : Surface{plane};
                         const Surface b = exchanged ? Surface{plane} : Surface{sphere};
-                        const auto r = Intersect(a, b, policy);
-                        INFO(IntersectTest::ErrorText(r));
-                        REQUIRE(r.has_value());
-                        for (const IntersectionBranch& branch : r->Branches) {
-                            CHECK(IntersectTest::PcurveDeviation(branch, a, b, 200) <=
-                                  policy.GetResolution());
+                        for (const bool traced : {false, true}) {
+                            INFO("narrow-sphere-seam turn "
+                                 << t << " scale " << scale << " shift " << shift.X << " quarter "
+                                 << quarter << " exchanged " << exchanged << " traced " << traced);
+                            const auto r = traced ? Stereon::Detail::ImplicitTrace(
+                                                        a, Domain(a), b, Domain(b), policy)
+                                                  : Intersect(a, b, policy);
+                            INFO(IntersectTest::ErrorText(r));
+                            REQUIRE(r.has_value());
+                            for (const IntersectionBranch& branch : r->Branches) {
+                                CHECK(IntersectTest::PcurveDeviation(branch, a, b, 200) <=
+                                      policy.GetResolution());
+                            }
+                            CheckSectionCircle(*r, plane, sphere, policy.GetResolution());
                         }
-                        CheckSectionCircle(*r, plane, sphere, policy.GetResolution());
                     }
                 }
             }
