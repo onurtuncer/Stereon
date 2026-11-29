@@ -168,10 +168,14 @@ constexpr int CutDepth = 12;
 }
 
 /// The window along a cut: as far as delta |S_s| in space is the resolution,
-/// |S_s| bounded over the centred box.
+/// |S_s| bounded over the centred box. The enclosed sum of squares may dip
+/// below zero where a partial's components straddle it; only its upper
+/// bound is used.
 [[nodiscard]] double WindowOf(const Jet& overS, const double resolution)
 {
-    const Interval speed = Sqrt(DotOf(overS.Pu, overS.Pu) + DotOf(overS.Pv, overS.Pv));
+    const Interval squared = DotOf(overS.Pu, overS.Pu) + DotOf(overS.Pv, overS.Pv);
+    const Interval speed =
+        Sqrt(Interval{std::max(squared.GetLower(), 0.0), std::max(squared.GetUpper(), 0.0)});
     return speed.GetUpper() > 0.0 ? (Interval{resolution} / Interval{speed.GetUpper()}).GetLower()
                                   : 0.0;
 }
