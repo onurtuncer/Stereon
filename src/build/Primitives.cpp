@@ -258,6 +258,9 @@ Result<OperationResult> MakeBoxSolid(const Box3& box, const Context& context)
     return MakeBoxSolid(lower, Vec3{1.0, 0.0, 0.0}, Vec3{0.0, 1.0, 0.0}, size, context);
 }
 
+/// The axis overload: the direction scaled by its largest component before it
+/// is normalised, so any finite magnitude works, and the seam along the least
+/// aligned world axis projected onto the base plane.
 Result<OperationResult> MakeCylinderSolid(const Point3& baseCentre, const Vec3& direction,
                                           const double radius, const double height,
                                           const Context& context)
@@ -267,7 +270,8 @@ Result<OperationResult> MakeCylinderSolid(const Point3& baseCentre, const Vec3& 
     const double z = std::abs(direction.Z);
     const double scale = std::max({x, y, z});
     if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) || scale == 0.0) {
-        return Fail(ErrorCode::InvalidInput, "MakeCylinderSolid: direction must be finite and nonzero");
+        return Fail(ErrorCode::InvalidInput,
+                    "MakeCylinderSolid: direction must be finite and nonzero");
     }
 
     const Vec3 axis = Normalized(direction / scale);

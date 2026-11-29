@@ -326,11 +326,14 @@ TEST_CASE("spheres and ellipsoids refuse bad dimensions and frames", "[build][pr
             ErrorCode::InvalidInput);
 }
 
+/// The axis overload at unit, largest and smallest normal direction
+/// magnitudes: the seam vertices sit where the frame overload puts them, and a
+/// zero, NaN or infinite direction is InvalidInput.
 TEST_CASE("axis cylinder preserves seam and height across direction scales", "[build][primitives]")
 {
     const Point3 base{2, 3, 4};
-    for (const double scale : {1.0, std::numeric_limits<double>::max(),
-                               std::numeric_limits<double>::min()}) {
+    for (const double scale :
+         {1.0, std::numeric_limits<double>::max(), std::numeric_limits<double>::min()}) {
         const auto cylinder =
             Stereon::MakeCylinderSolid(base, Vec3{0, -scale, -scale}, 2, 3, Context::Default());
         REQUIRE(cylinder);
