@@ -8,7 +8,7 @@
 Examples
 ========
 
-Five complete programs, from evaluating a curve to drilling a solid and
+Seven complete programs, from evaluating a curve to drilling a solid and
 intersecting three cylinders. Each is a file in ``examples/``, included
 here verbatim. They are built with the tests and run by ``ctest`` on every
 change (``example: curves`` and so on), and each checks its own result, so
@@ -344,3 +344,27 @@ and the program checks it bit for bit (:doc:`data_exchange`).
 
    format version 4, written by 0.1.0, resolution 1e-05 mm
    curve and surface evaluate to the same bits after the round trip: true
+
+A grid on a bilinear surface
+----------------------------
+
+Raise one corner of a rectangular patch by 3 mm and sample it with
+``EvalGrid``. In the output buffer, consecutive points share a value of
+:math:`u` while :math:`v` varies. The program checks all twelve points
+against the patch equation :math:`(4u, 2v, 3uv)`.
+
+.. literalinclude:: ../examples/surface_grid.cpp
+   :language: cpp
+   :start-at: #include
+
+A circular arc for display
+--------------------------
+
+Sample a quarter circle of radius 10 mm as a polyline. At the midpoint
+of each chord, the radius minus the distance to the centre gives the
+maximum deviation on that segment. The program checks both endpoints
+and the largest deviation against the requested 0.01 mm chord tolerance.
+
+.. literalinclude:: ../examples/arc_polyline.cpp
+   :language: cpp
+   :start-at: #include
