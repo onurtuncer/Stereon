@@ -644,12 +644,16 @@ TEST_CASE("MR-04: every planar-curves corpus case answers alike in an equivalent
     RunReparam(files, true);
 }
 
+/// MR-04 completeness, strict for every ordered pair: one placement per
+/// configuration, each operand in turn in its equivalent chart, refused only
+/// where the case names may_fail_closed.
 TEST_CASE("MR-04: only documented planar configurations refuse an equivalent chart",
           "[intersect][planar][corpus][metamorphic]")
 {
     RunReparam(OnePlacementEach(), false, Gate::Completeness);
 }
 
+/// The same at every placement and scale, both ways.
 TEST_CASE("MR-04: only documented planar corpus cases refuse equivalent charts, both ways",
           "[.][exhaustive][intersect][planar][corpus][metamorphic]")
 {
