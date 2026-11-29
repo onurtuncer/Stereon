@@ -80,6 +80,7 @@ Implementation notes
    tests/intersect/CertificationTests.cpp
    tests/intersect/Checks.hpp
    tests/intersect/ClosestApproachTests.cpp
+   tests/intersect/CoaxialSpheroidTests.cpp
    tests/intersect/ConicArcCutTests.cpp
    tests/intersect/ConicSurfaceTests.cpp
    tests/intersect/CorpusTests.cpp
@@ -97,7 +98,9 @@ Implementation notes
    tests/intersect/ElementaryPairsTests.cpp
    tests/intersect/EllipsePlaneReplayTests.cpp
    tests/intersect/GenericSSINodeTests.cpp
+   tests/intersect/GenericSSITangentTests.cpp
    tests/intersect/GenericSSITests.cpp
+   tests/intersect/GenericSSITouchTests.cpp
    tests/intersect/GenericSSITranslationTests.cpp
    tests/intersect/ImplicitTraceTests.cpp
    tests/intersect/LineLineTests.cpp
@@ -130,6 +133,7 @@ Implementation notes
    tests/intersect/SsiCorpusGateTests.cpp
    tests/intersect/SurfaceCorpusTests.cpp
    tests/intersect/SurfaceRelationTests.cpp
+   tests/intersect/TiltedChartCircleTests.cpp
    tests/io/DumpTests.cpp
    tests/io/GeometryArchiveTests.cpp
    tests/mesh/SamplingTests.cpp

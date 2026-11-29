@@ -34,7 +34,10 @@ Implementation notes
    src/intersect/Implicit.hpp
    src/intersect/ImplicitTrace.cpp
    src/intersect/Intersect.cppm
+   src/intersect/OvalPcurve.hpp
    src/intersect/PlaneCylinder.cpp
    src/intersect/PlaneEllipsoid.cpp
    src/intersect/PlanePlane.cpp
    src/intersect/SeamNode.hpp
+   src/intersect/TangentBranch.hpp
+   src/intersect/TouchPoint.hpp
