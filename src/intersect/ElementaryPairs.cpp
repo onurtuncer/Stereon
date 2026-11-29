@@ -38,8 +38,10 @@ import :Dispatch;
 import Stereon.Robust;
 
 #include "Analytic.hpp"
+#include "BoxClip.hpp"
 #include "Exact.hpp"
 #include "Implicit.hpp"
+#include "OvalPcurve.hpp"
 
 /// The pairs of planes, cylinders, cones, spheres and tori that
 /// PlanePlane.cpp, PlaneCylinder.cpp and the cylinder handlers do not take
@@ -203,12 +205,66 @@ template <typename G>
 /// its unit direction, the first surface with an axis of its own giving
 /// both, else the plane's normal through the sphere's centre, else the
 /// line of the spheres' centres.
+///
+/// Misalignment is zero when the axes are one exactly. A pair placed by a
+/// rounded rotation is coaxial in its construction but not in its doubles:
+/// the cross products miss zero by units in the last place. It is taken as
+/// coaxial when the misalignment moves its circles by at most the slack,
+/// a sixteenth of the resolution, so that they still certify within the
+/// resolution against both surfaces as given (Keep proves it, or the pair
+/// fails closed); Misalignment then bounds that move.
 struct Axis3 {
     Point3 Origin;
     Vec3 Direction;
+    double Misalignment = 0.0;
 };
 
-[[nodiscard]] std::optional<Axis3> OwnAxisShared(const Elementary& r, const Elementary& other)
+/// How far a surface's points of interest reach from its frame's origin:
+/// its radii and semi-axes; none for a plane, a cone's apex circle.
+[[nodiscard]] double SizeOf(const Elementary& e)
+{
+    const Quadric q = QuadricOf(e);
+    switch (q.Kind) {
+    case QuadricKind::Plane:
+        return 0.0;
+    case QuadricKind::Torus:
+        return q.Major + q.Radius;
+    case QuadricKind::Ellipsoid:
+        return std::max({q.Radius, q.SemiB, q.SemiC});
+    default:
+        return q.Radius;
+    }
+}
+
+/// How far the other surface's axis is from r's, over the reach of the
+/// pair: the sine between the axes times the reach, and the distance of
+/// the other's origin from r's axis. A sphere has no axis of its own, a
+/// plane no origin on one.
+[[nodiscard]] double MisalignmentOf(const Elementary& r, const Elementary& other)
+{
+    const Vec3 a = AxisDirectionOf(r);
+    const Vec3 offset = OriginOf(other) - OriginOf(r);
+    const double reach = Length(offset) + SizeOf(r) + SizeOf(other);
+    double m = 0.0;
+    if (!IsSphere(other)) {
+        // Axes apart by more than rounding are no common axis, however
+        // small the reach: a cone's apex alone reaches nowhere.
+        const double sine = Length(Cross(a, AxisDirectionOf(other)));
+        if (!(sine <= 0x1p-40)) {
+            return std::numeric_limits<double>::infinity();
+        }
+        m += sine * reach;
+    }
+    if (!IsPlane(other)) {
+        m += Length(Cross(offset, a));
+    }
+    return m;
+}
+
+/// r's own axis, when the other surface shares it exactly or within the
+/// slack (Axis3).
+[[nodiscard]] std::optional<Axis3> OwnAxisShared(const Elementary& r, const Elementary& other,
+                                                 const double slack)
 {
     const ExactVector<4> axis = ExactAxisOf(r);
     const Point3 origin = OriginOf(r);
@@ -216,22 +272,28 @@ struct Axis3 {
                         : IsSphere(other) ? OnLine(OriginOf(other), origin, axis)
                                           : Parallel(axis, ExactAxisOf(other)) &&
                                                 OnLine(OriginOf(other), origin, axis);
-    if (!shared) {
+    if (shared) {
+        return Axis3{origin, AxisDirectionOf(r)};
+    }
+    const double misalignment = MisalignmentOf(r, other);
+    if (!(misalignment <= slack)) {
         return std::nullopt;
     }
-    return Axis3{origin, AxisDirectionOf(r)};
+    return Axis3{origin, AxisDirectionOf(r), misalignment};
 }
 
-[[nodiscard]] std::optional<Axis3> CommonAxis(const Elementary& a, const Elementary& b)
+/// The axis both surfaces turn about, if they share one (Axis3).
+[[nodiscard]] std::optional<Axis3> CommonAxis(const Elementary& a, const Elementary& b,
+                                              const double slack)
 {
     if (IsTriaxial(a) || IsTriaxial(b)) {
         return std::nullopt;
     }
     if (HasOwnAxis(a)) {
-        return OwnAxisShared(a, b);
+        return OwnAxisShared(a, b, slack);
     }
     if (HasOwnAxis(b)) {
-        return OwnAxisShared(b, a);
+        return OwnAxisShared(b, a, slack);
     }
     if (IsPlane(a) != IsPlane(b)) {
         const Elementary& sphere = IsPlane(a) ? b : a;
@@ -244,11 +306,22 @@ struct Axis3 {
     return Axis3{OriginOf(a), concentric ? Normalized(QuadricOf(a).Axis) : Normalized(between)};
 }
 
+/// Unit directions parallel within rounding, 2^-40 in sine, whose angle
+/// moves a point `reach` away by at most the slack.
+[[nodiscard]] bool WithinSlack(const Vec3& a, const Vec3& b, const double reach, const double slack)
+{
+    const double sine = Length(Cross(a, b));
+    return sine <= 0x1p-40 && sine * reach <= slack;
+}
+
 /// Whether a sphere's poles lie on the common axis, so that its circles
 /// about it are its parallels of latitude; whether a spheroid turns about
 /// its own axis, its equal semi-axes A and B, so that its circles are too.
 /// True for every other surface.
-[[nodiscard]] bool Aligned(const Elementary& e, const Elementary& other)
+///
+/// Poles within the slack of the axis, as for the axes themselves (Axis3):
+/// the sine between the pole's direction and the axis's, times the radius.
+[[nodiscard]] bool Aligned(const Elementary& e, const Elementary& other, const double slack)
 {
     if (const Ellipsoid* g = std::get_if<Ellipsoid>(&e); g != nullptr && !IsSphere(e)) {
         return SpheroidOf(*g)->Along == 2;
@@ -257,12 +330,15 @@ struct Axis3 {
         return true;
     }
     const bool concentric = IsSphere(other) && OriginOf(other) == OriginOf(e);
+    const Vec3 pole = AxisDirectionOf(e);
     if (!IsSphere(other) || concentric) {
-        return Parallel(ExactAxisOf(e), ExactAxisOf(other));
+        return Parallel(ExactAxisOf(e), ExactAxisOf(other)) ||
+               WithinSlack(pole, AxisDirectionOf(other), SizeOf(e), slack);
     }
     // Two spheres about the line of their centres.
     const ExactVector<2> between = ExactOffset(OriginOf(other), OriginOf(e));
-    return IsExactlyZero(ExactCross(ExactAxisOf(e), between));
+    return IsExactlyZero(ExactCross(ExactAxisOf(e), between)) ||
+           WithinSlack(pole, Normalized(OriginOf(other) - OriginOf(e)), SizeOf(e), slack);
 }
 
 // --- Meridian profiles --------------------------------------------------------
@@ -976,27 +1052,151 @@ struct Pair {
     Box2 BoxA;
     Box2 BoxB;
     double Tolerance;
+    /// How far from coaxial a pair may be and be taken as coaxial (Axis3).
+    double Slack;
 };
 
 /// The circle the profiles meet at, as branches inside both boxes.
+/// The circle's branch over a span, its contact the meeting's: a tangency
+/// is declared within the pair tolerance (MeetProfiles), so certified
+/// within it.
+[[nodiscard]] Result<void> KeepCircle(SurfaceSurfaceIntersection& result, const Pair& p,
+                                      const Circle& circle, const Meet& m, Curve2d curveA,
+                                      Curve2d curveB, const Interval& span, const Context& ctx)
+{
+    IntersectionBranch branch =
+        m.Tangent ? Tangency(Curve(circle), std::move(curveA), std::move(curveB), span)
+                  : Crossing(Curve(circle), std::move(curveA), std::move(curveB), span);
+    return Keep(result, std::move(branch), p.ErasedA, p.ErasedB, ctx,
+                m.Tangent ? p.Tolerance : 0.0);
+}
+
+[[nodiscard]] bool WholeChart(const Elementary& e, const Box2& box);
+
+// --- Circles on a chart that does not turn about the axis -------------------------
+
+/// The chart of a sphere or an ellipsoid, as OvalPcurve.hpp takes it.
+[[nodiscard]] OvalChart OvalChartOf(const Elementary& e)
+{
+    if (const Sphere* s = std::get_if<Sphere>(&e)) {
+        return ChartOf(*s);
+    }
+    return ChartOf(std::get<Ellipsoid>(e));
+}
+
+/// One side of a circle whose pcurve may be fitted: a sphere whose poles
+/// are off the common axis, or a spheroid turning about its frame's X or Y
+/// axis, has the certified interpolant of OvalPcurve.hpp; every other
+/// surface the exact pcurve of PcurveOf.
+struct CircleSide {
+    const Elementary* Geometry;
+    const Surface* Erased;
+    const Box2* Box;
+    bool Fitted;
+    CirclePcurve Line;
+};
+
+/// The side of the circle on one surface: fitted or exact.
+[[nodiscard]] CircleSide SideOf(const Elementary& e, const Surface& erased, const Box2& box,
+                                const Elementary& other, const Circle& circle, const Axis3& axis,
+                                const double slack)
+{
+    const bool fitted = !Aligned(e, other, slack);
+    return {&e, &erased, &box, fitted, fitted ? CirclePcurve{} : PcurveOf(e, circle, axis)};
+}
+
+/// Where the side's pcurve leaves its chart: a seam crossing of either kind.
+void AddSeamCuts(const CircleSide& side, const Circle& circle, std::vector<double>& cuts)
+{
+    if (!side.Fitted) {
+        if (const std::optional<double> t = SeamOf(side.Line)) {
+            cuts.push_back(*t);
+        }
+        return;
+    }
+    for (const double t : OvalSeamCrossings(OvalChartOf(*side.Geometry), OvalOf(circle))) {
+        cuts.push_back(t);
+    }
+}
+
+/// The side's pcurve over a piece crossing no seam of either chart.
+[[nodiscard]] Result<Curve2d> SideCurve(const CircleSide& side, const Circle& circle,
+                                        const Interval& piece, const Context& ctx)
+{
+    if (!side.Fitted) {
+        return PieceCurve(side.Line, piece);
+    }
+    return FittedOvalPcurve(OvalChartOf(*side.Geometry), OvalOf(circle), Curve(circle),
+                            *side.Erased, piece, ctx, "Intersect");
+}
+
+/// The stretches of a span inside the side's box.
+[[nodiscard]] Result<std::vector<Interval>> SideSpans(const CircleSide& side, const Curve2d& curve,
+                                                      const Interval& span, const Context& ctx)
+{
+    if (!side.Fitted) {
+        return ClipPiece(side.Line, span, *side.Box);
+    }
+    if (WholeChart(*side.Geometry, *side.Box)) {
+        return std::vector<Interval>{span};
+    }
+    return ClipPcurveToBox(curve, span, *side.Box, ctx, "Intersect");
+}
+
+/// The circle cut at every seam of both charts, into pieces of [0, 2 pi].
+[[nodiscard]] std::vector<Interval> FittedPieces(const CircleSide& a, const CircleSide& b,
+                                                 const Circle& circle)
+{
+    std::vector<double> cuts{0.0, CirclePeriod};
+    AddSeamCuts(a, circle, cuts);
+    AddSeamCuts(b, circle, cuts);
+    std::ranges::sort(cuts);
+    std::vector<Interval> pieces;
+    for (std::size_t i = 1; i < cuts.size(); ++i) {
+        if (cuts[i] - cuts[i - 1] > 0x1p-40) {
+            pieces.emplace_back(cuts[i - 1], cuts[i]);
+        }
+    }
+    return pieces;
+}
+
+/// A circle about the axis with a fitted pcurve on a side whose chart does
+/// not turn about it: cut at both charts' seams, each piece's pcurves
+/// computed, then clipped to both boxes.
+[[nodiscard]] Result<void> AddFittedCircle(SurfaceSurfaceIntersection& result, const Pair& p,
+                                           const Circle& circle, const Axis3& axis, const Meet& m,
+                                           const Context& ctx)
+{
+    const CircleSide a = SideOf(p.A, p.ErasedA, p.BoxA, p.B, circle, axis, p.Slack);
+    const CircleSide b = SideOf(p.B, p.ErasedB, p.BoxB, p.A, circle, axis, p.Slack);
+    for (const Interval& piece : FittedPieces(a, b, circle)) {
+        STEREON_TRY(const Curve2d curveA, SideCurve(a, circle, piece, ctx));
+        STEREON_TRY(const Curve2d curveB, SideCurve(b, circle, piece, ctx));
+        STEREON_TRY(const std::vector<Interval> onA, SideSpans(a, curveA, piece, ctx));
+        for (const Interval& spanA : onA) {
+            STEREON_TRY(const std::vector<Interval> onB, SideSpans(b, curveB, spanA, ctx));
+            for (const Interval& span : onB) {
+                STEREON_TRY_VOID(KeepCircle(result, p, circle, m, curveA, curveB, span, ctx));
+            }
+        }
+    }
+    return {};
+}
+
 [[nodiscard]] Result<void> AddCircle(SurfaceSurfaceIntersection& result, const Pair& p,
                                      const Axis3& axis, const Meet& m, const Context& ctx)
 {
     const auto [cx, cy] = CircleFrame(axis, HasOwnAxis(p.A) || !HasOwnAxis(p.B) ? p.A : p.B);
     const Circle circle{axis.Origin + m.Z * axis.Direction, m.Rho, cx, cy};
+    if (!Aligned(p.A, p.B, p.Slack) || !Aligned(p.B, p.A, p.Slack)) {
+        return AddFittedCircle(result, p, circle, axis, m, ctx);
+    }
     const CirclePcurve onA = PcurveOf(p.A, circle, axis);
     const CirclePcurve onB = PcurveOf(p.B, circle, axis);
     STEREON_TRY(const std::vector<Interval> spans, CircleSpans(onA, p.BoxA, onB, p.BoxB));
     for (const Interval& span : spans) {
-        Curve2d curveA = PieceCurve(onA, span);
-        Curve2d curveB = PieceCurve(onB, span);
-        IntersectionBranch branch =
-            m.Tangent ? Tangency(Curve(circle), std::move(curveA), std::move(curveB), span)
-                      : Crossing(Curve(circle), std::move(curveA), std::move(curveB), span);
-        // A tangency is declared within the pair tolerance (MeetProfiles):
-        // certified within it.
-        STEREON_TRY_VOID(Keep(result, std::move(branch), p.ErasedA, p.ErasedB, ctx,
-                              m.Tangent ? p.Tolerance : 0.0));
+        STEREON_TRY_VOID(KeepCircle(result, p, circle, m, PieceCurve(onA, span),
+                                    PieceCurve(onB, span), span, ctx));
     }
     return {};
 }
@@ -1010,6 +1210,16 @@ void AddAxisPoint(SurfaceSurfaceIntersection& result, const Pair& p, const Axis3
     const Point2 onB = ProjectOnto(p.B, at);
     if (ParametersIn(p.A, onA, p.BoxA) && ParametersIn(p.B, onB, p.BoxB)) {
         result.Points.push_back({at, onA, onB});
+    }
+}
+
+/// A pair taken as coaxial within rounding says so (Axis3).
+void LogMisalignment(const Axis3& axis, const Context& ctx)
+{
+    if (axis.Misalignment > 0.0) {
+        ctx.Log(LogLevel::Info, "Intersect: surfaces " + Number(axis.Misalignment) +
+                                    " mm from coaxial, within rounding: taken as coaxial, "
+                                    "their circles certified against both (ADR-0029)");
     }
 }
 
@@ -1063,8 +1273,8 @@ void LogTangency(const Meets& meets, const Context& ctx)
 [[nodiscard]] Result<SurfaceSurfaceIntersection> Coincident(const Pair& p, const Axis3& axis,
                                                             const double gap, const Context& ctx)
 {
-    if (!WholeChart(p.A, p.BoxA) || !WholeChart(p.B, p.BoxB) || !Aligned(p.A, p.B) ||
-        !Aligned(p.B, p.A)) {
+    if (!WholeChart(p.A, p.BoxA) || !WholeChart(p.B, p.BoxB) || !Aligned(p.A, p.B, p.Slack) ||
+        !Aligned(p.B, p.A, p.Slack)) {
         return Fail(ErrorCode::NotImplemented,
                     "Intersect: coincident cones, spheres or tori over part of their charts, or "
                     "spheres whose poles differ");
@@ -1113,7 +1323,7 @@ void LogTangency(const Meets& meets, const Context& ctx)
 [[nodiscard]] Result<std::optional<SurfaceSurfaceIntersection>> Coaxial(const Pair& p,
                                                                         const Context& ctx)
 {
-    const std::optional<Axis3> axis = CommonAxis(p.A, p.B);
+    const std::optional<Axis3> axis = CommonAxis(p.A, p.B, p.Slack);
     if (!axis) {
         return std::optional<SurfaceSurfaceIntersection>{};
     }
@@ -1129,15 +1339,12 @@ void LogTangency(const Meets& meets, const Context& ctx)
                     "subdivision of its angle could not resolve (ADR-0029)");
     }
     if (meets.Coincident) {
-        STEREON_TRY(SurfaceSurfaceIntersection overlap, Coincident(p, *axis, meets.Gap, ctx));
+        STEREON_TRY(SurfaceSurfaceIntersection overlap,
+                    Coincident(p, *axis, std::max(meets.Gap, axis->Misalignment), ctx));
         return std::optional<SurfaceSurfaceIntersection>{std::move(overlap)};
     }
-    const bool circles =
-        std::ranges::any_of(meets.Points, [](const Meet& m) { return m.Rho > 0.0; });
-    if (circles && (!Aligned(p.A, p.B) || !Aligned(p.B, p.A))) {
-        return std::optional<SurfaceSurfaceIntersection>{}; // A sphere's tilted circles: the trace.
-    }
     LogTangency(meets, ctx);
+    LogMisalignment(*axis, ctx);
     SurfaceSurfaceIntersection result;
     for (const Meet& m : meets.Points) {
         if (m.Rho > 0.0) {
@@ -1418,7 +1625,14 @@ Result<SurfaceSurfaceIntersection> ElementaryPair(const Surface& a, const Box2& 
     if (!ea || !eb) {
         return Fail(ErrorCode::InvalidInput, "ElementaryPair: dispatched for other surface types");
     }
-    const Pair p{a, b, *ea, *eb, boxA, boxB, std::max(tolerance, ctx.GetResolution())};
+    const Pair p{a,
+                 b,
+                 *ea,
+                 *eb,
+                 boxA,
+                 boxB,
+                 std::max(tolerance, ctx.GetResolution()),
+                 ctx.GetResolution() / 16.0};
     // An ellipsoid has the coaxial closed form when it is a spheroid on the
     // other's axis; every other configuration with one goes to the trace
     // (ADR-0048 §3.4).
