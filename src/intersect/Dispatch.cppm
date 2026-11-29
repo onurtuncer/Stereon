@@ -176,6 +176,8 @@ struct CurveCurveOverlap {
 };
 
 /// A complete intersection of two curves: points and coincident stretches.
+/// Test IsEmpty() on a successful result for separation over the requested
+/// domains. Coincident stretches may have no isolated endpoint in Points.
 struct CurveCurveIntersection {
     std::vector<CurveCurvePoint> Points;
     std::vector<CurveCurveOverlap> Overlaps;

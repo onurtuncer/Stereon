@@ -8,7 +8,7 @@
 Examples
 ========
 
-Five complete programs, from evaluating a curve to drilling a solid and
+Six complete programs, from evaluating a curve to drilling a solid and
 intersecting three cylinders. Each is a file in ``examples/``, included
 here verbatim. They are built with the tests and run by ``ctest`` on every
 change (``example: curves`` and so on), and each checks its own result, so
@@ -51,8 +51,9 @@ Curves against surfaces
 ``Intersect`` returns every point where a curve meets a surface, each with
 its parameter on the curve, its parameters on the surface, its position,
 how the two meet there and whether that was decided exactly; and every
-stretch where the curve lies in the surface. A result with no points is a
-proof that the two do not meet (:doc:`intersection`).
+stretch where the curve lies in the surface. After a successful call, use
+``IsEmpty()`` to test for separation over the requested domains. A curve
+lying in the surface can have an overlap and no isolated points (:doc:`intersection`).
 
 .. literalinclude:: ../examples/intersection.cpp
    :language: cpp
@@ -71,6 +72,31 @@ The line crosses the sphere where :math:`x^2 + 0.6^2 = 1`, at
 :math:`x = \mp 0.8`. The arch is the quadratic Bézier
 :math:`z(s) = -1 + 8s - 8s^2`, which vanishes at
 :math:`s = \tfrac12 \mp \tfrac{\sqrt 2}{4}`, that is 0.146447 and 0.853553.
+
+Reading intersection outcomes
+-----------------------------
+
+Check the outer result before inspecting its geometry. A missing operand
+produces an error in all three examples. A successful empty result proves
+separation over the requested domains. Use the component collections to
+interpret a nonempty answer:
+
+* **Curve–curve.** Two lines can meet at a point or share an interval.
+  The overlap records whether their parameter directions agree.
+* **Curve–surface.** A line can cross a sphere twice, touch it once, or
+  lie in a plane. Read the point's ``Decided`` flag before relying on
+  ``Contact``. A contained interval appears in ``Overlaps``.
+* **Surface–surface.** A tangent sphere contributes an isolated point,
+  intersecting planes contribute a branch, and coincident planes contribute
+  an overlap region. One result can contain several components.
+
+.. literalinclude:: ../examples/intersection_outcomes.cpp
+   :language: cpp
+   :lines: 9-
+
+.. literalinclude:: ../examples/intersection_outcomes.cpp
+   :language: cpp
+   :lines: 8-
 
 A drilled box
 -------------
