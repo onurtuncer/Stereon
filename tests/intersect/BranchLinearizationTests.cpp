@@ -379,6 +379,35 @@ bool WellConditioned(const Case<SA, SB>& c, const double poleReach = 1.2)
     return true;
 }
 
+/// Up to three samples of each branch away from the sphere's poles: the
+/// first of nine points along it whose latitude is within the reach, or
+/// none at all when a branch has no such point. An exact circle is cut only
+/// at the seam, so a fixed quarter point of its longer piece can sit at the
+/// circle's highest latitude; where the samples fall is not this test's
+/// subject.
+template <typename SA>
+std::vector<BranchSample> SamplesAwayFromPoles(const Case<SA, Sphere>& c,
+                                               const double poleReach = 1.2)
+{
+    std::vector<BranchSample> samples;
+    for (std::size_t k = 0; k < c.At.Branches.size(); ++k) {
+        const Stereon::Interval range = c.At.Branches[k].Range;
+        int kept = 0;
+        for (int i = 1; i <= 9 && kept < 3; ++i) {
+            const double t = range.GetLower() + i / 10.0 * (range.GetUpper() - range.GetLower());
+            const auto lin = Stereon::Linearize(Surface{c.A}, Surface{c.B}, c.At.Branches[k], t);
+            if (lin && std::abs(lin->OnB.Y) <= poleReach) {
+                samples.push_back({k, t});
+                ++kept;
+            }
+        }
+        if (kept == 0) {
+            return {};
+        }
+    }
+    return samples;
+}
+
 /// A random plane cutting a random sphere well inside it: a circle.
 Case<Plane, Sphere> RandomPlaneSphere()
 {
@@ -399,7 +428,8 @@ Case<Plane, Sphere> RandomPlaneSphere()
            std::abs(Dot(unit, south - plane.Origin)) >= 0.125 * radius);
     Case<Plane, Sphere> c{plane, sphere, Meet(Surface{plane}, Surface{sphere}), {}};
     RC_PRE(!c.At.Branches.empty() && c.At.Overlaps.empty());
-    c.Samples = SamplesOf(c.At);
+    c.Samples = SamplesAwayFromPoles(c);
+    RC_PRE(!c.Samples.empty());
     RC_PRE(WellConditioned(c));
     return c;
 }
