@@ -367,7 +367,7 @@ TEST_CASE("every v0.2 NURBS SSI reference case resolves to its closed-form answe
             ++count;
         }
     }
-    REQUIRE(count >= 58);
+    REQUIRE(count >= 66);
 }
 
 TEST_CASE("no nurbs-ssi corpus case is answered wrongly, both ways",
