@@ -34,6 +34,7 @@
            SearchedDomain(s, requested) == Domain(s);
 }
 
+/// Enclose the pole offset from the common origin before projecting onto the support axis.
 [[nodiscard]] Bounds SeamOffset(const Point3& p, const Point3& origin)
 {
     return MinusOf(Exactly(ToVec(p)), Exactly(ToVec(origin)));
@@ -205,6 +206,8 @@
     return inside(line.Origin.X, line.Direction.X) && inside(line.Origin.Y, line.Direction.Y);
 }
 
+/// Return the common ruling when the tangent and collar bounds confine all contact
+/// to the closed seam within tolerance. An inconclusive proof leaves the pair to the generic search.
 [[nodiscard]] std::optional<IntersectionBranch>
 RuledSeam(const BSplineSurface& s, const Box2& box, const BSplineSurface& p, const Box2& planeBox,
           const double tolerance, const double angle)

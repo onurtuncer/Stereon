@@ -245,6 +245,7 @@ std::vector<std::filesystem::path> CaseFiles(const std::string& suite)
 
 } // namespace
 
+/// Check all six placements and scales against the tangent-line witnesses in both operand orders.
 TEST_CASE("the closed cylinder seam gives one tangent ruling in both operand orders",
           "[intersect][surface-surface][nurbs][ruled-seam]")
 {
@@ -278,6 +279,7 @@ TEST_CASE("the closed cylinder seam gives one tangent ruling in both operand ord
     REQUIRE(count == 6);
 }
 
+/// Check both operand orders against the two-ruling oracle when the plane cuts the cylinder.
 TEST_CASE("a secant of the closed rational cylinder retains both crossing rulings",
           "[intersect][surface-surface][nurbs][ruled-seam]")
 {
@@ -409,7 +411,7 @@ TEST_CASE("every v0.2 NURBS SSI reference case resolves to its closed-form answe
             ++count;
         }
     }
-    REQUIRE(count >= 66);
+    REQUIRE(count >= 72);
 }
 
 TEST_CASE("no nurbs-ssi corpus case is answered wrongly, both ways",
