@@ -95,6 +95,6 @@ TEST_CASE("ADR-0010's SSI corpus holds at least 500 closed-form pairs, B-spline 
     CHECK(analytic >= 1050);
     CHECK(curved >= 600);
     CHECK(spline >= 90);
-    CHECK(spline - refusable >= 58);
+    CHECK(spline - refusable >= 66);
     REQUIRE(analytic + curved + spline >= 500);
 }
