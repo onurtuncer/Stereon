@@ -11,6 +11,8 @@
 name: Robustness
 
 on:
+  push:
+    branches: ['verify/exhaustive-after-364']
   schedule:
     - cron: "41 3 * * 1"
   workflow_dispatch:
