@@ -47,6 +47,14 @@ export namespace Stereon {
                                                         const Vec3& yAxis, double radius,
                                                         double height, const Context& context);
 
+/// A cylinder extending along a finite, nonzero direction of any magnitude.
+/// The seam points along the projection of the least-aligned positive world
+/// axis onto the base plane (ties prefer X, then Y, then Z). Use the frame
+/// overload when the seam must follow a particular radial direction.
+[[nodiscard]] Result<OperationResult> MakeCylinderSolid(const Point3& baseCentre,
+                                                        const Vec3& direction, double radius,
+                                                        double height, const Context& context);
+
 /// The sphere of `radius` about `center`, its poles along the cross product
 /// of `xAxis` and `yAxis`: 2 vertices at the poles, an Exact meridian seam
 /// at angle 0 from the south pole to the north, a semicircle, two

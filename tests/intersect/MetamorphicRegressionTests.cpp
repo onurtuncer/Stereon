@@ -1436,6 +1436,14 @@ void CheckSectionCircle(const SurfaceSurfaceIntersection& result, const Plane& p
           8.0 * static_cast<double>(result.Branches.size()) * resolution / radius);
 }
 
+void CheckNarrowSeamPcurves(const SurfaceSurfaceIntersection& result, const Surface& a,
+                            const Surface& b, const double resolution)
+{
+    for (const IntersectionBranch& branch : result.Branches) {
+        CHECK(IntersectTest::PcurveDeviation(branch, a, b, 200) <= resolution);
+    }
+}
+
 } // namespace
 
 TEST_CASE("MR AUDIT-20261113-narrow-sphere-seam plane section stays one whole circle",
@@ -1493,10 +1501,7 @@ TEST_CASE("MR AUDIT-20261113-narrow-sphere-seam plane section stays one whole ci
                                                   : Intersect(a, b, policy);
                             INFO(IntersectTest::ErrorText(r));
                             REQUIRE(r.has_value());
-                            for (const IntersectionBranch& branch : r->Branches) {
-                                CHECK(IntersectTest::PcurveDeviation(branch, a, b, 200) <=
-                                      policy.GetResolution());
-                            }
+                            CheckNarrowSeamPcurves(*r, a, b, policy.GetResolution());
                             CheckSectionCircle(*r, plane, sphere, policy.GetResolution());
                         }
                     }

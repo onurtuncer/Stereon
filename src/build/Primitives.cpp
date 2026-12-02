@@ -13,6 +13,7 @@ module;
 #include <Stereon/Core/Contracts.hpp>
 #include <Stereon/Core/Try.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -255,6 +256,33 @@ Result<OperationResult> MakeBoxSolid(const Box3& box, const Context& context)
     const Vec3 size{box.X.GetUpper() - box.X.GetLower(), box.Y.GetUpper() - box.Y.GetLower(),
                     box.Z.GetUpper() - box.Z.GetLower()};
     return MakeBoxSolid(lower, Vec3{1.0, 0.0, 0.0}, Vec3{0.0, 1.0, 0.0}, size, context);
+}
+
+/// The axis overload: the direction scaled by its largest component before it
+/// is normalised, so any finite magnitude works, and the seam along the least
+/// aligned world axis projected onto the base plane.
+Result<OperationResult> MakeCylinderSolid(const Point3& baseCentre, const Vec3& direction,
+                                          const double radius, const double height,
+                                          const Context& context)
+{
+    const double x = std::abs(direction.X);
+    const double y = std::abs(direction.Y);
+    const double z = std::abs(direction.Z);
+    const double scale = std::max({x, y, z});
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) || scale == 0.0) {
+        return Fail(ErrorCode::InvalidInput,
+                    "MakeCylinderSolid: direction must be finite and nonzero");
+    }
+
+    const Vec3 axis = Normalized(direction / scale);
+    Vec3 reference{1, 0, 0};
+    if (y < x && y <= z) {
+        reference = Vec3{0, 1, 0};
+    } else if (z < x && z < y) {
+        reference = Vec3{0, 0, 1};
+    }
+    const Vec3 yAxis = Normalized(Cross(axis, reference));
+    return MakeCylinderSolid(baseCentre, Cross(yAxis, axis), yAxis, radius, height, context);
 }
 
 Result<OperationResult> MakeCylinderSolid(const Point3& baseCentre, const Vec3& xAxis,

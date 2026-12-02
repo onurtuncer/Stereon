@@ -78,12 +78,14 @@ Implementation notes
    docs/toolchain/gcc-bugs/ce.ps1
    docs/toolchain/gcc-bugs/run-all.sh
    examples/CMakeLists.txt
+   examples/arc_polyline.cpp
    examples/boolean.cpp
    examples/curves.cpp
    examples/geometry_file.cpp
    examples/intersection.cpp
    examples/intersection_outcomes.cpp
    examples/steinmetz.cpp
+   examples/surface_grid.cpp
    python/CMakeLists.txt
    src/CMakeLists.txt
    src/blend/CMakeLists.txt
