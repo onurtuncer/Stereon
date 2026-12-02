@@ -33,17 +33,15 @@ int main()
 
     // A 40 x 30 x 20 mm box, and a cylinder of radius 6 mm standing through
     // it, one millimetre proud of either face.
-    const Result<OperationResult> box =
-        MakeBoxSolid(Box3::FromCorners({0.0, 0.0, 0.0}, {40.0, 30.0, 20.0}), ctx);
-    const Result<OperationResult> pin = MakeCylinderSolid(
-        Point3{20.0, 15.0, -1.0}, Vec3{1.0, 0.0, 0.0}, Vec3{0.0, 1.0, 0.0}, 6.0, 22.0, ctx);
+    const auto box = MakeBoxSolid(Box3::FromCorners({0.0, 0.0, 0.0}, {40.0, 30.0, 20.0}), ctx);
+    const auto pin =
+        MakeCylinderSolid(Point3{20.0, 15.0, -1.0}, Vec3{0.0, 0.0, 1.0}, 6.0, 22.0, ctx);
     if (!box || !pin) {
         std::println(stderr, "primitive: {}", (box ? pin : box).error().GetMessage());
         return 1;
     }
 
-    const Result<OperationResult> drilled =
-        Boolean(box->Shape, pin->Shape, BooleanOperation::Cut, ctx);
+    const auto drilled = Boolean(box->Shape, pin->Shape, BooleanOperation::Cut, ctx);
     if (!drilled) {
         std::println(stderr, "cut: {}", drilled.error().GetMessage());
         return 1;

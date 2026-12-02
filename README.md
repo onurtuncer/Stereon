@@ -60,28 +60,30 @@ Design decisions are recorded as ADRs in [`docs/adr/`](docs/adr/).
 
 ## A taste of the API
 
-*Target API for v0.6; not yet implemented.*
+The [drilled-box example](examples/boolean.cpp) builds a block and cuts a through-hole.
+The cutter starts one millimetre below the block and extends along positive Z.
+From its checked modeling sequence:
 
 ```cpp
-import Stereon;
-using namespace Stereon;
+const auto box =
+    MakeBoxSolid(Box3::FromCorners({0.0, 0.0, 0.0}, {40.0, 30.0, 20.0}), ctx);
+const auto pin = MakeCylinderSolid(
+    Point3{20.0, 15.0, -1.0}, Vec3{0.0, 0.0, 1.0}, 6.0, 22.0, ctx);
+if (!box || !pin) {
+    std::println(stderr, "primitive: {}", (box ? pin : box).error().GetMessage());
+    return 1;
+}
 
-int main() {
-    Context ctx;                                        // no global state
-
-    auto box  = MakeBox(ctx, {0, 0, 0}, {40, 30, 20});
-    auto hole = MakeCylinder(ctx, Axis{{20, 15, -1}, {0, 0, 1}}, 6.0, 22.0);
-
-    std::expected<Shape, KernelError> part = BooleanCut(ctx, *box, *hole);
-    if (!part) {
-        std::println(stderr, "cut failed: {}", part.error().GetMessage());
-        return 1;
-    }
-
-    std::println("volume = {:.3f} mm^3", ComputeMassProperties(*part).Volume);
-    WriteStep(*part, "bracket.step");
+const auto drilled =
+    Boolean(box->Shape, pin->Shape, BooleanOperation::Cut, ctx);
+if (!drilled) {
+    std::println(stderr, "cut: {}", drilled.error().GetMessage());
+    return 1;
 }
 ```
+
+The full example imports `Stereon.Boolean`, creates `ctx` with `Context::Default()`,
+and validates the resulting shape. Run it with `ctest -R "example: boolean"` in the build directory.
 
 ## Building
 
