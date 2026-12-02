@@ -207,7 +207,7 @@
 }
 
 /// Return the common ruling when the tangent and collar bounds confine all contact
-/// to the closed seam within tolerance. An inconclusive proof leaves the pair to the generic search.
+/// to the closed seam within tolerance. Otherwise, defer to the generic search.
 [[nodiscard]] std::optional<IntersectionBranch>
 RuledSeam(const BSplineSurface& s, const Box2& box, const BSplineSurface& p, const Box2& planeBox,
           const double tolerance, const double angle)
