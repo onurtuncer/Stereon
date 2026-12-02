@@ -83,6 +83,7 @@ Implementation notes
    examples/curves.cpp
    examples/geometry_file.cpp
    examples/intersection.cpp
+   examples/intersection_outcomes.cpp
    examples/steinmetz.cpp
    examples/surface_grid.cpp
    python/CMakeLists.txt

@@ -26,7 +26,15 @@ namespace {
 
 std::string_view ContactName(const ContactType contact)
 {
-    return contact == ContactType::Crossing ? "crossing" : "touch";
+    switch (contact) {
+    case ContactType::Crossing:
+        return "crossing";
+    case ContactType::Tangential:
+        return "touch";
+    case ContactType::Overlap:
+        return "overlap";
+    }
+    return "unknown";
 }
 
 void Print(const char* what, const CurveSurfaceIntersection& result)
