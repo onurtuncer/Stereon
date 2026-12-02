@@ -1,4 +1,4 @@
-# ADR-0057: Ergonomics of public geometric operations
+# ADR-0058: Ergonomics of public geometric operations
 
 - **Status:** Proposed
 - **Date:** 2026-11-29
