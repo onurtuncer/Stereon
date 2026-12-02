@@ -335,13 +335,29 @@ seam, and clipped to a box short of the whole chart by the certified clip
 of a pcurve to a box. A circle through a pole of the tilted chart, where the
 longitude has no rate, fails closed with ``IntersectionFailed``.
 
+**Principal sections of a triaxial ellipsoid.** For a sphere in the same
+frame and centre, take the distinct semiaxes in increasing order
+:math:`a<b<c`. In principal coordinates the extreme radii :math:`a,c`
+each give two isolated contacts. At radius :math:`b`, subtracting the two
+quadric equations gives
+
+.. math::
+
+   (b^2/a^2-1)x^2 = (1-b^2/c^2)z^2.
+
+The two linear factors give planes through the middle axis. Each cuts the
+sphere in a great circle. The two circles cross at both middle-axis vertices.
+The handler splits each circle at both vertices and at chart seams and
+certifies both fitted pcurves. This construction requires both canonical
+charts and exact centre, frame and radius matches on the input doubles.
+
 **Coaxial spheroids.** An ellipsoid with two semi-axes exactly equal is a
 spheroid, the turn of its meridian ellipse about the third:
 :math:`\rho^2 / a^2 + (z - z_c)^2 / c^2 = 1`, with :math:`a` the equal
 semi-axes and :math:`c` the other. Its axis is the frame's axis along
 :math:`c`, decided exactly as the others are; an ellipsoid with three equal
 semi-axes is round, as a sphere is, and one with three unequal ones has no
-axis and is traced. Where the ellipse meets another profile has no
+axis of revolution. Where the ellipse meets another profile has no
 closed form in general (against a torus's circle it is a quartic), so it is
 isolated by certified subdivision of the ellipse's angle :math:`t`
 (``MeetEllipse``). Each other profile is the zero set of a level function

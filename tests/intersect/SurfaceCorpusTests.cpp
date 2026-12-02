@@ -179,8 +179,11 @@ void CheckResult(const Stereon::SurfaceSurfaceIntersection& r, const JsonValue& 
     }
     CHECK(r.Overlaps.empty());
     CHECK(r.Points.size() == static_cast<std::size_t>(expected["points"].AsNumber()));
-    CHECK(IntersectTest::ConnectivityOf(r, 2.0 * tolerance).Curves ==
-          static_cast<std::size_t>(expected["curves"].AsNumber()));
+    const auto connectivity = IntersectTest::ConnectivityOf(r, 2.0 * tolerance);
+    CHECK(connectivity.Curves == static_cast<std::size_t>(expected["curves"].AsNumber()));
+    if (expected.Has("nodes")) {
+        CHECK(connectivity.Nodes == static_cast<std::size_t>(expected["nodes"].AsNumber()));
+    }
     const ContactType contact = expected["contact"].AsString() == "tangential"
                                     ? ContactType::Tangential
                                     : ContactType::Crossing;
@@ -244,6 +247,26 @@ std::vector<std::filesystem::path> CaseFiles(const std::string& suite)
 }
 
 } // namespace
+
+/// Require the three principal-radius sections in every corpus frame and scale, in both orders.
+TEST_CASE("a sphere at a principal radius of a triaxial ellipsoid resolves in both orders",
+          "[.][principal-section][intersect][surface-surface][corpus]")
+{
+    std::size_t count = 0;
+    for (const auto& file : CaseFiles("curved-ssi/sphere-ellipsoid")) {
+        const auto name = file.stem().string();
+        if (name.starts_with("touching-short-axis-") || name.starts_with("touching-long-axis-") ||
+            name.starts_with("node-")) {
+            const auto c = StereonTest::ReadJsonFile(file);
+            INFO(c["id"].AsString());
+            REQUIRE_FALSE(c["expected"].Has("may_fail_closed"));
+            CheckCase(c, false);
+            CheckCase(c, true);
+            ++count;
+        }
+    }
+    CHECK(count == 18);
+}
 
 TEST_CASE("each curved-ssi configuration, tilted, is answered as its closed form says",
           "[intersect][surface-surface][corpus]")

@@ -111,12 +111,14 @@ def regime(
     hard=None,
     placements=tuple(PLACEMENTS),
     hard_large=None,
+    nodes=None,
 ):
     """A configuration and its answer. `hard` allows a refusal everywhere,
     `hard_large` only at the larger scale."""
     return {
         "placements": placements,
         "hard_large": hard_large,
+        "nodes": nodes,
         "name": name,
         "a": a,
         "b": b,
@@ -289,13 +291,15 @@ def sphere_ellipsoid():
         return p
 
     yield regime("inside", sphere(O, 1.5), E)
-    yield regime("touching-short-axis", sphere(O, 2.0), E, points=2, witnesses=[z_at(2.0), z_at(-2.0)], hard=TANGENT_REASON)
+    yield regime("touching-short-axis", sphere(O, 2.0), E, points=2, witnesses=[z_at(2.0), z_at(-2.0)])
     p = in_plane(1, 2, 0, 2.5)
     yield regime("around-short-axis", sphere(O, 2.5), E, curves=2, witnesses=[tuple(p), (p[0], p[1], -p[2])])
-    yield regime("node", sphere(O, 3.0), E, curves=1, witnesses=[(0.0, 3.0, 0.0)], hard=TANGENT_REASON)
+    x, _, z = in_plane(0, 2, 1, 3.0)
+    yield regime("node", sphere(O, 3.0), E, curves=1, nodes=2,
+                 witnesses=[(0.0, 3.0, 0.0), (0.0, -3.0, 0.0), (x, 0.0, z), (x, 0.0, -z)])
     p = in_plane(1, 0, 2, 3.5)
     yield regime("around-long-axis", sphere(O, 3.5), E, curves=2, witnesses=[tuple(p), (-p[0], p[1], p[2])])
-    yield regime("touching-long-axis", sphere(O, 4.0), E, points=2, witnesses=[x_at(4.0), x_at(-4.0)], hard=TANGENT_REASON)
+    yield regime("touching-long-axis", sphere(O, 4.0), E, points=2, witnesses=[x_at(4.0), x_at(-4.0)])
     yield regime("outside", sphere(O, 5.0), E)
     # A spheroid, rho^2 / 9 + w^2 / 4 = 1, and a sphere on its axis, h up:
     # rho^2 differs by -5 w^2 / 4 - 2 h w + h^2 + 9 - R^2 between them.
@@ -538,6 +542,8 @@ def case_for(family, r, placement_name, scale):
         "contact": r["contact"],
         "witnesses": [placed_point(placement, scale, w) for w in r["witnesses"]],
     }
+    if r["nodes"] is not None:
+        expected["nodes"] = r["nodes"]
     reason = r["hard"]
     if scale == SCALES[-1] and r["hard_large"]:
         reason = r["hard_large"]

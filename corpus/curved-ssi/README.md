@@ -36,6 +36,7 @@ The answer never comes from the kernel. Each configuration's topology follows fr
 | `overlap` | The surfaces coincide over the domains |
 | `curves` | The connected curves of the result, branches cut at a seam joined |
 | `points` | The isolated points |
+| `nodes` | Optional count of vertices where four or more branch ends meet |
 | `contact` | `crossing` or `tangential`, for every branch |
 | `witnesses` | Points known to lie on the intersection, at least one on each component the argument can place |
 | `may_fail_closed` | Present when the case may be refused with `IntersectionFailed`, `CertificationFailed`, `NotSupported` or `NotImplemented`, with the reason. It never excuses a wrong answer |
