@@ -268,6 +268,50 @@ TEST_CASE("a sphere at a principal radius of a triaxial ellipsoid resolves in bo
     CHECK(count == 18);
 }
 
+/// Check all six placements and scales against the tangent-line witnesses in both operand orders.
+TEST_CASE("the closed cylinder seam gives one tangent ruling in both operand orders",
+          "[intersect][surface-surface][nurbs][ruled-seam]")
+{
+    std::size_t count = 0;
+    for (const auto& file : CaseFiles("nurbs-ssi")) {
+        if (file.parent_path().filename() == "cylinder-plane" &&
+            file.stem().string().starts_with("tangent-line-")) {
+            const auto c = StereonTest::ReadJsonFile(file);
+            REQUIRE_FALSE(c["expected"].Has("may_fail_closed"));
+            INFO(c["id"].AsString());
+            const auto& input = c["inputs"];
+            const auto& surfaces = input["surfaces"];
+            const double tolerance = input["tolerance"].AsNumber();
+            for (const bool swapped : {false, true}) {
+                CAPTURE(swapped);
+                const auto& first = surfaces[swapped ? 1 : 0];
+                const auto& second = surfaces[swapped ? 0 : 1];
+                const auto a = SurfaceOf(first);
+                const auto b = SurfaceOf(second);
+                const auto r =
+                    Intersect(a, BoxOf(first), b, BoxOf(second), tolerance, IntersectTest::ctx);
+                REQUIRE(r.has_value());
+                REQUIRE(r->Branches.size() == 1);
+                CHECK(r->Branches.front().Transition == Stereon::SideTransition::Unresolved);
+                IntersectTest::CheckToleranceEvidence(*r, tolerance);
+                CheckResult(*r, c["expected"], a, b, tolerance, input["scale"].AsNumber());
+            }
+            ++count;
+        }
+    }
+    REQUIRE(count == 6);
+}
+
+/// Check both operand orders against the two-ruling oracle when the plane cuts the cylinder.
+TEST_CASE("a secant of the closed rational cylinder retains both crossing rulings",
+          "[intersect][surface-surface][nurbs][ruled-seam]")
+{
+    const auto file = corpus / "nurbs-ssi/cylinder-plane/two-lines-tilted-x1.json";
+    const auto c = StereonTest::ReadJsonFile(file);
+    CheckCase(c, false);
+    CheckCase(c, true);
+}
+
 TEST_CASE("each curved-ssi configuration, tilted, is answered as its closed form says",
           "[intersect][surface-surface][corpus]")
 {
@@ -390,7 +434,7 @@ TEST_CASE("every v0.2 NURBS SSI reference case resolves to its closed-form answe
             ++count;
         }
     }
-    REQUIRE(count >= 66);
+    REQUIRE(count >= 72);
 }
 
 TEST_CASE("no nurbs-ssi corpus case is answered wrongly, both ways",

@@ -2462,6 +2462,8 @@ ChainSamples(const Marcher& m, const std::vector<Arc>& arcs, const Chain& chain)
     return {Intersection(domain.X, requested.X), Intersection(domain.Y, requested.Y)};
 }
 
+#include "RuledSeam.hpp"
+
 [[nodiscard]] Result<std::vector<PatchPair>> AllPairs(const std::vector<Patch>& a,
                                                       const std::vector<Patch>& b)
 {
@@ -2592,6 +2594,19 @@ SSIResult NurbsHull(const Surface& a, const Box2& domainA, const Surface& b, con
     }
     if (ProvedApart(NetBounds(*sa), NetBounds(*sb), tolerance)) {
         return SurfaceSurfaceIntersection{}; // Proven empty, including trims.
+    }
+    auto seam = RuledSeam(*sa, domainA, *sb, domainB, tolerance, ctx.GetAngularResolution());
+    if (!seam) {
+        seam = RuledSeam(*sb, domainB, *sa, domainA, tolerance, ctx.GetAngularResolution());
+        if (seam) {
+            std::swap(seam->OnA, seam->OnB);
+        }
+    }
+    if (seam) {
+        SurfaceSurfaceIntersection result;
+        if (Keep(result, std::move(*seam), a, b, ctx, tolerance)) {
+            return result;
+        }
     }
     STEREON_TRY(ShiftedSearch search, SearchAbout(*sa, domainA, *sb, domainB));
     const SearchSettings settings{tolerance, 0x1p-7 * ctx.GetResolution(), &search.OnA,

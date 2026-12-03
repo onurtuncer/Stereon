@@ -2208,6 +2208,22 @@ admitted); surfaces tangent along curves of both kinds, across :math:`u` and
 across :math:`v`, or with either surface as :math:`S`, since the first trace
 fixes both for the search; and a tangential branch meeting a transverse one.
 
+A closed quadratic strip can meet a bilinear patch along its seam ruling.
+For this case the strip is linear in its second parameter, with equal
+weights along each ruling, and both requested charts cover their full
+domains. Project the control points onto a normal of the bilinear patch.
+The patch lies in its projected control hull. All interior strip rows must
+lie strictly beyond that hull. At either seam span let :math:`t` advance
+from the seam to the interior. If the weighted signed heights of its three
+rows are bounded below by :math:`-E,-E,H` with :math:`H>0`, any common
+point satisfies :math:`t^2 H \le E`. The positive rational Bernstein
+weights then bound its distance to the seam ruling at the same longitudinal
+parameter. This bound must fit the pair tolerance. The two incident tangents
+must point in opposite transverse directions, the bilinear chart must be
+regular, and the reported line and both parameter curves must pass deviation
+certification. This yields one tangential branch with unresolved side
+transition. An inconclusive bound leaves the ordinary patch search in charge.
+
 Arcs join at shared seeds into branches, every free end on a boundary of the
 domains or at a node, where four branches end. Each transverse arc is marched by Newton's method on :math:`S_A = S_B` and
 :math:`L \cdot S_A = s`, halving chords until they hold, and the polylines in
