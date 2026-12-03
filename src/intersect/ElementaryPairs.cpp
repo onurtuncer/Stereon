@@ -1145,9 +1145,12 @@ void AddSeamCuts(const CircleSide& side, const Circle& circle, std::vector<doubl
 
 /// The circle cut at every seam of both charts, into pieces of [0, 2 pi].
 [[nodiscard]] std::vector<Interval> FittedPieces(const CircleSide& a, const CircleSide& b,
-                                                 const Circle& circle)
+                                                 const Circle& circle, const bool splitAtAntipode)
 {
     std::vector<double> cuts{0.0, CirclePeriod};
+    if (splitAtAntipode) {
+        cuts.push_back(Pi);
+    }
     AddSeamCuts(a, circle, cuts);
     AddSeamCuts(b, circle, cuts);
     std::ranges::sort(cuts);
@@ -1160,16 +1163,13 @@ void AddSeamCuts(const CircleSide& side, const Circle& circle, std::vector<doubl
     return pieces;
 }
 
-/// A circle about the axis with a fitted pcurve on a side whose chart does
-/// not turn about it: cut at both charts' seams, each piece's pcurves
-/// computed, then clipped to both boxes.
-[[nodiscard]] Result<void> AddFittedCircle(SurfaceSurfaceIntersection& result, const Pair& p,
-                                           const Circle& circle, const Axis3& axis, const Meet& m,
-                                           const Context& ctx)
+/// Fit both pcurves between chart seams, clipping each certified piece to both domains.
+[[nodiscard]] Result<void> KeepFittedPieces(SurfaceSurfaceIntersection& result, const Pair& p,
+                                            const Circle& circle, const Meet& m,
+                                            const CircleSide& a, const CircleSide& b,
+                                            bool splitAtAntipode, const Context& ctx)
 {
-    const CircleSide a = SideOf(p.A, p.ErasedA, p.BoxA, p.B, circle, axis, p.Slack);
-    const CircleSide b = SideOf(p.B, p.ErasedB, p.BoxB, p.A, circle, axis, p.Slack);
-    for (const Interval& piece : FittedPieces(a, b, circle)) {
+    for (const Interval& piece : FittedPieces(a, b, circle, splitAtAntipode)) {
         STEREON_TRY(const Curve2d curveA, SideCurve(a, circle, piece, ctx));
         STEREON_TRY(const Curve2d curveB, SideCurve(b, circle, piece, ctx));
         STEREON_TRY(const std::vector<Interval> onA, SideSpans(a, curveA, piece, ctx));
@@ -1181,6 +1181,18 @@ void AddSeamCuts(const CircleSide& side, const Circle& circle, std::vector<doubl
         }
     }
     return {};
+}
+
+/// A circle about the axis with a fitted pcurve on a side whose chart does
+/// not turn about it: cut at both charts' seams, each piece's pcurves
+/// computed, then clipped to both boxes.
+[[nodiscard]] Result<void> AddFittedCircle(SurfaceSurfaceIntersection& result, const Pair& p,
+                                           const Circle& circle, const Axis3& axis, const Meet& m,
+                                           const Context& ctx)
+{
+    const CircleSide a = SideOf(p.A, p.ErasedA, p.BoxA, p.B, circle, axis, p.Slack);
+    const CircleSide b = SideOf(p.B, p.ErasedB, p.BoxB, p.A, circle, axis, p.Slack);
+    return KeepFittedPieces(result, p, circle, m, a, b, false, ctx);
 }
 
 [[nodiscard]] Result<void> AddCircle(SurfaceSurfaceIntersection& result, const Pair& p,
@@ -1433,6 +1445,99 @@ void AddContacts(SurfaceSurfaceIntersection& result, const Pair& p,
     }
 }
 
+struct PrincipalAxis {
+    double Radius;
+    Vec3 Direction;
+    Point2 Positive;
+    Point2 Negative;
+};
+
+/// Certify both great circles of the middle-radius section. In physical
+/// coordinates along the short (x) and long (z) axes, subtracting the quadric
+/// equations gives (r^2/lo^2 - 1)x^2 = (1 - r^2/hi^2)z^2. Each sign gives a
+/// plane through the middle axis. Split each circle at both common vertices.
+[[nodiscard]] Result<void> AddNodalCircles(SurfaceSurfaceIntersection& result, const Pair& p,
+                                           const Point3& center,
+                                           const std::array<PrincipalAxis, 3>& axes,
+                                           const Context& ctx)
+{
+    const auto& [lo, mid, hi] = axes;
+    const double r = mid.Radius;
+    // Scale both weights by lo/r before normalizing, keeping all ratios bounded.
+    const double shortWeight =
+        (lo.Radius / r) * std::sqrt(((hi.Radius - r) / hi.Radius) * (1 + r / hi.Radius));
+    const double longWeight = std::sqrt(((r - lo.Radius) / r) * (1 + lo.Radius / r));
+    if (!(shortWeight > 0 && longWeight > 0)) {
+        return Fail(ErrorCode::IntersectionFailed,
+                    "Intersect: unresolved principal section directions");
+    }
+    const double length = std::hypot(shortWeight, longWeight);
+    const CircleSide a{&p.A, &p.ErasedA, &p.BoxA, true, {}};
+    const CircleSide b{&p.B, &p.ErasedB, &p.BoxB, true, {}};
+    for (const double sign : {-1.0, 1.0}) {
+        const Vec3 across =
+            (shortWeight / length) * lo.Direction + (sign * longWeight / length) * hi.Direction;
+        const Circle circle{center, r, mid.Direction, across};
+        STEREON_TRY_VOID(KeepFittedPieces(result, p, circle, Meet{r, 0, false}, a, b, true, ctx));
+    }
+    return {};
+}
+
+/// The proof uses a shared affine frame and the canonical chart of each surface.
+[[nodiscard]] bool CommonPrincipalFrame(const Sphere& sphere, const Ellipsoid& ell, const Pair& p)
+{
+    const Box2 chart = Domain(ell);
+    const auto covers = [&](const Box2& box) {
+        return Contains(box.X, chart.X) && Contains(box.Y, chart.Y);
+    };
+    return sphere.Center == ell.Center && sphere.XAxis == ell.XAxis && sphere.YAxis == ell.YAxis &&
+           sphere.RightHanded == ell.RightHanded && covers(p.BoxA) && covers(p.BoxB);
+}
+
+/// The shared charts give both UV witnesses directly, including the two polar latitudes.
+[[nodiscard]] Result<void> AddPrincipalVertices(SurfaceSurfaceIntersection& result,
+                                                const Sphere& sphere, const Ellipsoid& ell,
+                                                const PrincipalAxis& axis, double tolerance)
+{
+    for (const Point2 uv : {axis.Positive, axis.Negative}) {
+        const Point3 point = Eval(sphere, uv);
+        if (!(Distance(point, Eval(ell, uv)) <= tolerance)) {
+            return Fail(ErrorCode::CertificationFailed,
+                        "Intersect: principal vertex exceeds tolerance");
+        }
+        result.Points.push_back({point, uv, uv});
+    }
+    return {};
+}
+
+/// The squared radius in principal coordinates is a convex combination of the
+/// squared semiaxes. Each extreme is attained only at its two axis vertices.
+[[nodiscard]] Result<std::optional<SurfaceSurfaceIntersection>> PrincipalSection(const Pair& p,
+                                                                                 const Context& ctx)
+{
+    const bool sphereFirst = std::holds_alternative<Sphere>(p.A);
+    const auto* sphere = std::get_if<Sphere>(sphereFirst ? &p.A : &p.B);
+    const auto* ell = std::get_if<Ellipsoid>(sphereFirst ? &p.B : &p.A);
+    if (!sphere || !ell || SpheroidOf(*ell) || !CommonPrincipalFrame(*sphere, *ell, p)) {
+        return std::optional<SurfaceSurfaceIntersection>{};
+    }
+    std::array<PrincipalAxis, 3> axes{{{ell->A, ell->XAxis, {0, 0}, {Pi, 0}},
+                                       {ell->B, ell->YAxis, {Pi / 2, 0}, {3 * Pi / 2, 0}},
+                                       {ell->C, Axis(*ell), {0, Pi / 2}, {0, -Pi / 2}}}};
+    std::ranges::sort(axes, {}, &PrincipalAxis::Radius);
+    const auto axis = std::ranges::find(axes, sphere->Radius, &PrincipalAxis::Radius);
+    if (axis == axes.end()) {
+        return std::optional<SurfaceSurfaceIntersection>{};
+    }
+    SurfaceSurfaceIntersection result;
+    if (axis == axes.begin() + 1) {
+        STEREON_TRY_VOID(AddNodalCircles(result, p, ell->Center, axes, ctx));
+    } else {
+        STEREON_TRY_VOID(AddPrincipalVertices(result, *sphere, *ell, *axis, p.Tolerance));
+    }
+    return std::optional<SurfaceSurfaceIntersection>{std::move(result)};
+}
+
 /// A sphere against a cylinder, cone or torus whose axis misses its centre:
 /// a proved separation when the centre is further from the surface than
 /// the radius and the tolerance, and the points of contact when it is the
@@ -1633,10 +1738,13 @@ Result<SurfaceSurfaceIntersection> ElementaryPair(const Surface& a, const Box2& 
                  boxB,
                  std::max(tolerance, ctx.GetResolution()),
                  ctx.GetResolution() / 16.0};
-    // An ellipsoid has the coaxial closed form when it is a spheroid on the
-    // other's axis; every other configuration with one goes to the trace
-    // (ADR-0048 §3.4).
+    // Try a principal section of a triaxial ellipsoid, then a coaxial spheroid.
+    // Other configurations use the implicit trace (ADR-0048 §3.4).
     if (std::holds_alternative<Ellipsoid>(*ea) || std::holds_alternative<Ellipsoid>(*eb)) {
+        STEREON_TRY(std::optional<SurfaceSurfaceIntersection> principal, PrincipalSection(p, ctx));
+        if (principal) {
+            return std::move(*principal);
+        }
         STEREON_TRY(std::optional<SurfaceSurfaceIntersection> result, Coaxial(p, ctx));
         if (result) {
             return std::move(*result);
