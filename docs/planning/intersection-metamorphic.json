@@ -4009,12 +4009,14 @@
         "evidence_kind": "resolved_geometry"
       },
       "MR-04": {
-        "state": "MR implemented",
+        "state": "verified",
         "domain": "docs/planning/intersection-metamorphic-relations-planar.md#### Domain",
         "test": "tests/intersect/PlanarCorpusTests.cpp#MR-04: every planar-curves corpus case answers alike in an equivalent chart, both ways",
         "oracle": "corpus/planar-curves/README.md#How the answer is known",
         "replay": "docs/planning/intersection-metamorphic-relations-planar.md#### Replay",
-        "evidence_kind": "resolved_geometry"
+        "evidence_kind": "resolved_geometry",
+        "green": "https://github.com/onurtuncer/Stereon/actions/runs/46960385265/job/143746398232",
+        "review": "docs/planning/intersection-metamorphic-relations-planar.md#### Reversed spline overlap review"
       }
     },
     "planar:BSplineCurve2d:Circle2d": {

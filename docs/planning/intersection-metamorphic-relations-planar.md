@@ -114,3 +114,23 @@ At this branch's head `0c44caa` (`main` 09c0505 with test-only changes):
 - **The refusals that remain** are the cases' own `may_fail_closed` limitations, which the corpus README lists.
 
 On that review the 143 cells are `verified`. `planar:BSplineCurve2d:BSplineCurve2d/MR-04` stays `MR implemented`.
+
+#### Reversed spline overlap review
+
+On 2026-12-02 the [native GCC 16.2 exhaustive job](https://github.com/onurtuncer/Stereon/actions/runs/46960385265/job/143746398232) passed
+86,127 assertions across seven intersection tests. Revision `9c956ec`
+used the kernel and tests from `main` at `79fca3a`, including #364.
+The only change on the verification branch was the workflow trigger.
+
+The MR-04 safety and strict completeness tests both exercised 804
+fixtures in both operand orders, reparameterizing each operand separately.
+Each counted 3,096 answers, 120 documented refusals and zero undocumented
+refusals. The earlier exhaustive result had 3,048 answers and 48
+undocumented refusals. The 48 formerly refused evaluations cover identical
+polynomial and rational spline arcs at three placements and two scales.
+
+The safety test requires one oppositely oriented overlap for each reversed
+identical arc. It checks the overlap against the fixture and maps parameters
+back to the original curve. The completeness test independently rejects
+every undocumented refusal. These results qualify the final planar
+B-spline/B-spline MR-04 cell within the recorded corpus domain.
