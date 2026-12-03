@@ -38,6 +38,7 @@ Implementation notes
    src/intersect/PlaneCylinder.cpp
    src/intersect/PlaneEllipsoid.cpp
    src/intersect/PlanePlane.cpp
+   src/intersect/RuledSeam.hpp
    src/intersect/SeamNode.hpp
    src/intersect/TangentBranch.hpp
    src/intersect/NodeOnCut.hpp
