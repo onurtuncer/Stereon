@@ -181,7 +181,7 @@ def cylinder_plane():
         regime("two-lines", tube, plane_patch((0.5, -2.0, -4.0), EY, EZ, 4.0, 8.0), curves=2,
                witnesses=[(0.5, math.sqrt(0.75), 1.0), (0.5, -math.sqrt(0.75), -1.0)]),
         regime("tangent-line", tube, plane_patch((1.0, -2.0, -4.0), EY, EZ, 4.0, 8.0), curves=1,
-               contact="tangential", witnesses=[(1.0, 0.0, 0.0)], hard=TANGENT_REASON),
+               contact="tangential", witnesses=[(1.0, 0.0, -3.0), (1.0, 0.0, 0.0), (1.0, 0.0, 3.0)]),
     ]
 
 
