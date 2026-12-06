@@ -2,10 +2,47 @@
 
 - **Date:** 2026-11-26
 - **Revision reviewed:** `main` at [`09c0505`](https://github.com/onurtuncer/Stereon/commit/09c05055c2e2737dfe7810307337bb2b7ec8e22b) (#342)
-- **Prepared by:** the v0.2 verification agent (Agent E). This file only collects evidence. It records no review: the owner's review and the `inventory_review` field of [the inventory](intersection-metamorphic.json) are the owner's to write.
+- **Prepared by:** the v0.2 verification agent (Agent E). The original package collected evidence for the owner's review.
 - **Check:** `python tools/check_metamorphic.py --release`
 
-Every `verified` cell and defect record in the inventory rests today on Agent E's documented review, as each relations document says. The owner's review of those cells, defects and exceptions, and the owner's `inventory_review`, are still to be recorded. This package lists, for each family, what a cell cites and where the cited test ran green at the revision above, so that the review can be done from one page.
+The original snapshot below records Agent E's evidence for each family at the cited revisions. It does not constitute the owner's overall inventory review.
+
+## Owner decisions recorded 2026-12-06
+
+Onur Tuncer explicitly approved the following two exceptions for the v0.2
+ADR-0053 review. This decision is limited to these exceptions. The evidence
+snapshot below still describes its stated revisions.
+
+1. **Accepted: MR-02 is inapplicable to the 42 ordered curve–surface pairs.**
+   MR-02 requires a public, semantically compatible operation with the operands
+   reversed. The API exposes `Intersect(curve, domain, surface, box, ctx)`,
+   but no corresponding surface–curve operation. Testing a private dispatch
+   route or forwarding back to curve–surface would not verify a second public
+   operation. The exception is limited to MR-02; MR-01, MR-03 and MR-04
+   still apply. See the [curve–surface relation evidence](intersection-metamorphic-relations-curve-surface.md).
+
+2. **Accepted: [PR-323](https://github.com/onurtuncer/Stereon/pull/323) uses an
+   independent exact oracle rather than a separate intersection-level
+   metamorphic regression.** The defect was an insufficient rounding margin
+   when enclosing a B-spline surface partial at a point: it was based on the
+   surface's poles, not the partial's own poles, which can be much larger on
+   short knot spans. No incorrect intersection result was observed, so an
+   intersection comparison under MR-01, MR-02 or MR-03 would not directly test
+   the defective bound. The direct oracle, using exact dyadic test data and
+   Cox–de Boor evaluation independent of the production path, checks that the
+   enclosure covers the exact homogeneous value and the required rounding
+   margin. Its power-of-two knot rescalings exercise the relevant MR-04
+   reparametrisation at the level where the defect appears. All three direct
+   tests failed when the old margin was restored
+   ([historical replay](https://github.com/onurtuncer/Stereon/actions/runs/45858979933/job/140044715911))
+   and passed on the repaired tree
+   ([Linux GCC 16](https://github.com/onurtuncer/Stereon/actions/runs/45829925674/job/139943711808)).
+   The direct tests remain required.
+
+The overall historical inventory is **not** signed off by this decision.
+`inventory_complete` and `inventory_review` remain unchanged. In particular,
+[#352](https://github.com/onurtuncer/Stereon/pull/352) still needs a traceable
+inventory record.
 
 ## CI runs at 09c0505
 
@@ -114,7 +151,7 @@ In #348, at `95755ef`, the fault replay killed all 41 faults. PR-271, PR-289, PR
 ## What the owner records
 
 1. A review of the cells and defect records above, or of a sample with the reason for it. The `review` fields stay as they are, and the owner's review is referenced from `inventory_review`.
-2. The MR-02 exception of the 42 curve–surface pairs.
+2. The MR-02 exception of the 42 curve–surface pairs (accepted on 2026-12-06; see owner decisions above).
 3. `inventory_complete` and `inventory_review` in `intersection-metamorphic.json`.
 4. The decision on `planar:BSplineCurve2d:BSplineCurve2d/MR-04` (see #351).
-5. The PR-323 metamorphic exception, and the triage of PR-339.
+5. The PR-323 metamorphic exception (accepted on 2026-12-06; see owner decisions above) and, separately, the triage of PR-339.
