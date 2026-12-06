@@ -38,6 +38,7 @@ import :Dispatch;
 #include "Bernstein.hpp"
 #include "BezierPatch.hpp"
 #include "Implicit.hpp"
+#include "TraceEntry.hpp"
 
 /// The parametric-implicit tracer (ADR-0010's analytic table, the pairs
 /// without a closed form; RS-0001 Tier B): one surface, the carrier, keeps
@@ -85,6 +86,8 @@ constexpr double Pi = std::numbers::pi;
 /// geometric tolerance (ADR-0010).
 constexpr std::size_t BoxBudget = std::size_t{1} << 18;
 constexpr int TraceDepth = 56;
+/// The further splits allowed once a contact owns a square (ProveContact).
+constexpr int ContactDepthAllowance = 24;
 /// A box is split a little off its middle, so that the corners of the
 /// children avoid the symmetric points of symmetric configurations.
 constexpr double SplitRatio = 0.5 + 0x1p-6;
@@ -301,6 +304,8 @@ struct Roles {
     Box2 ImplicitBox;
     Box2 Search;
     bool Exchanged;
+    /// How far apart the surfaces may be at a contact declared isolated.
+    double Tolerance = 0.0;
 };
 
 /// One period of an angle, in the caller's chart where it is narrower.
@@ -622,9 +627,23 @@ struct Arc {
     bool OverU;
 };
 
+/// A contact proved over a box of the carrier's parameters: f is strictly
+/// convex or concave over it and keeps one sign on its edges, so the box
+/// holds at most one closed convex piece of the zero set around f's one
+/// critical point, and nothing crosses its edges. Point, when the box
+/// holds a zero, is the contact: the surfaces touch there within its
+/// Bound, which covers how far the critical point and any loop round it
+/// reach in space and how far the carrier's point is from the implicit
+/// side, at most the pair tolerance.
+struct Contact {
+    Box2 Owned;
+    std::optional<IntersectionPoint> Point;
+};
+
 struct Trace {
     std::vector<Endpoint> Ends;
     std::vector<Arc> Arcs;
+    std::vector<Contact> Contacts;
 };
 
 /// The certain signs of f at a box's corners, [i][j] at (u_i, v_j); a zero
@@ -802,6 +821,290 @@ GraphCrossings(const Roles& r, const Frame2& f, const Corners& c)
     return false;
 }
 
+// --- Isolated contacts --------------------------------------------------------
+
+/// The cells deeper than this that still fail to certify are tried as an
+/// isolated contact (ProveContact) before they are split again.
+constexpr int ContactDepth = 20;
+
+/// f's gradient and Hessian over a box of an elementary carrier's
+/// parameters, by the chain rule through the linear map L: f_uu =
+/// L(S_u)^T H L(S_u) + grad F . L(S_uu), and so on.
+struct SecondOrder {
+    Interval Fu;
+    Interval Fv;
+    Interval Fuu;
+    Interval Fuv;
+    Interval Fvv;
+};
+
+/// SecondOrder over the box, the carrier elementary.
+[[nodiscard]] SecondOrder SecondOrderOver(const Elementary& carrier, const Quadric& q,
+                                          const Interval& u, const Interval& v)
+{
+    const IPoint2 uv{I{u}, I{v}};
+    const Jet<I> jet = JetOver(carrier, uv);
+    const std::array<IVec3, 3> second = std::visit(
+        [&](const auto& g) {
+            const auto w = Widened(g);
+            return std::array<IVec3, 3>{Deriv(w, uv, 2, 0), Deriv(w, uv, 1, 1), Deriv(w, uv, 0, 2)};
+        },
+        carrier);
+    const IVec3 l = LocalPoint(q, jet.Point);
+    const IVec3 g = ImplicitGradient(q, l);
+    const Symmetric3<I> h = ImplicitHessian(q, l);
+    const IVec3 su = LocalDirection(q, jet.Su);
+    const IVec3 sv = LocalDirection(q, jet.Sv);
+    return {Dot(g, su).Value, Dot(g, sv).Value,
+            (Quadratic(h, su, su) + Dot(g, LocalDirection(q, second[0]))).Value,
+            (Quadratic(h, su, sv) + Dot(g, LocalDirection(q, second[1]))).Value,
+            (Quadratic(h, sv, sv) + Dot(g, LocalDirection(q, second[2]))).Value};
+}
+
+/// An interval's middle, for Newton's steps.
+[[nodiscard]] double MidOf(const Interval& i)
+{
+    return 0.5 * (i.GetLower() + i.GetUpper());
+}
+
+/// The largest magnitude in an interval.
+[[nodiscard]] double Magnitude(const Interval& i)
+{
+    return std::max(std::abs(i.GetLower()), std::abs(i.GetUpper()));
+}
+
+/// A critical point of f near `from`, by Newton's method on f's gradient:
+/// only a place to centre a proof (ContactIn), never a decision.
+[[nodiscard]] std::optional<Point2> CriticalNear(const Elementary& carrier, const Quadric& q,
+                                                 Point2 x)
+{
+    for (int k = 0; k < 40; ++k) {
+        const SecondOrder s = SecondOrderOver(carrier, q, Interval{x.X}, Interval{x.Y});
+        const double a = MidOf(s.Fuu);
+        const double b = MidOf(s.Fuv);
+        const double c = MidOf(s.Fvv);
+        const double det = a * c - b * b;
+        if (!(std::abs(det) > 0.0) || !std::isfinite(det)) {
+            return std::nullopt;
+        }
+        const double gu = MidOf(s.Fu);
+        const double gv = MidOf(s.Fv);
+        const Vec2 step{(c * gu - b * gv) / det, (a * gv - b * gu) / det};
+        x = Point2{x.X - step.X, x.Y - step.Y};
+        if (std::hypot(step.X, step.Y) <= 0x1p-50 * std::max(1.0, std::hypot(x.X, x.Y))) {
+            return x;
+        }
+    }
+    return std::nullopt;
+}
+
+/// Whether the parameters of a point on the implicit side lie in its box:
+/// an angle up to whole turns, a length as it is.
+[[nodiscard]] bool InImplicitBox(const Roles& r, const Point2& uv)
+{
+    const auto in = [](const double x, const Interval& range, const bool angle) {
+        if (!range.IsBounded() || (angle && Extent(range) >= CirclePeriod)) {
+            return true;
+        }
+        if (!angle) {
+            return Contains(range, x);
+        }
+        const double k = std::floor((x - range.GetLower()) / CirclePeriod);
+        return x - k * CirclePeriod <= range.GetUpper();
+    };
+    const bool plane = r.Implicit.Kind == QuadricKind::Plane;
+    return in(uv.X, r.ImplicitBox.X, !plane) &&
+           in(uv.Y, r.ImplicitBox.Y, r.Implicit.Kind == QuadricKind::Torus);
+}
+
+/// The bounds a definite Hessian gives over the box: the least eigenvalue
+/// of s H, s the sign that makes it positive, from det / trace, which is
+/// at most the least eigenvalue of a positive definite 2 x 2 matrix.
+[[nodiscard]] std::optional<std::pair<int, double>> Convexity(const SecondOrder& s)
+{
+    const int sign = CertainSign(s.Fuu);
+    const Interval det = s.Fuu * s.Fvv - s.Fuv * s.Fuv;
+    if (sign == 0 || !(det.GetLower() > 0.0)) {
+        return std::nullopt;
+    }
+    const double trace = Magnitude(s.Fuu + s.Fvv);
+    return std::pair{sign, (det / Interval{trace}).GetLower()};
+}
+
+/// The largest length of an enclosed vector.
+[[nodiscard]] double LengthBound(const IVec3& w)
+{
+    return std::hypot(Magnitude(w.X.Value), Magnitude(w.Y.Value), Magnitude(w.Z.Value));
+}
+
+/// A node within the tolerance: f's Hessian over the box is indefinite,
+/// every matrix in it of negative determinant, so f's gradient is one to
+/// one there and f has one critical point, a saddle, where H^-1 times the
+/// gradient at c puts it, inside the box. The zero set near a saddle is two
+/// branches crossing, or two arcs a gap apart. The box is as long in each
+/// parameter as the carrier's speed in it allows, `t` in space either way;
+/// when its points all lie within the tolerance of c in space and c within
+/// it of the implicit side, the box is owned: the branches traced outside
+/// end on its edges, within the tolerance of the node and of one another,
+/// and nothing inside it is further. A candidate event (ADR-0054), not
+/// certified as one.
+[[nodiscard]] std::optional<Contact> NodeIn(const Roles& r, const Point2& c, const double t,
+                                            const double tolerance)
+{
+    const Elementary& carrier = *r.Carrier.Analytic;
+    const Jet<double> jet = JetAt(carrier, c);
+    const double lu = Length(jet.Su);
+    const double lv = Length(jet.Sv);
+    if (!(lu > 0.0 && lv > 0.0)) {
+        return std::nullopt; // A pole of the carrier's chart.
+    }
+    const Interval u = Around(c.X, t / lu);
+    const Interval v = Around(c.Y, t / lv);
+    const SecondOrder over = SecondOrderOver(carrier, r.Implicit, u, v);
+    const Interval det = over.Fuu * over.Fvv - over.Fuv * over.Fuv;
+    if (!(det.GetUpper() < 0.0)) {
+        return std::nullopt;
+    }
+    const SecondOrder at = SecondOrderOver(carrier, r.Implicit, Interval{c.X}, Interval{c.Y});
+    const double least = -det.GetUpper();
+    const double gu = Magnitude(at.Fu);
+    const double gv = Magnitude(at.Fv);
+    const double shiftU = (Magnitude(over.Fvv) * gu + Magnitude(over.Fuv) * gv) / least;
+    const double shiftV = (Magnitude(over.Fuu) * gv + Magnitude(over.Fuv) * gu) / least;
+    if (!(shiftU < 0.25 * Extent(u) && shiftV < 0.25 * Extent(v))) {
+        return std::nullopt;
+    }
+    const Point3 x = PointAt(carrier, c);
+    const double gap = Distance(x, PointAt(r.ImplicitGeometry, ProjectOnto(r.ImplicitGeometry, x)));
+    const Jet<I> speeds = JetOver(carrier, IPoint2{I{u}, I{v}});
+    const double reach =
+        0.5 * (Extent(u) * LengthBound(speeds.Su) + Extent(v) * LengthBound(speeds.Sv));
+    if (!(reach + gap <= tolerance)) {
+        return std::nullopt;
+    }
+    return Contact{Box2{u, v}, std::nullopt};
+}
+
+/// The largest node box within the tolerance about c (NodeIn): lengths in
+/// space from half the tolerance down by halves.
+[[nodiscard]] std::optional<Contact> ProveNode(const Roles& r, const Point2& c,
+                                               const double tolerance)
+{
+    for (double t = 0.5 * tolerance; t >= tolerance * 0x1p-30; t *= 0.5) {
+        if (std::optional<Contact> node = NodeIn(r, c, t, tolerance)) {
+            return node;
+        }
+    }
+    return std::nullopt;
+}
+
+/// How far, in each parameter, the zeros of a strictly convex s f over the
+/// box lie from c: f(x) - f* is half (x - x*)^T H (x - x*) for an average
+/// H of the box's Hessians, so where it is at most depth, |x_u - x*_u| is
+/// at most sqrt(2 depth H_vv / det H); and x* - c is H^-1 times f's
+/// gradient at c, for another such H. Both bounded over the box.
+[[nodiscard]] std::pair<double, double> ZeroReach(const SecondOrder& over, const SecondOrder& at,
+                                                  const double depth)
+{
+    const double det = (over.Fuu * over.Fvv - over.Fuv * over.Fuv).GetLower();
+    const double gu = Magnitude(at.Fu);
+    const double gv = Magnitude(at.Fv);
+    const double huu = Magnitude(over.Fuu);
+    const double hvv = Magnitude(over.Fvv);
+    const double huv = Magnitude(over.Fuv);
+    const double shiftU = (hvv * gu + huv * gv) / det;
+    const double shiftV = (huu * gv + huv * gu) / det;
+    return {shiftU + std::sqrt(2.0 * depth * hvv / det),
+            shiftV + std::sqrt(2.0 * depth * huu / det)};
+}
+
+/// The contact in the square of half-width eps about c, or nothing when
+/// the square proves none of it (ProveContact tries a smaller one).
+[[nodiscard]] std::optional<Contact> ContactIn(const Roles& r, const Point2& c, const double eps,
+                                               const double tolerance)
+{
+    const Elementary& carrier = *r.Carrier.Analytic;
+    const Interval u = Around(c.X, eps);
+    const Interval v = Around(c.Y, eps);
+    const SecondOrder over = SecondOrderOver(carrier, r.Implicit, u, v);
+    const std::optional<std::pair<int, double>> convex = Convexity(over);
+    if (!convex || !(convex->second > 0.0)) {
+        return std::nullopt;
+    }
+    const auto [sign, lambda] = *convex;
+    // At c: f, and its gradient's length, as s f sees them.
+    const SecondOrder at = SecondOrderOver(carrier, r.Implicit, Interval{c.X}, Interval{c.Y});
+    const Interval f = Interval{static_cast<double>(sign)} * ValueAt(r.Carrier, r.Implicit, c);
+    const double slope = std::hypot(Magnitude(at.Fu), Magnitude(at.Fv));
+    // The minimum of s f lies within slope / lambda of c, and is at least
+    // f(c) - slope^2 / (2 lambda) (strong convexity).
+    const double shift = slope / lambda;
+    if (!(shift < 0.5 * eps)) {
+        return std::nullopt;
+    }
+    const double least = f.GetLower() - slope * slope / (2.0 * lambda);
+    const double edge = eps - shift;
+    if (!(least + 0.5 * lambda * edge * edge > 0.0)) {
+        return std::nullopt; // The zero set may reach the edges: the trace's own.
+    }
+    const Box2 owned{u, v};
+    if (least > 0.0) {
+        return Contact{owned, std::nullopt};
+    }
+    const IPoint3 enclosed = JetOver(r.Carrier, IPoint2{I{u}, I{v}}).Point;
+    if (OutsideImplicitBox(r, enclosed)) {
+        return Contact{owned, std::nullopt};
+    }
+    // Any zero lies within (du, dv) of c (ZeroReach).
+    const auto [du, dv] = ZeroReach(over, at, std::max(0.0, -least));
+    const Point3 x = PointAt(carrier, c);
+    const Point2 onImplicit = ProjectOnto(r.ImplicitGeometry, x);
+    const double gap = Distance(x, PointAt(r.ImplicitGeometry, onImplicit));
+    const Jet<I> speeds = JetOver(carrier, IPoint2{I{u}, I{v}});
+    const double bound = du * LengthBound(speeds.Su) + dv * LengthBound(speeds.Sv) + gap;
+    if (!(bound <= tolerance) || !InImplicitBox(r, onImplicit)) {
+        return std::nullopt;
+    }
+    return Contact{owned, IntersectionPoint{x, c, onImplicit, bound}};
+}
+
+/// An isolated contact or a proved miss about the critical point nearest
+/// the cell: squares about it from a sixty-fourth of the search box down to
+/// 2^-40 of it, the first that proves one (ContactIn). Nothing for a B-spline
+/// carrier, a cell with no critical point near, or one the squares do not
+/// resolve: a node, a tangency along a curve, a contact of higher order.
+[[nodiscard]] std::optional<Contact> ProveContact(const Roles& r, const Interval& u,
+                                                  const Interval& v)
+{
+    if (!r.Carrier.Analytic) {
+        return std::nullopt;
+    }
+    const std::optional<Point2> c =
+        CriticalNear(*r.Carrier.Analytic, r.Implicit, Point2{Middle(u), Middle(v)});
+    // Anywhere in the search box: a cell beside a contact's square, too
+    // near the critical point to certify, finds the same point and splits
+    // on until it lies inside or outside the square (AddContact).
+    if (!c || !Contains(Inflated(r.Search.X, Extent(r.Search.X)), c->X) ||
+        !Contains(Inflated(r.Search.Y, Extent(r.Search.Y)), c->Y)) {
+        return std::nullopt;
+    }
+    const double span = std::max(Extent(r.Search.X), Extent(r.Search.Y));
+    for (double eps = span * 0x1p-6; eps >= span * 0x1p-40; eps *= 0.25) {
+        if (std::optional<Contact> contact = ContactIn(r, *c, eps, r.Tolerance)) {
+            return contact;
+        }
+    }
+    return ProveNode(r, *c, r.Tolerance);
+}
+
+/// Whether the cell lies in a box a contact owns.
+[[nodiscard]] bool Owned(const Trace& t, const Interval& u, const Interval& v)
+{
+    return std::ranges::any_of(t.Contacts, [&](const Contact& c) {
+        return Contains(c.Owned.X, u) && Contains(c.Owned.Y, v);
+    });
+}
+
 // --- The subdivision ----------------------------------------------------------
 
 struct Cell {
@@ -821,12 +1124,13 @@ struct Cell {
 }
 
 /// The two halves of a cell, a little off its middle.
-[[nodiscard]] std::optional<std::array<Cell, 2>> Halves(const Roles& r, const Cell& cell)
+[[nodiscard]] std::optional<std::array<Cell, 2>> Halves(const Roles& r, const Cell& cell,
+                                                       const int deepest)
 {
     const bool alongU = SplitAlongU(r, cell);
     const Interval& side = alongU ? cell.U : cell.V;
     const double cut = side.GetLower() + SplitRatio * (side.GetUpper() - side.GetLower());
-    if (!(side.GetLower() < cut && cut < side.GetUpper()) || cell.Depth >= TraceDepth) {
+    if (!(side.GetLower() < cut && cut < side.GetUpper()) || cell.Depth >= deepest) {
         return std::nullopt;
     }
     const Interval low{side.GetLower(), cut};
@@ -850,6 +1154,32 @@ struct Cell {
                     "parametrisation (ADR-0010)");
 }
 
+/// A contact proved about the cell, owning a box no other contact owns
+/// the centre of: joined to the trace.
+[[nodiscard]] bool AddContact(const Roles& r, Trace& trace, const Cell& cell)
+{
+    const std::optional<Contact> contact = ProveContact(r, cell.U, cell.V);
+    if (!contact) {
+        return false;
+    }
+    const double cu = Middle(contact->Owned.X);
+    const double cv = Middle(contact->Owned.Y);
+    if (Owned(trace, Interval{cu}, Interval{cv})) {
+        return false;
+    }
+    // The same contact in another chart period, at the search box's seam,
+    // owns its square there but is reported once.
+    Contact added = *contact;
+    if (added.Point && std::ranges::any_of(trace.Contacts, [&](const Contact& k) {
+            return k.Point && Distance(k.Point->Position, added.Point->Position) <=
+                                  k.Point->Bound + added.Point->Bound + 0x1p-40;
+        })) {
+        added.Point.reset();
+    }
+    trace.Contacts.push_back(added);
+    return true;
+}
+
 /// Every cell of the search box resolved: excluded, outside the implicit
 /// side's box, or certified with its arcs; a stack, depth first.
 [[nodiscard]] Result<Trace> Subdivide(const Roles& r)
@@ -859,6 +1189,9 @@ struct Cell {
     for (std::size_t evaluated = 0; !work.empty(); ++evaluated) {
         const Cell cell = work.back();
         work.pop_back();
+        if (Owned(trace, cell.U, cell.V)) {
+            continue;
+        }
         const BoxValues values = ValuesOver(r.Carrier, r.Implicit, cell.U, cell.V);
         if (!Contains(values.F, 0.0)) {
             continue;
@@ -867,10 +1200,17 @@ struct Cell {
         if (OutsideImplicitBox(r, x) || CertifyBox(r, trace, values, cell.U, cell.V)) {
             continue;
         }
+        if (cell.Depth >= ContactDepth && AddContact(r, trace, cell)) {
+            work.push_back(cell);
+            continue;
+        }
         if (evaluated >= BoxBudget) {
             return Unresolved(cell, "box budget");
         }
-        const std::optional<std::array<Cell, 2>> halves = Halves(r, cell);
+        // Beside a contact's square the cells must come down to a fraction
+        // of it: a node's square is a hair across.
+        const int deepest = TraceDepth + (trace.Contacts.empty() ? 0 : ContactDepthAllowance);
+        const std::optional<std::array<Cell, 2>> halves = Halves(r, cell, deepest);
         if (!halves) {
             return Unresolved(cell, "smallest box");
         }
@@ -1621,6 +1961,43 @@ struct PieceFit {
                                       QuadricOf(*o), otherBox, search, !aSpline}};
 }
 
+/// The contacts' points into the result, logged as declared (ADR-0029).
+void AddContacts(SurfaceSurfaceIntersection& result, const Trace& trace, const Context& ctx)
+{
+    for (const Contact& contact : trace.Contacts) {
+        if (contact.Point) {
+            result.Points.push_back(*contact.Point);
+            ctx.Log(LogLevel::Info,
+                    "Intersect: an isolated contact proved by the trace's convexity "
+                    "test, the surfaces within " +
+                        Number(contact.Point->Bound) + " mm there (ADR-0029)");
+        }
+    }
+}
+
+/// The result found moved home, moved back by `home`: every curve
+/// translated and certified again against the surfaces as given, every
+/// point translated and its bound widened by the translation's rounding, a
+/// few units in the last place of the distance.
+[[nodiscard]] Result<void> MoveOut(SurfaceSurfaceIntersection& result, const Vec3& home,
+                                   const Surface& a, const Surface& b, const Context& ctx)
+{
+    if (LengthSquared(home) == 0.0) {
+        return {};
+    }
+    const Transform back = MakeTranslation(home);
+    for (IntersectionBranch& branch : result.Branches) {
+        branch.Curve3d = Transformed(branch.Curve3d, back);
+        STEREON_TRY_VOID(Certify(branch, a, b, ctx));
+    }
+    const double rounding = 0x1p-50 * (Length(home) + 1.0);
+    for (IntersectionPoint& point : result.Points) {
+        point.Position = point.Position + home;
+        point.Bound += rounding;
+    }
+    return {};
+}
+
 } // namespace
 
 Result<SurfaceSurfaceIntersection> SplineAnalytic(const Surface& a, const Box2& boxA,
@@ -1640,19 +2017,113 @@ Result<SurfaceSurfaceIntersection> SplineAnalytic(const Surface& a, const Box2& 
     return roles->Exchanged ? Swapped(std::move(result)) : result;
 }
 
+/// The trace between two elementary surfaces (Dispatch.cppm), contacts
+/// declared within the resolution.
 Result<SurfaceSurfaceIntersection> ImplicitTrace(const Surface& a, const Box2& boxA,
                                                  const Surface& b, const Box2& boxB,
                                                  const Context& ctx)
 {
+    return ImplicitTraceWithin(a, boxA, b, boxB, ctx.GetResolution(), ctx);
+}
+
+namespace {
+
+/// The trace once, as the roles fall, contacts declared within the pair
+/// tolerance.
+[[nodiscard]] Result<SurfaceSurfaceIntersection> TraceOnce(const Surface& a, const Box2& boxA,
+                                                           const Surface& b, const Box2& boxB,
+                                                           const double tolerance,
+                                                           const Context& ctx)
+{
     STEREON_TRY_VOID(CheckChart(boxA));
     STEREON_TRY_VOID(CheckChart(boxB));
-    STEREON_TRY(const Roles roles, ChooseRoles(a, boxA, b, boxB));
+    STEREON_TRY(const Roles given, ChooseRoles(a, boxA, b, boxB));
+    // The trace runs moved home, the implicit side's origin at the origin
+    // of space, then moves its result back (MoveOut): far out, the
+    // doubles' rounding of a point, some 2^-53 of its distance, would make f's
+    // enclosure near a contact as wide as a gap that size.
+    const Vec3 home = given.Implicit.Origin - Point3{};
+    const Surface movedA = Transformed(a, MakeTranslation(-home));
+    const Surface movedB = Transformed(b, MakeTranslation(-home));
+    STEREON_TRY(Roles roles, ChooseRoles(movedA, boxA, movedB, boxB));
+    // A contact or node is declared within the pair tolerance, as the
+    // closed forms declare a touch (ADR-0029 section 6).
+    roles.Tolerance = std::max(tolerance, ctx.GetResolution());
     STEREON_TRY(const Trace trace, Subdivide(roles));
     SurfaceSurfaceIntersection result;
     for (const Chain& chain : Chains(trace)) {
         STEREON_TRY_VOID(AddBranch(result, roles, trace, chain, ctx));
     }
-    return roles.Exchanged ? Swapped(std::move(result)) : result;
+    AddContacts(result, trace, ctx);
+    if (roles.Exchanged) {
+        result = Swapped(std::move(result));
+    }
+    STEREON_TRY_VOID(MoveOut(result, home, a, b, ctx));
+    return result;
+}
+
+/// A sphere or an ellipsoid in a chart turned a quarter turn about its X
+/// axis, the same surface with its poles where its equator was; nothing
+/// for any other surface, or for a box short of the whole chart, whose
+/// parameters would not carry over.
+[[nodiscard]] std::optional<Surface> Turned(const Surface& s, const Box2& box)
+{
+    const bool whole = Contains(box.X, Interval{0.0, CirclePeriod}) &&
+                       Contains(box.Y, Interval{-Pi / 2.0, Pi / 2.0});
+    if (!whole) {
+        return std::nullopt;
+    }
+    if (const Sphere* g = s.Target<Sphere>()) {
+        return Surface{Sphere{g->Center, g->Radius, g->XAxis, Axis(*g), true}};
+    }
+    if (const Ellipsoid* e = s.Target<Ellipsoid>()) {
+        return Surface{Ellipsoid{e->Center, e->A, e->C, e->B, e->XAxis, Axis(*e), true}};
+    }
+    return std::nullopt;
+}
+
+/// The trace again in turned charts (Turned), after a refusal: a contact
+/// at a pole of a sphere's or an ellipsoid's chart, where S_u vanishes and
+/// no convexity can be proved in (u, v), lies on the turned chart's
+/// equator. Only a result of points carries back, their parameters
+/// projected onto the surfaces as given; branches, whose pcurves would be
+/// in the turned charts, keep the refusal.
+[[nodiscard]] Result<SurfaceSurfaceIntersection>
+RetryTurned(const Surface& a, const Box2& boxA, const Surface& b, const Box2& boxB,
+            const double tolerance, const Context& ctx, const KernelError& refusal)
+{
+    const std::optional<Surface> turnedA = Turned(a, boxA);
+    const std::optional<Surface> turnedB = Turned(b, boxB);
+    if (!turnedA && !turnedB) {
+        return std::unexpected(refusal);
+    }
+    const Result<SurfaceSurfaceIntersection> again =
+        TraceOnce(turnedA ? *turnedA : a, boxA, turnedB ? *turnedB : b, boxB, tolerance, ctx);
+    if (!again || !again->Branches.empty() || !again->Overlaps.empty()) {
+        return std::unexpected(refusal);
+    }
+    SurfaceSurfaceIntersection result = *again;
+    for (IntersectionPoint& point : result.Points) {
+        point.OnA = Project(a, point.Position);
+        point.OnB = Project(b, point.Position);
+    }
+    return result;
+}
+
+} // namespace
+
+/// The trace, contacts declared within the pair tolerance (TraceEntry.hpp),
+/// tried in turned charts after a refusal (RetryTurned).
+Result<SurfaceSurfaceIntersection> ImplicitTraceWithin(const Surface& a, const Box2& boxA,
+                                                       const Surface& b, const Box2& boxB,
+                                                       const double tolerance,
+                                                       const Context& ctx)
+{
+    Result<SurfaceSurfaceIntersection> result = TraceOnce(a, boxA, b, boxB, tolerance, ctx);
+    if (!result && result.error().GetCode() == ErrorCode::IntersectionFailed) {
+        return RetryTurned(a, boxA, b, boxB, tolerance, ctx, result.error());
+    }
+    return result;
 }
 
 } // namespace Stereon::Detail

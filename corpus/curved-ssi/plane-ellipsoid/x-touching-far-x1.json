@@ -79,7 +79,6 @@
         -300000.0,
         210000.0
       ]
-    ],
-    "may_fail_closed": "a tangency or node away from the closed forms; the trace may fail closed"
+    ]
   }
 }
