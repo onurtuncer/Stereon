@@ -206,6 +206,8 @@ def time_gate(row: br.Row | None, key: str) -> Gate:
         return gate
     ratio = row.ratio
     gate.value = ratio
+    if key in br.B2_ROWS:
+        return b2_speed(gate, row, ratio)
     if key in br.MUST_LEAD:
         gate.threshold = 1.0
         gate.status = judged(ratio - 1.0, row.spread, ratio > 1.0)
@@ -213,6 +215,23 @@ def time_gate(row: br.Row | None, key: str) -> Gate:
     else:
         gate.threshold = br.MIN_RATIO.get(key, PARITY_FLOOR)
         gate.status = judged(ratio / gate.threshold - 1.0, row.spread, ratio >= gate.threshold)
+    return gate
+
+
+def b2_speed(gate: Gate, row: br.Row, ratio: float) -> Gate:
+    """A B2 row's speed (owner's decision of 2026-12-06): gated at B2_SPEED_FLOOR only where
+    OCCT is correct in the same run; reported where it is not; MISSING without OCCT's score."""
+    wrong = br.occt_incorrect(row)
+    if wrong is None:
+        gate.note = "OCCT recorded no correctness score, so the speed gate cannot be decided"
+        return gate
+    if wrong:
+        gate.status = "REPORTED"
+        gate.note = f"speed not gated: OCCT is not correct on this row ({wrong})"
+        return gate
+    gate.threshold = br.B2_SPEED_FLOOR
+    gate.status = judged(ratio / gate.threshold - 1.0, row.spread, ratio >= gate.threshold)
+    gate.note = "OCCT correct; Stereon at most 10 times slower"
     return gate
 
 
@@ -470,6 +489,23 @@ def _series(name: str, per_item_ns: float, count: int, **counters: float) -> lis
     return [br._entry(name, i, per_item_ns, None, **counters) for i in range(count)]
 
 
+def _speed_threshold(key: str) -> float:
+    """The ratio OCCT / Stereon a row's speed gate requires."""
+    if key in br.B2_ROWS:
+        return br.B2_SPEED_FLOOR
+    return br.MIN_RATIO.get(key, 1.0 if key in br.MUST_LEAD else PARITY_FLOOR)
+
+
+def _with_b2(results: dict, key: str, stereon_ns: float, occt_ns: float, **occt_scores: float) -> dict:
+    """The run with one B2 row re-measured: Stereon correct, OCCT scored as given (zero by default)."""
+    stereon = {name: 0.0 for name in ("missed", "spurious", "inexact", "unresolved", "max_deviation")}
+    occt = {name: 0.0 for name in br.OCCT_CORRECTNESS} | occt_scores
+    kept = [e for e in results["benchmarks"] if not e["name"].startswith(f"{key}/")]
+    reps = expected_repetitions(key)
+    return {"benchmarks": kept + _series(f"{key}/Stereon", stereon_ns, reps, **stereon)
+            + _series(f"{key}/OCCT", occt_ns, reps, **occt)}
+
+
 def _passing_run() -> dict:
     """Every required row at a comfortable pass, with the protocol's repetitions. A row with
     both a time and a counter gate (B2) carries its counters on its time series."""
@@ -482,11 +518,12 @@ def _passing_run() -> dict:
     required = required_time_keys()
     for key in required:
         reps = expected_repetitions(key)
-        threshold = br.MIN_RATIO.get(key, 1.0 if key in br.MUST_LEAD else PARITY_FLOOR)
+        threshold = _speed_threshold(key)
         fit = {"fit_residual": 1e-12} if key in FIT_CHECKED else {}
         stereon = fit | gated.get(key, {})
+        occt = fit | ({name: 0.0 for name in br.OCCT_CORRECTNESS} if key in br.B2_ROWS else {})
         entries += _series(f"{key}/Stereon", 10.0, reps, **stereon)
-        entries += _series(f"{key}/OCCT", 10.0 * threshold * 1.5, reps, **fit)
+        entries += _series(f"{key}/OCCT", 10.0 * threshold * 1.5, reps, **occt)
     for curve in br.DISPATCH_CURVES:
         for path, ns in (("Direct", 10.0), ("DispatchCopy", 12.0), ("Dispatch", 12.0), ("Virtual", 13.0)):
             entries += _series(f"B0.2/{path}/{curve}/Stereon", ns, CURVE_REPETITIONS)
@@ -542,6 +579,26 @@ def self_test() -> int:
         assert _status(gates, "B1.1/CurveD0BatchFast/cubic-rational") == "FAIL"
         assert _status(gates, "B1.6/SurfaceProperties/bicubic") == "FAIL"
         assert not released(gates)
+
+        # B2 speed (owner, 2026-12-06): gated at 1/10 only where OCCT is correct in the same run.
+        row = "B2.3/AnalyticSSI/sphere-sphere"
+        gates = check(_with_b2(run, row, 10.0, 1.0), machine, "abc", evidence)  # exactly 10x slower
+        assert _status(gates, row) == "PASS" and released(gates)
+        gates = check(_with_b2(run, row, 10.0, 0.99), machine, "abc", evidence)  # just past 10x
+        assert _status(gates, row) == "FAIL" and not released(gates)
+        for score in ({"missed": 1.0}, {"spurious": 2.0}, {"inexact": 1.0}, {"unresolved": 3.0}):
+            gates = check(_with_b2(run, row, 1e6, 1.0, **score), machine, "abc", evidence)
+            assert _status(gates, row) == "REPORTED" and released(gates), score
+        unscored = [e for e in _with_b2(run, row, 10.0, 1.0)["benchmarks"]
+                    if not e["name"].startswith(f"{row}/OCCT")]
+        unscored += _series(f"{row}/OCCT", 1.0, expected_repetitions(row))
+        gates = check({"benchmarks": unscored}, machine, "abc", evidence)
+        assert _status(gates, row) == "MISSING" and not released(gates)
+        # Stereon's own correctness still gates a row whose speed is only reported.
+        wrong = _with_b2(run, row, 1e6, 1.0, missed=1.0)
+        wrong = {"benchmarks": [e | ({"inexact": 1.0} if e["name"].startswith(f"{row}/Stereon") else {})
+                                for e in wrong["benchmarks"]]}
+        assert not released(check(wrong, machine, "abc", evidence))
 
         # The interpolation row counts only when both libraries interpolated.
         fit = [e for e in run["benchmarks"] if not e["name"].startswith("B1.4/Interpolation/")]
