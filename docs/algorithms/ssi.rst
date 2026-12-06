@@ -43,3 +43,4 @@ Implementation notes
    src/intersect/TangentBranch.hpp
    src/intersect/NodeOnCut.hpp
    src/intersect/TouchPoint.hpp
+   src/intersect/TouchAcross.hpp

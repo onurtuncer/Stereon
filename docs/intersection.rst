@@ -1878,11 +1878,91 @@ Bézier patch holding the cell, and :math:`C`'s covers its projection inside
 holds. The product of the boxes is recorded as a settled region where nothing
 was found yet, and carved from the search as a node's is.
 
-Not covered, and failing closed: a touch on a knot line or a seam of either
-surface, or on the boundary of a requested domain (no single Bézier patch
-holds a box about it); a touch at a singular point of a parameterization,
-such as a sphere's pole; a degenerate relative form; and a loop wider than
-the resolution that the search cannot resolve as a curve.
+A touch on a knot line or seam, or at a pole, is not covered by this proof
+(no single Bézier patch holds a box about it); the next one settles it.
+
+*An isolated touch no single Bézier patch holds*: on a knot line or a
+crossing of two, on the seam where a closed chart meets itself, or at a
+pole, a side of the domain that the chart collapses to one point, as a
+rational sphere's (``src/intersect/TouchAcross.hpp``). The proof above is
+stated on the height as a function of :math:`S`'s parameters, inside one
+patch. At a pole that function's critical points fill the collapsed side
+and its Hessian is singular, while the geometry is regular: near its pole a
+sphere is a smooth graph over its tangent plane. Across a knot line or a
+seam the function is only piecewise smooth, a rational circle creased by
+its rounded weights. So this proof is stated on the geometry, piece by
+piece, and asks nothing of how the pieces join; an answer then does not
+depend on how a surface is parametrised.
+
+In a frame :math:`(e_1, e_2, n)` about the common normal, its rows proved
+orthonormal within :math:`2^{-40}`, with origin :math:`X_0` a point of the
+first surface at the touch, a point :math:`X` has coordinates
+:math:`(x, y, z)` and :math:`r^2 = x^2 + y^2`. :math:`S` is the surface
+that bends more towards :math:`n`. Each surface's region about the touch
+is cut into pieces, Bézier patches clipped to boxes: the boxes tiling a box
+about the touch's parameters, across knot lines and, where the chart closes
+and is searched whole, across its seam; or, at a pole, a strip along the
+collapsed side, the whole way along it. For two curvatures
+:math:`k_1 > k_2`, two facts are proved in interval arithmetic on every
+piece:
+
+1. *S above its paraboloid:* :math:`f = z - k_1 r^2 / 2 \ge m_S` on every
+   piece of :math:`S`.
+2. *C below its own:* :math:`f = -(z - k_2 r^2 / 2) \ge m_C` on every piece
+   of :math:`C`.
+
+Each is a lower bound of a smooth :math:`f` on a convex box by Taylor's
+theorem with the integral remainder. From the point :math:`b` of the
+piece's closure nearest the touch's parameters: the Hessian of :math:`f`,
+enclosed over the piece and scaled by :math:`L = \mathrm{diag}(l_u, l_v)`,
+is proved positive definite with smaller eigenvalue at least
+:math:`\lambda`, so
+:math:`f(b + d) \ge f(b) + \nabla f(b) \cdot d + \sum_i c_i d_i^2 / 2` with
+:math:`c_i = \lambda / l_i^2`, minimised exactly over the box, coordinate by
+coordinate. Along a pole's side, at :math:`t = t_0` of the parameter across
+it: :math:`f_{tt} \ge \mu > 0` over the piece, so
+:math:`f(s, t) \ge f(s, t_0) + f_t(s, t_0)(t - t_0) + \mu (t - t_0)^2 / 2`,
+with :math:`f` and :math:`f_t` enclosed over the whole side. At the pole
+every point of the side is the touch, so these enclosures are tight there,
+which no box about one parameter point is. A piece whose bound fails is
+halved (along the side, at a pole) and tried again.
+
+A common point of the two regions then has
+:math:`k_1 r^2 / 2 + m_S \le z \le k_2 r^2 / 2 - m_C`, so
+:math:`(k_1 - k_2) r^2 / 2 \le \Delta = -(m_S + m_C)`. If
+:math:`\Delta < 0` is proved the regions share no point; otherwise every
+common point lies within :math:`\sqrt{r^2 + z^2}` of :math:`X_0`, with
+:math:`r^2 \le 2 \Delta / (k_1 - k_2)` and :math:`z` between the bounds. As
+above, the touch is reported as the point :math:`X_0` with its bound the
+larger of the gap and that reach, only where the reach is within the
+resolution and the gap within the tolerance; a wider loop is left to the
+search and never collapsed to a point; a gap within the tolerance with the
+surfaces apart is a declared touch (ADR-0050); the point is a candidate for
+an event (ADR-0054).
+
+The search tries a pair with no advance direction that nothing before has
+settled. Its guesses, in doubles and trusted with nothing, are a pole of
+either surface on its cell's side with the other surface's nearest point
+within the tolerance, or a pole of both; else Newton's method on the
+critical point's system across both surfaces' patches. The curvatures of
+both surfaces along :math:`n` are guessed from points of each about the
+touch; :math:`S` is the one whose least exceeds the other's greatest. The
+regions reach as far as the surfaces part by eight tolerances by the
+difference, and :math:`k_1`, :math:`k_2` are set a margin (an eighth, a
+quarter, three eighths of the difference) inside the guesses, wider while a
+bound fails. The regions are recorded where nothing was found yet, as a
+settled region of every pair of a box of each surface, and carved from the
+search as a node's are.
+
+Not covered, and failing closed: a touch on a cut of the requested domain
+or on an edge of a surface, and a pole whose side is not searched whole or
+whose chart does not close along it (declared exclusions); a zero pair
+tolerance, which neither proof admits (declared); a degenerate relative
+form, where no :math:`k_1 > k_2` holds both bounds; and a loop wider than
+the resolution that the search cannot resolve as a curve. The touches are
+held to closed forms in ``tests/intersect/GenericSSIPoleTouchTests.cpp``,
+under MR-01 to MR-04, knot insertion and turns of a sphere's frame that move
+the touch onto or off its pole, seam or knot lines.
 
 *A transverse node*, of polynomial or rational surfaces: a point where the surfaces share
 a tangent plane and the relative second form is indefinite and nondegenerate,

@@ -52,7 +52,9 @@ import Stereon.Robust;
 /// - an isolated touch, polynomial or rational: a critical point of one
 ///   surface's height over the other within the tolerance, the height's
 ///   Hessian proved definite over a box about it, so that every common point
-///   there lies within the resolution of it (TouchPoint.hpp);
+///   there lies within the resolution of it (TouchPoint.hpp); one on a knot
+///   line, a seam or a pole, on paraboloids bounding each surface piece by
+///   piece (TouchAcross.hpp);
 /// - a transverse node, polynomial or rational: a critical point of one
 ///   surface's height over the other, isolated by Krawczyk's operator within
 ///   the tolerance, around which a Lyapunov function proved on the Hessian's
@@ -1602,6 +1604,7 @@ struct Placed {
 #include "SeamNode.hpp"
 #include "TangentBranch.hpp"
 #include "TouchPoint.hpp"
+#include "TouchAcross.hpp"
 #include "NodeOnCut.hpp"
 // clang-format on
 
@@ -1612,15 +1615,16 @@ namespace {
 /// (SettleNode), one on a knot line or seam (SettleSeamNode), a tangency
 /// along a curve, traced across a Bezier patch (SettleTangent), or an
 /// isolated touch, a unique point of common tangency with the surfaces
-/// parting on every side of it (SettleTouchPoint). No solution rules out
-/// only tangency, not a crossing; everything else is cut further, and fails
-/// at the smallest pair.
+/// parting on every side of it (SettleTouchPoint), or one no single Bezier
+/// patch holds, on a knot line, a seam or a pole (SettleTouchAcross). No
+/// solution rules out only tangency, not a crossing; everything else is cut
+/// further, and fails at the smallest pair.
 [[nodiscard]] Settled SettleTouch(const PatchPair& pair, const SearchSettings& s, Findings& found,
                                   std::vector<PatchPair>& stack)
 {
     if (SettleNode(pair, s, found, stack) || SettleSeamNode(pair, s, found, stack) ||
         SettleCutNode(pair, s, found, stack) || SettleTangent(pair, s, found, stack) ||
-        SettleTouchPoint(pair, s, found, stack)) {
+        SettleTouchPoint(pair, s, found, stack) || SettleTouchAcross(pair, s, found, stack)) {
         return Settled::Done;
     }
     return Settled::Cut;

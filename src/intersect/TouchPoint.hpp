@@ -49,12 +49,12 @@
 // boxes is recorded as a settled region where nothing was found yet, and
 // carved from the search as a node's is.
 //
-// Not settled, and failing closed: a touch on a knot line or a seam of
-// either surface, or on the boundary of a requested domain (no single
-// Bezier patch holds S's box about it); a touch at a singular point of a
-// parameterization (a sphere's pole); a degenerate relative form; a loop
-// of the zero set wider than the resolution that the search cannot resolve
-// as a curve.
+// Not settled here: a touch on a knot line or a seam of either surface, or
+// at a singular point of a parameterization (a sphere's pole), which no
+// single Bezier patch holds a box about, is TouchAcross.hpp's. Failing
+// closed: a touch on the boundary of a requested domain; a degenerate
+// relative form; a loop of the zero set wider than the resolution that the
+// search cannot resolve as a curve.
 
 namespace Stereon::Detail {
 namespace {

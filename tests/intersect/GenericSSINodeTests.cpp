@@ -963,11 +963,26 @@ TEST_CASE("what is not a proved transverse node on a knot line or seam fails clo
             Surface{Pieced({1.0, -3.0}, BreakAtNode, KnotOffMiddle, OneSpan, OneSpan)},
             Surface{Bowl()}, tolerance);
     }
-    SECTION("a definite touch on the knot line")
+    SECTION("a definite touch on the knot line: not a node, one point")
     {
-        RequireFailsClosed(
-            Surface{Pieced({3.0, 2.0}, BreakAtNode, KnotOffMiddle, OneSpan, OneSpan)},
-            Surface{Bowl()}, tolerance);
+        // Refused until TouchAcross.hpp, which settles an isolated touch on
+        // the Bezier patches about it together (the owner's decision of
+        // 2026-12-06): z = 3 x'^2 + 2 y'^2 on z = x'^2 + y'^2 at (1/2, 1/2, 0).
+        const Surface a{Pieced({3.0, 2.0}, BreakAtNode, KnotOffMiddle, OneSpan, OneSpan)};
+        const Surface b{Bowl()};
+        for (const bool swapped : {false, true}) {
+            INFO("swapped " << swapped);
+            const auto result =
+                swapped ? Intersect(b, Box2::Everything(), a, Box2::Everything(), tolerance, ctx)
+                        : Intersect(a, Box2::Everything(), b, Box2::Everything(), tolerance, ctx);
+            INFO(IntersectTest::ErrorText(result));
+            REQUIRE(result.has_value());
+            REQUIRE(result->Branches.empty());
+            REQUIRE(result->Points.size() == 1);
+            const Stereon::IntersectionPoint& p = result->Points.front();
+            REQUIRE(p.Bound <= ctx.GetResolution());
+            REQUIRE(Distance(p.Position, Point3{0.5, 0.5, 0.0}) <= 4.0 * ctx.GetResolution());
+        }
     }
     SECTION("a seam whose two ends differ in the doubles is not a closed chart")
     {

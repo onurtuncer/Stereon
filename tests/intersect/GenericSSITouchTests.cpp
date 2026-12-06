@@ -15,7 +15,8 @@
 // events: a gap within the tolerance with the surfaces apart is a declared
 // touch (ADR-0050); a small loop of the zero set wider than the resolution is
 // never reported as a point; four tolerances apart is proved empty. A touch
-// on a knot line is not settled and fails closed.
+// on a knot line, which no single Bezier patch holds, is settled across the
+// patches (TouchAcross.hpp; GenericSSIPoleTouchTests.cpp covers it further).
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -390,8 +391,9 @@ TEST_CASE("a gap within the tolerance apart is a declared touch; a wider loop is
     }
 }
 
-/// A sub-case the proof does not settle, failing closed.
-TEST_CASE("a touch on a knot line of the bowl fails closed", "[intersect][generic][touch][special]")
+/// A touch on a knot line: failing closed until TouchAcross.hpp, which
+/// settles it on the Bezier patches about it together.
+TEST_CASE("a touch on a knot line of the bowl is one point", "[intersect][generic][touch][knot]")
 {
     // z = x'^2 + y'^2 in two Bezier pieces, x in [0, 1/2] and [1/2, 1]: the
     // bottom is on the knot line, in no single patch.
@@ -409,15 +411,5 @@ TEST_CASE("a touch on a knot line of the bowl fails closed", "[intersect][generi
     const std::vector<double> knotsV{0.0, 0.0, 0.0, 1.0, 1.0, 1.0};
     const auto made = Stereon::MakeBSplineSurface(2, 2, knotsU, knotsV, poles, {});
     REQUIRE(made.has_value());
-    const Surface pieced{*made};
-    const Surface flat{Wide(0.0)};
-    for (const bool swapped : {false, true}) {
-        const auto result =
-            swapped
-                ? Intersect(flat, Box2::Everything(), pieced, Box2::Everything(), tolerance, ctx)
-                : Intersect(pieced, Box2::Everything(), flat, Box2::Everything(), tolerance, ctx);
-        INFO(IntersectTest::ErrorText(result));
-        REQUIRE_FALSE(result.has_value());
-        REQUIRE(result.error().GetCode() == ErrorCode::IntersectionFailed);
-    }
+    CheckMoved(*made, Wide(0.0), BowlBottom, {});
 }
