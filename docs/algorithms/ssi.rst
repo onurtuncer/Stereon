@@ -41,5 +41,6 @@ Implementation notes
    src/intersect/RuledSeam.hpp
    src/intersect/SeamNode.hpp
    src/intersect/TangentBranch.hpp
+   src/intersect/TangentPieces.hpp
    src/intersect/NodeOnCut.hpp
    src/intersect/TouchPoint.hpp

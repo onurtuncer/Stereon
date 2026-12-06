@@ -62,11 +62,13 @@ import Stereon.Robust;
 ///   line or seam, in no single patch, is settled on the patches around it
 ///   together, once (SeamNode.hpp);
 /// - a tangency along a curve, polynomial or rational: a valley of one
-///   surface's height over the other, proved box by box across a Bezier
-///   patch, along which the surfaces are within the tolerance and outside of
-///   which, on each line across it, the height has at most the two zeros of
-///   a convex function (TangentBranch.hpp). Reported as a tangential branch,
-///   certified within the tolerance.
+///   surface's height over the other, proved box by box across a row of
+///   Bezier patches, the boxes reaching across knot lines where both
+///   surfaces are C^1 (TangentPieces.hpp), along which the surfaces are
+///   within the tolerance and outside of which, on each line across it, the
+///   height has at most the two zeros of a convex function
+///   (TangentBranch.hpp). Reported as a tangential branch, certified within
+///   the tolerance.
 ///
 /// Arcs join at shared seeds into branches, every free end on a boundary of
 /// the domains or at a node, where four branches end. Each arc is marched by Newton's method on S_A
@@ -658,6 +660,10 @@ struct Atlas {
     bool ClosedV = false;
     /// The domain searched: the request met with Domain.
     Box2 Searched = Domain;
+    /// The knot values inside the domain across which the surface is not
+    /// proved C^1, along u and along v (TangentPieces.hpp, CreasesOf).
+    std::vector<double> CreasesU{};
+    std::vector<double> CreasesV{};
 };
 
 struct SearchSettings {
@@ -1600,6 +1606,7 @@ struct Placed {
 // In this order: each part uses the helpers of those before it.
 // clang-format off
 #include "SeamNode.hpp"
+#include "TangentPieces.hpp"
 #include "TangentBranch.hpp"
 #include "TouchPoint.hpp"
 #include "NodeOnCut.hpp"
@@ -2566,8 +2573,13 @@ struct ShiftedSearch {
 [[nodiscard]] Result<Atlas> AtlasOf(const BSplineSurface& moved, const Box2& domain)
 {
     STEREON_TRY(std::vector<Patch> patches, PatchesOver(moved, domain));
-    return Atlas{std::move(patches), Domain(moved), ClosesAlong(moved, true),
-                 ClosesAlong(moved, false), SearchedDomain(moved, domain)};
+    return Atlas{std::move(patches),
+                 Domain(moved),
+                 ClosesAlong(moved, true),
+                 ClosesAlong(moved, false),
+                 SearchedDomain(moved, domain),
+                 CreasesOf(moved, true),
+                 CreasesOf(moved, false)};
 }
 
 [[nodiscard]] Result<ShiftedSearch> SearchAbout(const BSplineSurface& sa, const Box2& domainA,

@@ -2115,16 +2115,17 @@ cylinder on a plane, a torus on a plane along a circle. No pair of patches
 across the curve is transverse at any size, and there is no isolated point of
 common tangency, so neither proof above applies. The tangency is settled as a
 *valley* of one surface's height over the other
-(``src/intersect/TangentBranch.hpp``). With :math:`S` a Bézier patch of one
-surface and :math:`C` one of the other, :math:`a` the parameter of :math:`S`
-across the curve and :math:`b` the one along it, each step
+(``src/intersect/TangentBranch.hpp``). With :math:`S` one surface and
+:math:`C` the other, :math:`a` the parameter of :math:`S` across the curve
+and :math:`b` the one along it, each step
 :math:`[b_0, b_1]` is settled in a frame :math:`(e_1, e_2, n)` about
 :math:`C`'s normal on two pairs of boxes: a wide one,
 :math:`R = [a_0, a_1] \times [b_0, b_1]` of :math:`S` across the band the
 step settles with a box of :math:`C` covering it, and a narrow one,
 :math:`R' \subset R` close about the valley with a box of :math:`C` inside the
 wide one's, where the Hessian's enclosure is tight enough for facts 4 and 5.
-Five facts are proved in interval arithmetic:
+Either box may reach across knot lines of its surface (see *Across knot
+lines* below). Five facts are proved in interval arithmetic:
 
 1. *Coordinates and containment*, as for a node, on both pairs: :math:`C`'s
    box is a graph over the frame's plane and :math:`S` over the box lies over
@@ -2168,28 +2169,72 @@ branch's side transition is ``Unresolved``. Within a gap :math:`g` the
 surfaces' common points may lie up to :math:`\sqrt{2 g / h_{aa}}` across from
 the valley.
 
-The search tries the trace at a pair with no advance direction whose cells
-hold a candidate (Newton's method in doubles: a valley point within the
-tolerance, :math:`h_b` too small to part the surfaces over the patch), with
-either surface as :math:`S` and either parameter across. The valley is
-walked back to the edge :math:`b_0` of :math:`S`'s Bézier patch and followed
-to its edge :math:`b_1` in boxes, each proved as above, the step along
-:math:`b` halved where a box is not and doubled where it is; all of them or
-none are kept. Each box reaches across as far as the step is long, and at
-least as far as the *band* where the surfaces part by eight tolerances
+*Across knot lines.* An answer may not depend on how a surface is
+parametrised, so a box of either surface may reach across its knot lines
+(``src/intersect/TangentPieces.hpp``). It is then tiled by *pieces*, the
+Bézier patches of the searched domain clipped to it, and every enclosure the
+facts use is the hull of the pieces' enclosures: the Jacobians and
+:math:`C`'s normal for fact 1 and Krawczyk's operator, and, for the Hessian
+of :math:`h`, the hull over every pair of a piece of :math:`S` and one of
+:math:`C`, each from that pair's own jets. This is sound where the surface is
+:math:`C^1` in its parameters across every knot line inside the box. Each
+piece is smooth on its closed box and the surface is continuous across
+(an inner knot is repeated at most the degree's times); where it is also
+:math:`C^1`, a function of its point and first partials (:math:`e \cdot
+(S - C)`, :math:`\partial_a S \cdot \mathbf{n}_C`, :math:`h_a`) is continuous
+across the line and :math:`C^1` on either side. Along a segment of the box,
+which crosses the axis-parallel knot lines finitely often, it is absolutely
+continuous, and its change is the integral of its derivative, which lies in
+the hull of the pieces' enclosures. The mean value inclusion
+:math:`f(y) - f(x) \in J\,(y - x)`, Taylor's formula with the integral
+remainder, Krawczyk's operator (which rests on that inclusion) and the
+injectivity of :math:`C`'s projection therefore hold with the hulls, and
+facts 1 to 5 hold as stated: :math:`h` is :math:`C^1` with a Lipschitz
+gradient (:math:`S` is :math:`C^1`, and :math:`C`'s graph :math:`g` is by the
+inverse function theorem), and its Hessian, where defined, lies in the hull.
+The surface is :math:`C^1` across a knot repeated fewer times than the degree
+(it is :math:`C^{p-m}` there); across one repeated the degree's times when
+the derivative's two one-sided poles there,
+:math:`(P_{r-1} - P_{r-2}) / (t_{r+p-1} - t_{r-1})` and
+:math:`(P_r - P_{r-1}) / (t_{r+p} - t_r)` in homogeneous coordinates, are
+proved equal on the doubles (every difference and product exact), as for a
+plane given as a bilinear B-spline with knots inserted. Elsewhere, as at a
+rational circle's double knot whose middle weights are rounded, or a seam, no
+box reaches across the line: the surface is continuous there only within
+roundings, and a crease's allowance (as for a node on a knot line) leaves no
+room within the tolerance a tangency is held to all along. Inserting a knot
+by Boehm's algorithm leaves the surface :math:`C^1` where it was, so it never
+turns an answer into a refusal; inserting one the degree's times keeps it
+answered where the inserted poles are exact.
+
+The search tries the trace at a pair with no advance direction whose
+:math:`S` cell holds a candidate (Newton's method in doubles: a valley point
+within the tolerance, :math:`h_b` too small to part the surfaces over the
+row; its foot anywhere on :math:`C`, since a pair whose cells meet the valley
+only at a side, where a row or a knot line of :math:`C` ends, is settled only
+by the region of the trace of its row), with either surface as :math:`S` and
+either parameter across. The valley is walked back to the knot line
+:math:`b_0` of the row of :math:`S`'s Bézier patches it lies in and followed
+to the next one, :math:`b_1`, in boxes, each proved as above, across
+:math:`S`'s knot lines in :math:`a` and :math:`C`'s in both directions
+wherever the valley and its foot run, the step along :math:`b` halved where a
+box is not proved and doubled where it is; all of them or none are kept.
+Each box reaches across as far as the step is long, and at least as far as
+the *band* where the surfaces part by eight tolerances
 (:math:`\sqrt{16 \tau / |h_{aa}|}` by the relative curvature at the valley),
 so that the pairs of patches left outside the region are proved apart; the
-wide boxes' sides are widened outward to a dyadic grid of each patch, so
-that consecutive regions share most of their sides. The boxes become arcs,
-recorded where the search has found nothing yet, and settled regions, which
-the search carves away as it does a node's, cutting the larger patch of a
-pair first (as it splits): a long region of thin boxes would otherwise slice
-the smaller into slivers, each met again with the whole of the larger. An arc's
-ends lie on :math:`S`'s knot lines or on the boundary of the requested
-domain; the next patch's trace finds the same end from its side, since along
-the shared edge :math:`\partial_a S` is the edge's own tangent. A trace that
-fails over a pair of Bézier patches is not retried from another pair of their
-cells.
+wide boxes' sides are widened outward to a dyadic grid of each searched
+domain, so that consecutive regions share most of their sides. The boxes
+become arcs, recorded where the search has found nothing yet, and settled
+regions, which the search carves away as it does a node's, cutting the larger
+patch of a pair first (as it splits): a long region of thin boxes would
+otherwise slice the smaller into slivers, each met again with the whole of
+the larger. An arc's ends lie on :math:`S`'s knot lines along :math:`b` or on
+the boundary of the requested domain; the next row's trace finds the same
+end from its side, since along the shared edge :math:`\partial_a S` is the
+edge's own tangent, and the arcs join into one branch however many patches of
+either surface it crosses. A trace that fails over a pair of Bézier patches
+is not retried from another pair of their cells.
 
 Each arc is marched on the valley's own system at :math:`b`, in the frame it
 was proved in, its points on :math:`S`. The branch is ``Tangential`` and
@@ -2197,11 +2242,12 @@ certified within the larger of the pair tolerance and the resolution; past
 the resolution, its bound's cause is ``TolerantCoincidence`` (ADR-0050).
 
 Not covered, and failing closed: a curve of tangency that leaves
-:math:`S`'s patch across :math:`a` (it turns along a parameter line, or
-closes up inside the patch), that reaches an edge of :math:`C`'s Bézier patch
-(a knot line, a seam, or the boundary of its domain, as where both surfaces'
-domains end together at the valley's ends), that runs along a knot line or
-an edge of :math:`S`, that ends inside both surfaces, or whose surfaces part
+:math:`S`'s searched domain across :math:`a` or turns along a parameter line
+of both surfaces (it is a graph over neither parameter of a row), or closes
+up inside a row; that reaches the boundary of :math:`C`'s domain (as where
+both surfaces' domains end together at the valley's ends); that crosses or
+runs along a knot line or seam of either surface across which the surface is
+not proved :math:`C^1`; that ends inside both surfaces; or whose surfaces part
 by more than the tolerance along it (for a polynomial valley the proof of
 fact 5 needs steps of about :math:`\sqrt{\tau}`; a tolerance of zero is never
 admitted); surfaces tangent along curves of both kinds, across :math:`u` and
