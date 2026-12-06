@@ -12,6 +12,15 @@ Plane and elementary-pair handlers exploit closed forms or profile intersections
 
 For two spline surfaces, bound pairs of Bézier patches and prove separation or a transverse direction. If a branch advances monotonically along that direction it must reach the patch boundary. Isolate the boundary roots, connect compatible endpoints, march in three dimensions and certify the resulting space curve and pcurves. Nodes require their own local proof. An undecided patch pair can prevent publication of the whole result, because publishing only the discovered branches would lose completeness. The procedures below include the edge, node, seam and chart-specific arguments used in the implementation.
 
+For a quadratic Bézier strip linear along its rulings, the two spans incident
+on an interior double knot admit the same support bound as the two ends at
+a closed seam. Measure row distances from the candidate ruling. On each
+incident span the far row must separate strictly from the plane control
+hull, and every other span must separate throughout. Check both one-sided
+tangents and certify the returned pcurves in the original charts. This
+test also applies when rounded rational weights prevent an exact derivative
+match across the knot.
+
 Method references: :cite:p:`hoffmann1989geometric,patrikalakis2002shape,krawczyk1969newton,snyder1992interval`.
 
 Detailed treatment: :doc:`/intersection`.
