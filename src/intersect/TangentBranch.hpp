@@ -14,13 +14,17 @@
 // around it at any size, and no isolated point of common tangency. The
 // branch is settled as a valley of one surface's height over the other.
 //
-// The setting. S is a Bezier patch of one surface and C one of the other,
-// a the parameter of S across the curve and b the one along it. Each step
+// The setting. S is one surface and C the other, a the parameter of S
+// across the curve and b the one along it. Each step
 // along b is proved on two pairs of boxes in one frame (e1, e2, n): a wide
 // one, R = [a0, a1] x [b0, b1] of S across the band the step settles with a
 // box of C covering it, and a narrow one, R' = [a0', a1'] x [b0, b1] inside
 // R with a box of C inside the wide one's, close about the valley, where a
-// Hessian's enclosure is tight enough for facts 4 and 5.
+// Hessian's enclosure is tight enough for facts 4 and 5. Either box may
+// reach across knot lines of its surface where the surface is C^1 across
+// them: it is tiled by pieces, the Bezier patches clipped to it, and every
+// enclosure below is the hull of the pieces' (TangentPieces.hpp, where the
+// argument that this keeps facts 1 to 5 is given).
 //
 // 1. Coordinates and containment, on both pairs, as for a node
 //    (GenericSSI.cpp, "Branch points", facts 1 and 2): C's box projects one
@@ -58,24 +62,26 @@
 // or stay apart within it is not told apart (ADR-0050); the branch's
 // transition is left unresolved.
 //
-// The trace. The valley is followed across one whole Bezier patch of S,
-// from its edge b = b0 to its edge b = b1, in boxes each proved as above;
+// The trace. The valley is followed across one whole row of S's Bezier
+// patches, from its knot line b = b0 to the next, b = b1, wherever it runs
+// across a and its foot runs on C, in boxes each proved as above;
 // all of them, or none is kept. Each box reaches across at least as far as
 // the band where the surfaces part by BandTolerances tolerances, so that the
 // pairs left outside the region it settles can be proved apart. Each box
 // becomes an arc, marched on the valley's own system (GenericSSI.cpp,
 // "Marching a tangency along a curve"), and a settled region the search
 // carves away. The ends lie on S's knot lines or on the boundary of the
-// requested domain; the next patch's trace finds the same end from its
-// side, since along the shared edge S_a is the edge's own tangent. A trace
-// that fails over a pair of Bezier patches is not tried again from another
-// pair of their cells.
+// requested domain; the next row's trace finds the same end from its side,
+// since along the shared edge S_a is the edge's own tangent. A trace that
+// fails over a pair of Bezier patches is not tried again from another pair
+// of their cells.
 //
 // What is not settled fails closed as before: a curve of tangency that
-// leaves S's patch across a (it turns along a parameter line, or closes
-// up), that reaches an edge of C's patch (a knot line, a seam or the
-// boundary of its domain), that runs along an edge of S, that ends inside
-// both surfaces, or whose surfaces part by more than the tolerance; and
+// leaves S's searched domain across a (it turns along a parameter line, or
+// closes up), that reaches a knot line or seam of either surface across
+// which the surface is not proved C^1 (CreasesOf), or the boundary of C's
+// domain, that ends inside both surfaces, or whose surfaces part by more
+// than the tolerance; and
 // surfaces tangent along curves of both kinds, across u and across v, or
 // with either surface as S: the first trace fixes both for the search.
 
@@ -103,23 +109,43 @@ struct ValleyPoint {
     Point2 OnC;
 };
 
-/// One trace's patches: a Bezier patch of each surface with its nets, which
-/// surface is S, and which of its parameters runs across the valley.
+/// One trace: each surface's atlas with its nets, the stretch of S's
+/// parameter along the valley it crosses (a row of S's Bezier patches),
+/// which surface is S, and which of its parameters runs across the valley.
 struct ValleyTrace {
-    const Patch& S;
-    const SecondNets& OnS;
-    const Patch& C;
-    const SecondNets& OnC;
+    AtlasNets& S;
+    AtlasNets& C;
+    Interval Row;
     bool SmallIsA;
     bool AcrossU;
     double Tolerance;
     double Join;
 };
 
+/// S's searched stretch across the valley: a trace reaches across S's knot
+/// lines along the valley (TangentPieces.hpp).
+[[nodiscard]] Interval AcrossRange(const ValleyTrace& t)
+{
+    return t.AcrossU ? t.S.Of.Searched.X : t.S.Of.Searched.Y;
+}
+
+/// C's searched box: a trace's foot reaches across C's knot lines.
+[[nodiscard]] const Box2& CoverDomain(const ValleyTrace& t)
+{
+    return t.C.Of.Searched;
+}
+
+/// C's normal C_u x C_v at a foot, in doubles; zero where it is not enclosed.
+[[nodiscard]] Vec3 NormalOnC(const ValleyTrace& t, const Point2& onC)
+{
+    const std::optional<Jet> j = JetAtPoint(t.C, onC);
+    return j ? MiddleVec(CrossOf(j->Pu, j->Pv)) : Vec3{0.0, 0.0, 0.0};
+}
+
 /// The plane (e1, e2) of a frame about C's normal at a foot, in doubles.
 [[nodiscard]] std::optional<std::array<Vec3, 2>> PlaneAt(const ValleyTrace& t, const Point2& onC)
 {
-    const std::optional<NodeFrame> f = FrameAbout(NormalAt(t.C, t.OnC, onC.X, onC.Y));
+    const std::optional<NodeFrame> f = FrameAbout(NormalOnC(t, onC));
     if (!f) {
         return std::nullopt;
     }
@@ -136,8 +162,8 @@ struct ValleyJets {
 [[nodiscard]] std::optional<ValleyJets> JetsAt(const ValleyTrace& t, const ValleyPoint& p)
 {
     const Point2 uv = OnSmall(t.AcrossU, p.Across, p.Along);
-    std::optional<Jet> s = JetAt(t.S, t.OnS, Interval{uv.X}, Interval{uv.Y});
-    std::optional<Jet> c = JetAt(t.C, t.OnC, Interval{p.OnC.X}, Interval{p.OnC.Y});
+    std::optional<Jet> s = JetAtPoint(t.S, uv);
+    std::optional<Jet> c = JetAtPoint(t.C, p.OnC);
     if (!s || !c) {
         return std::nullopt;
     }
@@ -179,13 +205,12 @@ ValleyStep(const ValleyTrace& t, const std::array<Vec3, 2>& e, const ValleyPoint
 }
 
 /// The valley's point at b = along, from a guess, by Newton's method kept
-/// in the patches; nothing unless the last step is a 2^-30th of them. A
+/// in the searched domains; nothing unless the last step is a 2^-30th of them. A
 /// guess: it proves nothing and is trusted with nothing.
 [[nodiscard]] std::optional<ValleyPoint>
 ValleyAt(const ValleyTrace& t, const std::array<Vec3, 2>& e, ValleyPoint p, const double along)
 {
-    const std::array<Interval, 3> box{StretchOf(t.S, t.AcrossU), t.C.Parameters.X,
-                                      t.C.Parameters.Y};
+    const std::array<Interval, 3> box{AcrossRange(t), CoverDomain(t).X, CoverDomain(t).Y};
     p.Along = along;
     for (int k = 0; k < ValleyIterations; ++k) {
         const std::optional<std::array<double, 3>> step = ValleyStep(t, e, p);
@@ -215,27 +240,40 @@ ValleyAt(const ValleyTrace& t, const std::array<Vec3, 2>& e, ValleyPoint p, cons
     return e ? ValleyAt(t, *e, guess, along) : std::nullopt;
 }
 
-/// The root of fact 3 on the line b = along of the system's small patch:
-/// Krawczyk's operator on e . (S - C) = 0, S_a . N_C = 0 in (a, u_C, v_C),
-/// the Jacobian enclosed over the whole pair.
-[[nodiscard]] Isolated<3> ValleyRoot(const NodeSystem& sys, const bool acrossU, const double along)
+/// S's box across the valley.
+[[nodiscard]] Interval AcrossOf(const Box2& box, const bool acrossU)
 {
-    const Patch& small = sys.Pair.A;
-    const Patch& cover = sys.Pair.B;
-    const NormalJet n = NormalOf(sys.OverC);
-    const Jet& jc = sys.OverC;
-    const NodeFrame& f = sys.Frame;
-    const Bounds& sa = acrossU ? sys.OverS.Pu : sys.OverS.Pv;
-    const Bounds& saa = acrossU ? sys.OverS.Puu : sys.OverS.Pvv;
+    return acrossU ? box.X : box.Y;
+}
+
+/// The root of fact 3 on the line b = along of S's box: Krawczyk's operator
+/// on e . (S - C) = 0, S_a . N_C = 0 in (a, u_C, v_C), the Jacobian
+/// enclosed over the hull of the pieces' jets and the system evaluated on
+/// the pieces holding each point. Across a knot line the system is
+/// continuous and C^1 on either side (TangentPieces.hpp), so the mean value
+/// inclusion the operator rests on holds with that hull.
+[[nodiscard]] Isolated<3> ValleyRoot(const PiecePair& pp, const NodeFrame& f, const bool acrossU,
+                                     const double along)
+{
+    const NormalJet n = NormalOf(pp.C.Over);
+    const Jet& jc = pp.C.Over;
+    const Bounds& sa = acrossU ? pp.S.Over.Pu : pp.S.Over.Pv;
+    const Bounds& saa = acrossU ? pp.S.Over.Puu : pp.S.Over.Pvv;
     IntervalMatrix<3> j{};
     j[0] = {DotOf(f.E1, sa), -DotOf(f.E1, jc.Pu), -DotOf(f.E1, jc.Pv)};
     j[1] = {DotOf(f.E2, sa), -DotOf(f.E2, jc.Pu), -DotOf(f.E2, jc.Pv)};
     j[2] = {DotOf(saa, n.N), DotOf(sa, n.Nu), DotOf(sa, n.Nv)};
-    const IntervalsN<3> box{StretchOf(small, acrossU), cover.Parameters.X, cover.Parameters.Y};
+    const IntervalsN<3> box{AcrossOf(pp.S.Box, acrossU), pp.C.Box.X, pp.C.Box.Y};
     return Krawczyk<3>(box, j, [&](const std::array<double, 3>& m) {
         const Point2 uv = OnSmall(acrossU, m[0], along);
-        const std::optional<Jet> at = JetAt(small, sys.S, Interval{uv.X}, Interval{uv.Y});
-        const std::optional<Jet> on = JetAt(cover, sys.C, Interval{m[1]}, Interval{m[2]});
+        const BoxPiece* small = PieceAt(pp.S, uv);
+        const BoxPiece* cover = PieceAt(pp.C, Point2{m[1], m[2]});
+        const std::optional<Jet> at =
+            small != nullptr ? JetAt(small->P, small->Nets, Interval{uv.X}, Interval{uv.Y})
+                             : std::nullopt;
+        const std::optional<Jet> on =
+            cover != nullptr ? JetAt(cover->P, cover->Nets, Interval{m[1]}, Interval{m[2]})
+                             : std::nullopt;
         if (!at || !on) {
             const Interval all = Interval::Everything();
             return IntervalsN<3>{all, all, all};
@@ -246,12 +284,12 @@ ValleyAt(const ValleyTrace& t, const std::array<Vec3, 2>& e, ValleyPoint p, cons
     });
 }
 
-/// The root's box strictly inside the pair's: a across S's stretch, the
-/// foot in C's box.
-[[nodiscard]] bool RootInside(const NodeSystem& sys, const bool acrossU, const IntervalsN<3>& x)
+/// The root's box strictly inside the pair's: a across S's box, the foot
+/// in C's.
+[[nodiscard]] bool RootInside(const PiecePair& pp, const bool acrossU, const IntervalsN<3>& x)
 {
-    return Inside(x[0], StretchOf(sys.Pair.A, acrossU)) && Inside(x[1], sys.Pair.B.Parameters.X) &&
-           Inside(x[2], sys.Pair.B.Parameters.Y);
+    return Inside(x[0], AcrossOf(pp.S.Box, acrossU)) && Inside(x[1], pp.C.Box.X) &&
+           Inside(x[2], pp.C.Box.Y);
 }
 
 /// The height and its slope along b at the root of fact 3: h = n . (S - C)
@@ -261,23 +299,23 @@ struct ValleyHeight {
     Interval Slope;
 };
 
-/// h and h_b at the root, enclosed over its box.
-[[nodiscard]] std::optional<ValleyHeight> HeightAtRoot(const NodeSystem& sys, const bool acrossU,
-                                                       const IntervalsN<3>& x, const double along)
+/// h and h_b at the root, enclosed over its box, on every piece it meets.
+[[nodiscard]] std::optional<ValleyHeight> HeightAtRoot(const PiecePair& pp, const NodeFrame& f,
+                                                       const bool acrossU, const IntervalsN<3>& x,
+                                                       const double along)
 {
     const Interval b{along};
-    const std::optional<Jet> at = JetAt(sys.Pair.A, sys.S, acrossU ? x[0] : b, acrossU ? b : x[0]);
-    const std::optional<Jet> on = JetAt(sys.Pair.B, sys.C, x[1], x[2]);
+    const std::optional<Jet> at = JetOverBox(pp.S, acrossU ? x[0] : b, acrossU ? b : x[0]);
+    const std::optional<Jet> on = JetOverBox(pp.C, x[1], x[2]);
     if (!at || !on) {
         return std::nullopt;
     }
-    const std::optional<Matrix2> inverse = InverseOf(ProjectedJacobian(sys.Frame, on->Pu, on->Pv));
+    const std::optional<Matrix2> inverse = InverseOf(ProjectedJacobian(f, on->Pu, on->Pv));
     if (!inverse) {
         return std::nullopt;
     }
-    const Bounds nu = CoNormal(sys.Frame, *inverse, *on);
-    return ValleyHeight{DotOf(sys.Frame.N, MinusOf(at->P, on->P)),
-                        DotOf(nu, acrossU ? at->Pv : at->Pu)};
+    const Bounds nu = CoNormal(f, *inverse, *on);
+    return ValleyHeight{DotOf(f.N, MinusOf(at->P, on->P)), DotOf(nu, acrossU ? at->Pv : at->Pu)};
 }
 
 /// Facts 4 and 5 from the Hessian's enclosure over the box, the root's a
@@ -320,25 +358,18 @@ struct ValleyBox {
     ValleyPoint End;
 };
 
-/// A seed at a root, in the pair's own order (S, C).
-[[nodiscard]] Seed SeedAtRoot(const NodeSystem& sys, const bool acrossU, const IntervalsN<3>& x,
-                              const double along)
+/// A seed at a root, in the pair's own order (S, C); nothing when its
+/// point is not enclosed.
+[[nodiscard]] std::optional<Seed> SeedAtRoot(const PiecePair& pp, const bool acrossU,
+                                             const IntervalsN<3>& x, const double along)
 {
     const std::array<double, 3> m = MidpointsOf<3>(x);
     const Point2 uv = OnSmall(acrossU, m[0], along);
-    return {Middle(XyzOver(sys.Pair.A, Interval{uv.X}, Interval{uv.Y})), uv, Point2{m[1], m[2]}};
-}
-
-/// A patch clipped to a box of its parameters; nothing when a cut cannot be
-/// enclosed or nothing is left.
-[[nodiscard]] std::optional<Patch> ClippedTo(const Patch& p, const Box2& box)
-{
-    Result<std::optional<Patch>> u = Clipped(p, true, box.X);
-    if (!u || !*u) {
+    const BoxPiece* small = PieceAt(pp.S, uv);
+    if (small == nullptr) {
         return std::nullopt;
     }
-    Result<std::optional<Patch>> uv = Clipped(std::move(**u), false, box.Y);
-    return uv && *uv ? std::move(*uv) : std::nullopt;
+    return Seed{Middle(XyzOver(small->P, Interval{uv.X}, Interval{uv.Y})), uv, Point2{m[1], m[2]}};
 }
 
 /// The valley's points at the ends and the middle of a step, in doubles.
@@ -461,7 +492,7 @@ constexpr double BandTolerances = 8.0;
     }
     const double step = Width(along) * Length(sb) / speed;
     const double reach = wide ? std::max(step, *band) : step;
-    const Interval stretch = StretchOf(t.S, t.AcrossU);
+    const Interval stretch = AcrossRange(t);
     const Interval hull =
         Intersection(Around3(g.First.Across, g.Middle.Across, g.Last.Across, reach), stretch);
     if (hull.IsEmpty()) {
@@ -493,14 +524,15 @@ constexpr double BandTolerances = 8.0;
     };
     const std::array<double, 2> ru = onC(m(at.S.Pu), Width(onS.X));
     const std::array<double, 2> rv = onC(m(at.S.Pv), Width(onS.Y));
-    const Interval cu = Intersection(
-        Around3(g.First.OnC.X, g.Middle.OnC.X, g.Last.OnC.X, ru[0] + rv[0]), t.C.Parameters.X);
-    const Interval cv = Intersection(
-        Around3(g.First.OnC.Y, g.Middle.OnC.Y, g.Last.OnC.Y, ru[1] + rv[1]), t.C.Parameters.Y);
+    const Box2& domain = CoverDomain(t);
+    const Interval cu =
+        Intersection(Around3(g.First.OnC.X, g.Middle.OnC.X, g.Last.OnC.X, ru[0] + rv[0]), domain.X);
+    const Interval cv =
+        Intersection(Around3(g.First.OnC.Y, g.Middle.OnC.Y, g.Last.OnC.Y, ru[1] + rv[1]), domain.Y);
     if (cu.IsEmpty() || cv.IsEmpty()) {
         return std::nullopt;
     }
-    return wide ? Box2{Snapped(cu, t.C.Parameters.X), Snapped(cv, t.C.Parameters.Y)} : Box2{cu, cv};
+    return wide ? Box2{Snapped(cu, domain.X), Snapped(cv, domain.Y)} : Box2{cu, cv};
 }
 
 /// A step's boxes on S and C, narrow about the valley or wide across the band.
@@ -548,27 +580,23 @@ struct PairJets {
 /// sign all over the band, so that each line across it holds at most one
 /// zero of h_a. A Hessian's enclosure over the band is wide, so the valley
 /// itself is proved on the narrow pair inside it (ProvedValley).
-[[nodiscard]] bool ConvexAcross(const ValleyTrace& t, const PatchPair& pair, const NodeFrame& frame)
+[[nodiscard]] bool ConvexAcross(const ValleyTrace& t, const PiecePair& pp, const NodeFrame& frame)
 {
-    const std::optional<PairJets> j = JetsOfPair(pair);
-    if (!j) {
-        return false;
-    }
-    const NodeSystem sys{pair, j->OnS, j->OnC, frame, j->OverS, j->OverC};
-    const std::optional<Matrix2> inverse = Covered(sys) ? InverseProjection(sys) : std::nullopt;
+    const std::optional<Matrix2> hessian =
+        PiecesCovered(pp, frame) ? PiecesHessian(pp, frame) : std::nullopt;
     const std::size_t a = t.AcrossU ? 0 : 1;
-    return inverse && ExcludesZero(HeightHessian(sys, *inverse)[a][a]);
+    return hessian && ExcludesZero((*hessian)[a][a]);
 }
 
 /// Fact 3 at both ends of the step: each root isolated, strictly inside the
 /// pair's boxes.
 [[nodiscard]] std::optional<std::array<IntervalsN<3>, 2>>
-RootsAtEnds(const NodeSystem& sys, const bool acrossU, const Interval& along)
+RootsAtEnds(const PiecePair& pp, const NodeFrame& frame, const bool acrossU, const Interval& along)
 {
-    const Isolated<3> first = ValleyRoot(sys, acrossU, along.GetLower());
-    const Isolated<3> last = ValleyRoot(sys, acrossU, along.GetUpper());
+    const Isolated<3> first = ValleyRoot(pp, frame, acrossU, along.GetLower());
+    const Isolated<3> last = ValleyRoot(pp, frame, acrossU, along.GetUpper());
     const auto good = [&](const Isolated<3>& r) {
-        return r.Outcome == Isolation::Unique && RootInside(sys, acrossU, r.Box);
+        return r.Outcome == Isolation::Unique && RootInside(pp, acrossU, r.Box);
     };
     if (!good(first) || !good(last)) {
         return std::nullopt;
@@ -576,24 +604,25 @@ RootsAtEnds(const NodeSystem& sys, const bool acrossU, const Interval& along)
     return std::array{first.Box, last.Box};
 }
 
-/// Facts 1 to 5 on a clipped pair (S's box, C's box) in a frame, from b =
-/// along's lower end to its upper: the two roots, or nothing. The pair is
-/// the narrow one, inside the band ConvexAcross proved.
-[[nodiscard]] std::optional<std::array<IntervalsN<3>, 2>>
-ProvedValley(const ValleyTrace& t, const PatchPair& pair, const PairJets& j, const NodeFrame& frame,
-             const Interval& along)
+/// Facts 1 to 5 on the narrow pair (S's box, C's box) in a frame, from b =
+/// along's lower end to its upper: the two roots, or nothing. The pair lies
+/// inside the band ConvexAcross proved.
+[[nodiscard]] std::optional<std::array<IntervalsN<3>, 2>> ProvedValley(const ValleyTrace& t,
+                                                                       const PiecePair& pp,
+                                                                       const NodeFrame& frame,
+                                                                       const Interval& along)
 {
-    const NodeSystem sys{pair, j.OnS, j.OnC, frame, j.OverS, j.OverC};
-    const std::optional<Matrix2> inverse = Covered(sys) ? InverseProjection(sys) : std::nullopt;
+    const std::optional<Matrix2> hessian =
+        PiecesCovered(pp, frame) ? PiecesHessian(pp, frame) : std::nullopt;
     const std::optional<std::array<IntervalsN<3>, 2>> roots =
-        inverse ? RootsAtEnds(sys, t.AcrossU, along) : std::nullopt;
+        hessian ? RootsAtEnds(pp, frame, t.AcrossU, along) : std::nullopt;
     if (!roots) {
         return std::nullopt;
     }
     const std::optional<ValleyHeight> at =
-        HeightAtRoot(sys, t.AcrossU, (*roots)[0], along.GetLower());
-    if (!at || !ValleySpans(HeightHessian(sys, *inverse), t.AcrossU, StretchOf(pair.A, t.AcrossU),
-                            along, (*roots)[0][0], *at, t.Tolerance)) {
+        HeightAtRoot(pp, frame, t.AcrossU, (*roots)[0], along.GetLower());
+    if (!at || !ValleySpans(*hessian, t.AcrossU, AcrossOf(pp.S.Box, t.AcrossU), along,
+                            (*roots)[0][0], *at, t.Tolerance)) {
         return std::nullopt;
     }
     return roots;
@@ -619,15 +648,15 @@ struct StepBoxes {
     return StepBoxes{*narrow, *wide};
 }
 
-/// The pair of patches clipped to a pair of boxes.
-[[nodiscard]] std::optional<PatchPair> PairOver(const ValleyTrace& t, const ValleyBoxes& boxes)
+/// A step's boxes tiled by the atlases' pieces.
+[[nodiscard]] std::optional<PiecePair> PiecesOfBoxes(const ValleyTrace& t, const ValleyBoxes& boxes)
 {
-    std::optional<Patch> small = ClippedTo(t.S, boxes.OnS);
-    std::optional<Patch> cover = ClippedTo(t.C, boxes.OnC);
-    if (!small || !cover) {
+    std::optional<TiledBox> small = PiecesOver(t.S.Of, boxes.OnS);
+    std::optional<TiledBox> cover = small ? PiecesOver(t.C.Of, boxes.OnC) : std::nullopt;
+    if (!cover) {
         return std::nullopt;
     }
-    return PatchPair{std::move(*small), std::move(*cover)};
+    return PiecePair{std::move(*small), std::move(*cover)};
 }
 
 /// One step of a trace, from the valley's point `start` on b = along's
@@ -635,8 +664,7 @@ struct StepBoxes {
 [[nodiscard]] std::optional<ValleyBox> ProvedStep(const ValleyTrace& t, const ValleyPoint& start,
                                                   const Interval& along)
 {
-    const std::optional<NodeFrame> frame =
-        FrameAbout(NormalAt(t.C, t.OnC, start.OnC.X, start.OnC.Y));
+    const std::optional<NodeFrame> frame = FrameAbout(NormalOnC(t, start.OnC));
     if (!frame) {
         return std::nullopt;
     }
@@ -644,29 +672,27 @@ struct StepBoxes {
     const std::optional<ValleyGuesses> guesses = GuessesOver(t, e, start, along);
     const std::optional<StepBoxes> boxes =
         guesses ? StepBoxesOver(t, e, *guesses, along) : std::nullopt;
-    const std::optional<PatchPair> wide = boxes ? PairOver(t, boxes->Wide) : std::nullopt;
-    const std::optional<PatchPair> pair =
-        wide && ConvexAcross(t, *wide, *frame) ? PairOver(t, boxes->Narrow) : std::nullopt;
-    const std::optional<PairJets> j = pair ? JetsOfPair(*pair) : std::nullopt;
+    const std::optional<PiecePair> wide = boxes ? PiecesOfBoxes(t, boxes->Wide) : std::nullopt;
+    const std::optional<PiecePair> pp =
+        wide && ConvexAcross(t, *wide, *frame) ? PiecesOfBoxes(t, boxes->Narrow) : std::nullopt;
     const std::optional<std::array<IntervalsN<3>, 2>> roots =
-        j ? ProvedValley(t, *pair, *j, *frame, along) : std::nullopt;
+        pp ? ProvedValley(t, *pp, *frame, along) : std::nullopt;
     if (!roots) {
         return std::nullopt;
     }
-    const NodeSystem sys{*pair, j->OnS, j->OnC, *frame, j->OverS, j->OverC};
-    return ValleyBox{SeedAtRoot(sys, t.AcrossU, (*roots)[0], along.GetLower()),
-                     SeedAtRoot(sys, t.AcrossU, (*roots)[1], along.GetUpper()),
-                     boxes->Wide.OnS,
-                     boxes->Wide.OnC,
-                     e,
-                     guesses->Last};
+    const std::optional<Seed> from = SeedAtRoot(*pp, t.AcrossU, (*roots)[0], along.GetLower());
+    const std::optional<Seed> to = SeedAtRoot(*pp, t.AcrossU, (*roots)[1], along.GetUpper());
+    if (!from || !to) {
+        return std::nullopt;
+    }
+    return ValleyBox{*from, *to, boxes->Wide.OnS, boxes->Wide.OnC, e, guesses->Last};
 }
 
 /// The valley's point on S's edge b = b0, walked back from a point of it in
 /// doubles; nothing when the valley is lost on the way.
 [[nodiscard]] std::optional<ValleyPoint> WalkedBack(const ValleyTrace& t, ValleyPoint p)
 {
-    const double target = StretchOf(t.S, !t.AcrossU).GetLower();
+    const double target = t.Row.GetLower();
     const double from = p.Along;
     for (int k = 1; k <= ValleyWalk; ++k) {
         const double along = k == ValleyWalk ? target : from + (target - from) * k / ValleyWalk;
@@ -685,7 +711,7 @@ struct StepBoxes {
 [[nodiscard]] std::optional<std::vector<ValleyBox>> BoxesAcross(const ValleyTrace& t,
                                                                 const ValleyPoint& start)
 {
-    const Interval range = StretchOf(t.S, !t.AcrossU);
+    const Interval range = t.Row;
     const double longest = 0.125 * Width(range);
     const double shortest = std::ldexp(Width(range), -ValleyHalvings);
     std::vector<ValleyBox> boxes;
@@ -789,10 +815,15 @@ void RecordValley(const ValleyTrace& t, std::vector<ValleyBox> boxes, Findings& 
         return false;
     }
     const double slope = std::abs(Dot(MiddleVec(t.AcrossU ? at->S.Pv : at->S.Pu), normal)) / length;
-    return slope * Width(StretchOf(t.S, !t.AcrossU)) <= t.Tolerance;
+    return slope * Width(t.Row) <= t.Tolerance;
 }
 
-/// A candidate for the valley in a pair's cells (see NearTangent), or nothing.
+/// A candidate for the valley in a pair's cells (see NearTangent), or
+/// nothing: its point on the middle line of S's cell, in that cell, its
+/// foot anywhere in C's searched domain. A pair whose cells meet the valley
+/// only at a side, where S's row or C's knot lines end, has no point of it
+/// inside both, and is settled only by the region of the trace of the row
+/// it lies in; that trace is started from it.
 [[nodiscard]] std::optional<ValleyPoint> ValleyCandidate(const ValleyTrace& t, const Box2& cellS,
                                                          const Box2& cellC)
 {
@@ -801,7 +832,9 @@ void RecordValley(const ValleyTrace& t, std::vector<ValleyBox> boxes, Findings& 
     const ValleyPoint guess{Midpoint(across), Midpoint(along),
                             Point2{Midpoint(cellC.X), Midpoint(cellC.Y)}};
     const std::optional<ValleyPoint> p = ValleyNear(t, guess, guess.Along);
-    const bool inside = p && Contains(across, p->Across) && Contains(cellC, p->OnC);
+    // A valley on a side of the cell, such as a knot line, converges to
+    // either side of it by roundings: a guess a sliver outside still counts.
+    const bool inside = p && Contains(Inflated(across, 0x1p-24 * Width(across)), p->Across);
     return inside && NearTangent(t, *p) ? p : std::nullopt;
 }
 
@@ -836,10 +869,12 @@ PatchesHolding(const PatchPair& pair, const SearchSettings& s, const bool smallI
 }
 
 /// One trace, S's parameter `acrossU` across, from a candidate in the
-/// pair's cells; a failure is remembered.
-[[nodiscard]] bool TriedTrace(const PatchPair& pair, const ValleyTrace& t, Findings& found)
+/// pair's cells; a failure is remembered against the Bezier patches
+/// holding them.
+[[nodiscard]] bool TriedTrace(const PatchPair& pair, const ValleyTrace& t,
+                              const TracePatches& patches, Findings& found)
 {
-    const FailedTrace tried{t.S.Parameters, t.C.Parameters, t.SmallIsA, t.AcrossU};
+    const FailedTrace tried{patches.S->Parameters, patches.C->Parameters, t.SmallIsA, t.AcrossU};
     if ((found.Tangent && *found.Tangent != std::array{t.SmallIsA, t.AcrossU}) ||
         FailedBefore(found, tried)) {
         return false;
@@ -858,27 +893,34 @@ PatchesHolding(const PatchPair& pair, const SearchSettings& s, const bool smallI
 }
 
 /// A pair with no advance direction that may lie on a curve of tangency:
-/// the valley traced across the Bezier patch of S the pair's cell lies in,
-/// with either surface as S and either parameter across, as the search's
-/// first trace fixed them. The pair goes back on the stack, to be carved by
-/// the regions the trace settled.
+/// the valley traced across the row of S's Bezier patches the pair's cell
+/// lies in, along the valley from one of its knot lines to the next, and
+/// across S's and C's knot lines wherever it runs; with either surface as
+/// S and either parameter across, as the search's first trace fixed them.
+/// The pair goes back on the stack, to be carved by the regions the trace
+/// settled.
 [[nodiscard]] bool SettleTangent(const PatchPair& pair, const SearchSettings& s, Findings& found,
                                  std::vector<PatchPair>& stack)
 {
     if (s.OnA == nullptr || s.OnB == nullptr) {
         return false;
     }
+    AtlasNets onA = NetsFor(*s.OnA);
+    AtlasNets onB = NetsFor(*s.OnB);
     for (const bool smallIsA : {true, false}) {
         const std::optional<TracePatches> patches = PatchesHolding(pair, s, smallIsA);
         if (!patches) {
             continue;
         }
-        const SecondNets onS = SecondNetsOf(*patches->S);
-        const SecondNets onC = SecondNetsOf(*patches->C);
         for (const bool acrossU : {true, false}) {
-            const ValleyTrace t{*patches->S, onS,     *patches->C, onC,
-                                smallIsA,    acrossU, s.Tolerance, s.Join};
-            if (TriedTrace(pair, t, found)) {
+            const ValleyTrace t{smallIsA ? onA : onB,
+                                smallIsA ? onB : onA,
+                                StretchOf(*patches->S, !acrossU),
+                                smallIsA,
+                                acrossU,
+                                s.Tolerance,
+                                s.Join};
+            if (TriedTrace(pair, t, *patches, found)) {
                 stack.push_back(pair);
                 return true;
             }
