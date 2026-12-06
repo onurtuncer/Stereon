@@ -638,8 +638,12 @@ struct NodeRegion {
 struct Findings {
     std::vector<Arc> Arcs;
     std::vector<IntersectionPoint> Touches;
-    /// Proved transverse nodes, where four arcs end.
+    /// Proved branch points, where arcs end: four at a transverse node, as
+    /// many as its half-branches at a higher-order singularity, fewer at a
+    /// node on a cut of the domain.
     std::vector<Point3> Nodes;
+    /// How many arcs each of Nodes joins.
+    std::vector<std::size_t> NodeDegrees;
     /// What the nodes on knot lines and seams, and the traces of tangencies
     /// along curves, have settled.
     std::vector<NodeRegion> Regions;
@@ -647,6 +651,9 @@ struct Findings {
     /// whether S's u runs across the valley. Every later trace keeps them.
     std::optional<std::array<bool, 2>> Tangent;
     std::vector<FailedTrace> FailedTraces;
+    /// The pairs of Bezier patches (S, C) where a higher-order singularity
+    /// was not proved (Singular.hpp); AcrossU unused.
+    std::vector<FailedTrace> FailedSingular;
 };
 
 /// A surface's Bezier patches over the searched domain, its own domain, and
@@ -1518,6 +1525,7 @@ void RecordNode(const NodeEnds& ends, const Centred& small, const Centred& cover
         found.Arcs.push_back({node, end, d / Length(d), boxA, boxB});
     }
     found.Nodes.push_back(node.Position);
+    found.NodeDegrees.push_back(ends.Ends.size());
     for (const Patch& piece : small.Rest) {
         stack.push_back(smallIsA ? PatchPair{piece, oriented.B} : PatchPair{oriented.B, piece});
     }
@@ -1603,6 +1611,7 @@ struct Placed {
 #include "TangentBranch.hpp"
 #include "TouchPoint.hpp"
 #include "NodeOnCut.hpp"
+#include "Singular.hpp"
 // clang-format on
 
 namespace Stereon::Detail {
@@ -1620,7 +1629,7 @@ namespace {
 {
     if (SettleNode(pair, s, found, stack) || SettleSeamNode(pair, s, found, stack) ||
         SettleCutNode(pair, s, found, stack) || SettleTangent(pair, s, found, stack) ||
-        SettleTouchPoint(pair, s, found, stack)) {
+        SettleTouchPoint(pair, s, found, stack) || SettleSingular(pair, s, found, stack)) {
         return Settled::Done;
     }
     return Settled::Cut;
@@ -2094,6 +2103,8 @@ struct ArcGraph {
     std::vector<std::vector<std::size_t>> AtNode;
     /// Whether a node of the graph is a proved branch point: chains end there.
     std::vector<bool> Branching;
+    /// How many arcs a branch point joins, as its proof found them.
+    std::vector<std::size_t> Degree;
 };
 
 [[nodiscard]] std::size_t NodeOf(ArcGraph& g, const Point3& p, const double join)
@@ -2120,9 +2131,14 @@ struct ArcGraph {
         g.AtNode[to].push_back(a);
     }
     g.Branching.assign(g.Nodes.size(), false);
+    g.Degree.assign(g.Nodes.size(), 0);
     for (std::size_t n = 0; n < g.Nodes.size(); ++n) {
-        g.Branching[n] = std::ranges::any_of(
-            found.Nodes, [&](const Point3& p) { return Distance(p, g.Nodes[n]) <= join; });
+        for (std::size_t k = 0; k < found.Nodes.size(); ++k) {
+            if (Distance(found.Nodes[k], g.Nodes[n]) <= join) {
+                g.Branching[n] = true;
+                g.Degree[n] = k < found.NodeDegrees.size() ? found.NodeDegrees[k] : 4;
+            }
+        }
     }
     return g;
 }
@@ -2192,9 +2208,9 @@ using Chain = std::vector<ChainStep>;
 }
 
 /// A node must join exactly two arcs, unless it is an end of the branch on
-/// a boundary of the domains, or a proved branch point joining its four, or
-/// fewer on a cut of the domains (NodeOnCut.hpp); anything else means the
-/// arcs do not fit.
+/// a boundary of the domains, or a proved branch point joining as many as
+/// its proof found (four at a transverse node, fewer on a cut, any number at
+/// a higher-order singularity); anything else means the arcs do not fit.
 [[nodiscard]] Result<void> CheckGraph(const ArcGraph& g, const std::vector<Arc>& arcs,
                                       const Box2& domainA, const Box2& domainB)
 {
@@ -2202,9 +2218,9 @@ using Chain = std::vector<ChainStep>;
         const std::size_t degree = g.AtNode[n].size();
         const Arc& arc = arcs[g.AtNode[n].front()];
         const Seed& seed = g.Ends[g.AtNode[n].front()][0] == n ? arc.From : arc.To;
-        const bool onBoundary = OnBoundary(seed, domainA, domainB);
-        const bool fits = g.Branching[n] ? degree == 4 || (degree >= 1 && degree < 4 && onBoundary)
-                                         : degree <= 2 && (degree == 2 || onBoundary);
+        const bool fits = g.Branching[n]
+                              ? degree == g.Degree[n]
+                              : degree <= 2 && (degree == 2 || OnBoundary(seed, domainA, domainB));
         if (!fits) {
             return Fail(ErrorCode::IntersectionFailed,
                         "BSpline x BSpline: arcs do not join into branches at (" +

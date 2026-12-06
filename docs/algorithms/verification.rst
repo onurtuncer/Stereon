@@ -98,6 +98,7 @@ Implementation notes
    tests/intersect/EllipsePlaneReplayTests.cpp
    tests/intersect/GenericSSICutNodeTests.cpp
    tests/intersect/GenericSSINodeTests.cpp
+   tests/intersect/GenericSSISingularTests.cpp
    tests/intersect/GenericSSITangentTests.cpp
    tests/intersect/GenericSSITests.cpp
    tests/intersect/GenericSSITouchTests.cpp
