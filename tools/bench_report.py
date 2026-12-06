@@ -47,6 +47,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import statistics
 import sys
 from dataclasses import dataclass
@@ -204,9 +205,15 @@ NOT_LIKE_FOR_LIKE = {"B1.4/Approximation/1000"}
 # the timed loop, against the closed forms: roots or branches missed and spurious, cases
 # unresolved (a refusal, OCCT's IsDone() false or an exception), configurations not exact,
 # and the largest distance of a sampled point from either surface (max_deviation, mm).
-# docs/benchmarks.md's targets: B2.1 parity speed and no missed roots; B2.2 none missed,
-# none spurious and faster (the median over repetitions of the time per case); B2.3 exact
-# results and at least parity. The correctness gates are Stereon's; OCCT's counters are shown.
+# docs/benchmarks.md's targets: B2.1 no missed roots; B2.2 none missed and none spurious;
+# B2.3 exact results. The correctness gates are Stereon's; OCCT's counters are shown.
+#
+# Speed, relaxed for v0.2 by the owner's decisions of 2026-11-26 and 2026-12-06: a B2 row's
+# speed is gated only where OCCT is correct on it in the same run (OCCT_CORRECTNESS all zero),
+# and there OCCT / Stereon must reach B2_SPEED_FLOOR, Stereon at most ten times slower. A row
+# where OCCT misses, adds, misplaces or refuses an answer is timed and reported, never gated.
+B2_SPEED_FLOOR = 0.1
+OCCT_CORRECTNESS = ("missed", "spurious", "inexact", "unresolved")
 B2_ROWS: dict[str, str] = {
     "B2.1/CurveCurve/conics": "Plane curves, lines and conics (planar-curves)",
     "B2.1/CurveCurve/splines": "Plane curves with a spline or rational arc (planar-curves)",
@@ -224,9 +231,7 @@ for _pair in ("cylinder-cylinder", "cylinder-plane", "cylinder-sphere", "plane-p
               "sphere-sphere"):
     B2_ROWS[f"B2.3/AnalyticSSI/{_pair}"] = f"Analytic SSI, analytic-ssi Tier A {_pair}"
 for _key, _label in B2_ROWS.items():
-    ROWS[_key] = (f"{_label}, per case", "faster than OCCT" if _key.startswith("B2.2/") else "≥ parity")
-    if _key.startswith("B2.2/"):
-        MUST_LEAD.add(_key)
+    ROWS[_key] = (f"{_label}, per case", "≥ 0.1 where OCCT is correct")
     _checks = {"B2.1": ("missed",), "B2.2": ("missed", "spurious"), "B2.3": ("inexact",)}[_key[:4]]
     for _name in ("missed", "spurious", "inexact", "unresolved", "max_deviation"):
         _gate = _name in _checks
@@ -282,6 +287,22 @@ class Side:
         """Largest relative deviation of a repetition from the median."""
         m = self.median
         return max(abs(t - m) / m for t in self.per_item_ns) if m > 0 else 0.0
+
+
+def occt_incorrect(row: Row) -> str | None:
+    """For a B2 row: '' when OCCT is correct on it, a reason when it is not, None when OCCT did
+    not run or recorded no score, so that its correctness, and the speed gate, are unknown."""
+    side = row.sides.get("OCCT")
+    if side is None:
+        return None
+    wrong = []
+    for name in OCCT_CORRECTNESS:
+        value = side.counter(name)
+        if value is None or not math.isfinite(value):
+            return None
+        if value != 0:
+            wrong.append(f"{name}={value:g}")
+    return ", ".join(wrong)
 
 
 @dataclass
@@ -405,6 +426,13 @@ def verdict(row: Row) -> tuple[str, str]:
     text = format_ratio(ratio)
     if row.key in NOT_LIKE_FOR_LIKE:
         return text, "see note (not like for like)"
+    if row.key in B2_ROWS:
+        wrong = occt_incorrect(row)
+        if wrong is None:
+            return text, "no OCCT score"
+        if wrong:
+            return text, "— (OCCT not correct)"
+        return text, "yes" if ratio >= B2_SPEED_FLOOR else "no"
     if row.key in MIN_RATIO:
         return text, "yes" if ratio >= MIN_RATIO[row.key] else "no"
     if row.key in MUST_LEAD:
