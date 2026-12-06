@@ -52,11 +52,13 @@ Stereon is measured against OpenCASCADE (OCCT) on **speed, memory and robustness
 
 | ID | Benchmark | OCCT counterpart | Metric | Target |
 | --- | --- | --- | --- | --- |
-| B2.1 | Curve–curve, curve–surface intersection | `Geom2dAPI_InterCurveCurve`, `GeomAPI_IntCS` | time; branches found | parity speed, no missed roots |
-| B2.2 | Surface–surface intersection on the SSI corpus | `GeomAPI_IntSS` / `IntPatch` | time; missed / spurious branches; max deviation | 0 missed, 0 spurious; faster on median |
-| B2.3 | Analytic SSI (plane, quadric pairs) | `IntAna_QuadQuadGeo` | time; exactness | exact results, ≥ parity |
+| B2.1 | Curve–curve, curve–surface intersection | `Geom2dAPI_InterCurveCurve`, `GeomAPI_IntCS` | time; branches found | no missed roots; speed ≥ 0.1 where OCCT is correct |
+| B2.2 | Surface–surface intersection on the SSI corpus | `GeomAPI_IntSS` / `IntPatch` | time; missed / spurious branches; max deviation | 0 missed, 0 spurious; speed ≥ 0.1 where OCCT is correct |
+| B2.3 | Analytic SSI (plane, quadric pairs) | `IntAna_QuadQuadGeo` | time; exactness | exact results; speed ≥ 0.1 where OCCT is correct |
 
 The harness is `bench/IntersectBench.cpp` (Stereon, also in the trend) and `bench/occt/OcctIntersectBench.cpp` (OCCT), on the cases of `bench/IntersectCases.hpp`. B2.1 runs `corpus/planar-curves/` without its overlaps (lines and conics in one row, splines and rational arcs in another; OCCT at a tolerance of 1e-9) and 64 lines each through the exact rational NURBS sphere and cylinder of `corpus/nurbs-ssi/`, whose roots are a quadratic's. B2.2 runs `corpus/nurbs-ssi/` and `corpus/curved-ssi/` by family, coincident surfaces left out because `GeomAPI_IntSS` has no overlap outcome; OCCT through `GeomInt_IntSS` with `GeomAPI_IntSS`'s arguments, which also returns isolated points, at the case's tolerance. B2.3 runs `corpus/analytic-ssi/`'s Tier A pairs by pair. A row's iteration intersects each of its cases once, so its time is per case, and "faster on median" is read as the row's median over the protocol's repetitions. Each library's answers are scored once, outside the timed loop, against the closed forms: missed and spurious roots or branches (B2.1 gates missed, B2.2 both), configurations not exact (B2.3), and, reported, cases left unresolved (a refusal, `IsDone()` false or an exception) and the largest distance of a sampled point from either surface. The correctness gates are Stereon's; OCCT's counters are shown beside them.
+
+Speed in Phase 2 is relaxed for v0.2 by the owner's decisions of 2026-11-26 and 2026-12-06, in place of the parity and "faster" targets first set here. A row's speed is gated only where OCCT is correct on it in the same run: none missed, none spurious, none inexact and none unresolved. There, OCCT / Stereon must be at least 0.1 on medians, so Stereon is at most ten times slower. A row where OCCT misses, adds, misplaces or refuses an answer is timed and reported, never gated, and a row without OCCT's scores cannot pass. Stereon's own correctness gates apply to every row either way. `tools/bench_report.py` (`B2_SPEED_FLOOR`, `OCCT_CORRECTNESS`) and `tools/check_release_benchmarks.py` implement the rule.
 
 ### Phase 3 — topology and construction
 
