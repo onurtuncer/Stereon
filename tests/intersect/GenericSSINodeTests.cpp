@@ -618,6 +618,32 @@ TEST_CASE("a gap within the tolerance is a node; beyond it, two branches that ne
     }
 }
 
+namespace {
+
+/// Six certified branches on the lines x = 1/2, y = 1/2 and x = y of z = 0,
+/// one connected curve through (1/2, 1/2, 0).
+void RequireThreeLines(const Stereon::Result<Stereon::SurfaceSurfaceIntersection>& result)
+{
+    INFO(IntersectTest::ErrorText(result));
+    REQUIRE(result.has_value());
+    REQUIRE(result->Points.empty());
+    REQUIRE(result->Branches.size() == 6);
+    REQUIRE(IntersectTest::ConnectivityOf(*result, 1e-9).Curves == 1);
+    for (const Stereon::IntersectionBranch& branch : result->Branches) {
+        REQUIRE(branch.IsCertified());
+        for (const double t : IntersectTest::SamplesOf(branch.Range, 32)) {
+            const Point3 p = Eval(branch.Curve3d, t);
+            const double x = p.X - 0.5;
+            const double y = p.Y - 0.5;
+            REQUIRE(
+                std::max(std::abs(p.Z), std::min({std::abs(x), std::abs(y), std::abs(x - y)})) <=
+                4.0 * ctx.GetResolution());
+        }
+    }
+}
+
+} // namespace
+
 TEST_CASE("branch points that are not proved transverse nodes fail closed",
           "[intersect][generic][node][special]")
 {
@@ -631,6 +657,9 @@ TEST_CASE("branch points that are not proved transverse nodes fail closed",
     }
     SECTION("three lines through a point: z = x'^2 y' - x' y'^2, a degenerate Hessian")
     {
+        // Not a transverse node; before higher-order singularities were
+        // settled this failed closed. Now six branches end at the point
+        // (GenericSSISingularTests.cpp holds them to the closed form).
         const Surface monkey{Graph([](const std::size_t i, const std::size_t j) {
             return Square.at(i) * Linear.at(j) - Linear.at(i) * Square.at(j);
         })};
@@ -639,8 +668,7 @@ TEST_CASE("branch points that are not proved transverse nodes fail closed",
                                                     Box2::Everything(), tolerance, ctx)
                                         : Intersect(monkey, Box2::Everything(), flat,
                                                     Box2::Everything(), tolerance, ctx);
-            REQUIRE_FALSE(result.has_value());
-            REQUIRE(result.error().GetCode() == ErrorCode::IntersectionFailed);
+            RequireThreeLines(result);
         }
     }
     SECTION("three lines through a point of a rational surface")
@@ -665,9 +693,7 @@ TEST_CASE("branch points that are not proved transverse nodes fail closed",
                                                         Box2::Everything(), tolerance, ctx)
                                             : Intersect(monkey, Box2::Everything(), flat,
                                                         Box2::Everything(), tolerance, ctx);
-                INFO(IntersectTest::ErrorText(result));
-                REQUIRE_FALSE(result.has_value());
-                REQUIRE(result.error().GetCode() == ErrorCode::IntersectionFailed);
+                RequireThreeLines(result);
             }
         }
     }

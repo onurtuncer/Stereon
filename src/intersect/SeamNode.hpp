@@ -1218,6 +1218,7 @@ void RecordSeamNode(const SeamNode& node, const Chart& s, const Chart& c, const 
                               smallIsA ? onC.True : onS.True});
     }
     found.Nodes.push_back(at);
+    found.NodeDegrees.push_back(4);
     NodeRegion region;
     for (const ChartPiece& piece : s.Pieces) {
         (smallIsA ? region.OnA : region.OnB).push_back(piece.True);

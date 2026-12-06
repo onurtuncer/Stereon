@@ -40,6 +40,7 @@ Implementation notes
    src/intersect/PlanePlane.cpp
    src/intersect/RuledSeam.hpp
    src/intersect/SeamNode.hpp
+   src/intersect/Singular.hpp
    src/intersect/TangentBranch.hpp
    src/intersect/NodeOnCut.hpp
    src/intersect/TouchPoint.hpp

@@ -2104,6 +2104,52 @@ line :math:`x = 1/2` on the cut :math:`u = 1/2`), a node on cuts of both
 surfaces at once, a node on a knot line or seam and a cut together, and a
 window wider than the resolution allows.
 
+*A higher-order singularity* (``src/intersect/Singular.hpp``): a point where
+the surfaces share a tangent plane and the height's Hessian is degenerate, so
+that no Lyapunov function of fact 4 is proved: three lines through a point
+(six half-branches), a cusp (two), two branches tangent there (four). About a
+candidate :math:`c` (Newton's method on the critical point's system in
+doubles), :math:`S`'s box :math:`R = c + [-1, 1](r_u, r_v)` is the largest
+of the cell's aspect inside the Bézier patch holding it, with
+:math:`a = (s_u - c_u)/r_u`, :math:`b = (s_v - c_v)/r_v` and
+:math:`V = \max(|a|, |b|)` about its exact middle, so that :math:`R` is
+:math:`V \le 1`; a box :math:`D = \{V \le d\}` is given up. In interval
+arithmetic:
+
+1. *Coordinates and containment*, as for a node; the foot of every
+   :math:`s` in a box :math:`B` of :math:`R` lies in
+   :math:`c' + D_q^{-1} (e \cdot (S(B) - S(c)))`, :math:`c'` isolated by
+   Krawczyk's operator.
+2. *The box given up.* Over :math:`D`, :math:`n \cdot S - n \cdot C` at the
+   feet is within the tolerance.
+3. *Monotone outside it.* :math:`R` less :math:`D` is covered by boxes,
+   halved until on each either :math:`h` excludes zero, or :math:`V` is
+   strictly monotone along the zero set's direction
+   :math:`(-h_v, h_u)`: where :math:`|a| > |b|` throughout,
+   :math:`\operatorname{sign}(a)\, h_v` excludes zero; where
+   :math:`|b| > |a|`, :math:`\operatorname{sign}(b)\, h_u` does; elsewhere
+   both, of one sign together. The gradient is enclosed over each box from
+   :math:`S`'s jet there and :math:`C`'s over the feet.
+4. *The ends.* The roots of :math:`h` on :math:`R`'s edges, each isolated
+   by Krawczyk's operator; none on :math:`C`'s (fact 1).
+
+Outside :math:`D` the zero set is a smooth curve along which :math:`V` is
+strictly monotone, so each of its components runs from :math:`V = d` to
+:math:`V = 1` and holds exactly one root of fact 4. The intersection over
+:math:`R` is those arcs and what lies over :math:`D`, within the tolerance:
+reported as one branch from :math:`c` to each root, :math:`c` a candidate
+for an event (ADR-0054) joining as many branches as its proof found, which
+the graph of arcs then requires. :math:`D` is the largest of a ladder,
+:math:`d = 2^{-2}` down to :math:`2^{-24}`, on which fact 2 holds; an
+attempt that fails over a pair of Bézier patches is not repeated from their
+other cells.
+
+Not covered, and failing closed: a candidate on a knot line, a seam or a
+cut; a degenerate isolated touch, :math:`z = x^4 + y^4` on a plane, whose
+zero set inside :math:`D` cannot be told from a loop wider than the
+resolution; a curve of singular points, two tangencies along crossing
+curves; and a quadtree past :math:`2^{15}` boxes.
+
 The node is proved within the pair tolerance of both surfaces, not on them: a
 gap within the tolerance (ADR-0050) is not told apart from a crossing, so two
 branches passing that close are reported meeting there. The node is a
@@ -2233,7 +2279,7 @@ surface's domain.
 
 Whatever cannot be settled fails: an isolated touch or a tangency along a
 curve outside the cases above, a branch point not proved a transverse node (a
-degenerate Hessian, as where three branches cross; a node on a knot line or
+singularity the proof above does not settle; a node on a knot line or
 seam with a crease or a gap beyond the tolerance; a node whose gap the
 tolerance does not admit), an overlap, and a search past its budget of
 :math:`2^{14}` pairs return ``IntersectionFailed``, naming the patches, never

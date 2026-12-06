@@ -292,6 +292,7 @@ void RecordCutNode(const CutNode& n, const bool smallIsA, Findings& found)
         found.Arcs.push_back({node, end, d / Length(d), boxA, boxB});
     }
     found.Nodes.push_back(node.Position);
+    found.NodeDegrees.push_back(n.Ends.size());
     found.Regions.push_back({{boxA}, {boxB}});
 }
 
