@@ -308,14 +308,23 @@ TEST_CASE("a sliver of a branch at a corner of the box is a point, not a separat
     }
 }
 
-TEST_CASE("a node of the intersection fails closed", "[intersect][trace]")
+TEST_CASE("a node of the intersection joins its branches within the tolerance",
+          "[intersect][trace]")
 {
     // The plane at R - r from the axis cuts the lemniscate of Bernoulli,
-    // whose node no box can certify.
+    // whose node no box certifies as a crossing. Until the owner's decision
+    // of 2026-11-26 it failed closed here; its saddle is now proved
+    // (IsolatedContactTests.cpp), the square about it owned, and the four
+    // branches end on its edges, within the tolerance of one another.
     const Surface plane{Plane{Point3{2.0, 0.0, 0.0}, Y, Vec3{0.0, 0.0, 1.0}}};
-    const auto result = Intersect(plane, torus, ctx);
-    REQUIRE_FALSE(result.has_value());
-    REQUIRE(result.error().GetCode() == Stereon::ErrorCode::IntersectionFailed);
+    const auto result = Intersect(plane, Box2::Everything(), torus, Box2::Everything(), 1e-5, ctx);
+    INFO(IntersectTest::ErrorText(result));
+    REQUIRE(result.has_value());
+    REQUIRE(result->Points.empty());
+    REQUIRE(IntersectTest::ConnectivityOf(*result, 2e-5).Curves == 1);
+    for (const Stereon::IntersectionBranch& branch : result->Branches) {
+        REQUIRE(branch.IsCertified());
+    }
 }
 
 // --- The ellipsoid (ADR-0048 §3.4) -----------------------------------------

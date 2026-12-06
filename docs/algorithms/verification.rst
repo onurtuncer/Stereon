@@ -104,6 +104,7 @@ Implementation notes
    tests/intersect/GenericSSITouchTests.cpp
    tests/intersect/GenericSSITranslationTests.cpp
    tests/intersect/ImplicitTraceTests.cpp
+   tests/intersect/IsolatedContactTests.cpp
    tests/intersect/LineLineTests.cpp
    tests/intersect/LineRevolutionTests.cpp
    tests/intersect/LineSurfaceTests.cpp
