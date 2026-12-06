@@ -511,6 +511,10 @@ TEST_CASE("a tangency crossing its own surface's knot lines across the valley",
 TEST_CASE("a tangency along a knot line of its own surface",
           "[intersect][generic][tangent][multipatch]")
 {
+    SECTION("the rational cylinder with a rounded double knot at its bottom line")
+    {
+        CheckMoved(TwoArcCylinder(), Wide(-1.0), CylinderLine());
+    }
     SECTION("the trough with a knot at its bottom line")
     {
         CheckMoved(WithKnots(Trough(), {0.5}, {}), Wide(0.0), TroughLine());
@@ -672,13 +676,6 @@ TEST_CASE("multi-patch tangencies outside the declared geometry fail closed",
         // A declared exclusion: neither surface is a graph over the other
         // past the ends.
         CheckRefused(WithKnots(Trough(), {0.5}, {0.5}), WithKnots(Flush(0.0), {0.5}, {0.5}));
-    }
-    SECTION("a valley along a rational double knot, C^1 there only within rounding")
-    {
-        // The two arcs' middle weights are cos 30 degrees rounded: the
-        // one-sided derivatives at the knot are not proved equal, so no box
-        // may reach across it (TangentPieces.hpp).
-        CheckRefused(TwoArcCylinder(), Wide(-1.0));
     }
     SECTION("a valley that turns along a parameter line of both surfaces")
     {
