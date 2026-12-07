@@ -17,8 +17,8 @@
     return true;
 }
 
-/// Quadratic Bezier strips, linear in v, joined at their first and last
-/// ruling. Equal weights along each ruling make its v parameter affine.
+/// Quadratic Bezier strips linear in v. Equal weights along each ruling
+/// make its v parameter affine.
 [[nodiscard]] bool RuledSeamLayout(const BSplineSurface& s, const Box2& requested)
 {
     if (s.DegreeU != 2 || s.DegreeV != 1 || PoleCountV(s) != 2 || !SeamBezierKnots(s) ||
@@ -30,8 +30,7 @@
             return false;
         }
     }
-    return s.Poles[0] == s.Poles[s.Poles.size() - 2] && s.Poles[1] == s.Poles.back() &&
-           SearchedDomain(s, requested) == Domain(s);
+    return SearchedDomain(s, requested) == Domain(s);
 }
 
 /// Enclose the pole offset from the common origin before projecting onto the support axis.
@@ -51,16 +50,24 @@
     return ceiling;
 }
 
-/// On either end span the three height numerators relative to the farthest
+/// Index distance to the candidate row, identifying both ends for a seam.
+[[nodiscard]] std::size_t DistanceFromRuling(std::size_t index, std::size_t ruling,
+                                             std::size_t last)
+{
+    return ruling == 0 ? std::min(index, last - index)
+                       : std::max(index, ruling) - std::min(index, ruling);
+}
+
+/// On either incident span the three height numerators relative to the farthest
 /// plane pole are bounded below by -E, -E, H (weights included). At any
 /// common point t^2 H <= E. Positive Bernstein weights then bound the
 /// distance to the seam at the same v by (2t D1 + t^2 D2) wmax/wmin.
-/// Every pole on every other span is strictly beyond the plane hull.
+/// Every pole on every nonincident span is strictly beyond the plane hull.
 [[nodiscard]] bool SeamCollar(const BSplineSurface& s, const BSplineSurface& plane,
-                              const Vec3& normal, const double tolerance)
+                              const Vec3& normal, const double tolerance, const std::size_t ruling)
 {
     const auto axis = Exactly(normal);
-    const Point3& origin = s.Poles.front();
+    const Point3& origin = s.Poles[2 * ruling];
     const double ceiling = PlaneSupport(plane, axis, origin);
     double deficit = 0.0;
     double interior = Infinity;
@@ -70,7 +77,7 @@
     double greatest = 0.0;
     const auto last = PoleCountU(s) - 1;
     for (std::size_t i = 0; i < s.Poles.size(); ++i) {
-        const auto row = std::min(i / 2, last - i / 2);
+        const auto row = DistanceFromRuling(i / 2, ruling, last);
         const double w = s.Weights.empty() ? 1.0 : s.Weights[i];
         least = std::min(least, w);
         greatest = std::max(greatest, w);
@@ -84,7 +91,7 @@
         } else {
             interior = std::min(interior, gap.GetLower());
         }
-        const auto delta = SeamOffset(s.Poles[i], s.Poles[i % 2]);
+        const auto delta = SeamOffset(s.Poles[i], s.Poles[2 * ruling + i % 2]);
         if (row == 1) {
             nearDistance = std::max(nearDistance, DistanceBetween(delta).GetUpper());
         } else if (row == 2) {
@@ -131,15 +138,18 @@
 /// On the two sides of the seam the incident tangents must point to
 /// opposite sides across the ruling. Bound their normal directions
 /// over both end rows; equal along-ruling weights extend this to every v.
-[[nodiscard]] bool SeamTangents(const BSplineSurface& strip, const Vec3& normal, const double angle)
+[[nodiscard]] bool SeamTangents(const BSplineSurface& strip, const Vec3& normal, const double angle,
+                                const std::size_t ruling)
 {
-    const auto along = SeamOffset(strip.Poles[1], strip.Poles[0]);
+    const auto base = 2 * ruling;
+    const auto previous = ruling == 0 ? strip.Poles.size() - 4 : base - 2;
+    const auto along = SeamOffset(strip.Poles[base + 1], strip.Poles[base]);
     const auto across = CrossOf(Exactly(normal), along);
     const auto axis = Exactly(normal);
     int orientation = 0;
     for (std::size_t end = 0; end < 2; ++end) {
-        const auto first = SeamOffset(strip.Poles[2 + end], strip.Poles[end]);
-        const auto last = SeamOffset(strip.Poles[strip.Poles.size() - 4 + end], strip.Poles[end]);
+        const auto first = SeamOffset(strip.Poles[base + 2 + end], strip.Poles[base + end]);
+        const auto last = SeamOffset(strip.Poles[previous + end], strip.Poles[base + end]);
         if (!AlignedSeamNormal(CrossOf(first, along), axis, angle) ||
             !AlignedSeamNormal(CrossOf(last, along), axis, angle)) {
             return false;
@@ -207,7 +217,35 @@
 }
 
 /// Return the common ruling when the tangent and collar bounds confine all contact
-/// to the closed seam within tolerance. Otherwise, defer to the generic search.
+/// to this ruling within tolerance. Otherwise, defer to the generic search.
+[[nodiscard]] std::optional<IntersectionBranch>
+RulingContact(const BSplineSurface& s, const BSplineSurface& p, const Vec3& n,
+              const std::size_t ruling, const double tolerance, const double angle)
+{
+    const auto a = SeamFoot(s.Poles[2 * ruling], p, n);
+    const auto b = SeamFoot(s.Poles[2 * ruling + 1], p, n);
+    const Line2d onPlane{a, b - a};
+    const Interval range{0, 1};
+    if (!InsideSeamChart(onPlane)) {
+        return std::nullopt;
+    }
+    const Vec3 axis = n / Length(n);
+    if (!RegularSeamPlane(p, axis, angle) || !SeamTangents(s, axis, angle, ruling)) {
+        return std::nullopt;
+    }
+    if (!SeamCollar(s, p, axis, tolerance, ruling) && !SeamCollar(s, p, -axis, tolerance, ruling)) {
+        return std::nullopt;
+    }
+    const auto along = s.Poles[2 * ruling + 1] - s.Poles[2 * ruling];
+    const Line2d onStrip{{s.KnotsU[ruling + 2], 0}, {0, 1}};
+    auto branch = Tangency(Curve(Line{s.Poles[2 * ruling], along}), Curve2d(onStrip),
+                           Curve2d(onPlane), range);
+    branch.Transition = SideTransition::Unresolved;
+    return branch;
+}
+
+/// Test the shared ruling of each adjacent pair of quadratic spans. Row zero
+/// represents the wrap only when the first and last rulings coincide.
 [[nodiscard]] std::optional<IntersectionBranch>
 RuledSeam(const BSplineSurface& s, const Box2& box, const BSplineSurface& p, const Box2& planeBox,
           const double tolerance, const double angle)
@@ -219,24 +257,12 @@ RuledSeam(const BSplineSurface& s, const Box2& box, const BSplineSurface& p, con
     if (!(Dot(n, n) > 0 && std::isfinite(Dot(n, n)))) {
         return std::nullopt;
     }
-    const auto a = SeamFoot(s.Poles[0], p, n);
-    const auto b = SeamFoot(s.Poles[1], p, n);
-    const Line2d onPlane{a, b - a};
-    const Interval range{0, 1};
-    if (!InsideSeamChart(onPlane)) {
-        return std::nullopt;
+    const bool closed =
+        s.Poles.front() == s.Poles[s.Poles.size() - 2] && s.Poles[1] == s.Poles.back();
+    for (std::size_t row = closed ? 0 : 2; row + 1 < PoleCountU(s); row += 2) {
+        if (auto branch = RulingContact(s, p, n, row, tolerance, angle)) {
+            return branch;
+        }
     }
-    const Vec3 axis = n / Length(n);
-    if (!RegularSeamPlane(p, axis, angle) || !SeamTangents(s, axis, angle)) {
-        return std::nullopt;
-    }
-    if (!SeamCollar(s, p, axis, tolerance) && !SeamCollar(s, p, -axis, tolerance)) {
-        return std::nullopt;
-    }
-    const auto along = s.Poles[1] - s.Poles[0];
-    const Line2d onStrip{{s.KnotsU.front(), 0}, {0, 1}};
-    auto branch =
-        Tangency(Curve(Line{s.Poles[0], along}), Curve2d(onStrip), Curve2d(onPlane), range);
-    branch.Transition = SideTransition::Unresolved;
-    return branch;
+    return std::nullopt;
 }
