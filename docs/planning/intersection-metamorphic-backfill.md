@@ -67,6 +67,70 @@ The [inventory audit after #263](intersection-metamorphic-triage.md) adds:
 
 Merged pull requests only were audited; issues and corpus failures since #263 were not.
 
+## Inventory additions identified in the v0.2 review (2026-12-06)
+
+Five obligations are recorded below. A captured fixture does not imply that
+its metamorphic evidence has been qualified. Two records already have an
+applicable MR-04 regression, but neither is signed off as verified. The
+historical sweep and inventory-wide owner review are still open.
+
+#### PR-349: derivative values at a singular node
+
+[Repair #349](https://github.com/onurtuncer/Stereon/pull/349). The pre-existing
+result-aware JVP/VJP could emit values at a singular surface–surface node
+because it classified the sampled branch without the node information.
+The equal-cylinder and B-spline saddle–plane fixtures require
+`Nondifferentiable` with no values at the node and preserve derivatives at
+regular samples. The new result-aware `Linearize` overload is separate from
+the defect in the pre-existing products. Review the transformed oracle and
+record a reproducible pre-repair replay before qualification.
+
+#### PR-350: derivatives across spline ends and corners
+
+[Repair #350](https://github.com/onurtuncer/Stereon/pull/350). Sensitivities could be
+marked `Valid` by differentiating one arm at a corner or extrapolating an
+end segment. The planar, curve–surface and surface-boundary fixtures check
+the expected status; a smooth spline joint is a control. Review the
+applicable relation and retain defect-specific red/green replay evidence.
+
+#### PR-352: a spurious far-chart crossing
+
+[Repair #352](https://github.com/onurtuncer/Stereon/pull/352). Rounding in the common
+frame of two parabolas produced a spurious far root not on the second curve.
+The deterministic fixture replays seed `10340478410048779848` from the
+#344 Linux GCC 16 profile job. It checks both operand orders for no false
+geometry and uses the independently derived single crossing on the bounded
+domain as a positive control. Review the defect-specific metamorphic
+qualification and link the red replay.
+
+#### PR-364: exact reversal refuses an identical overlap
+
+[Repair #364](https://github.com/onurtuncer/Stereon/pull/364). Treat the 48 previously
+undocumented refusals as one completeness defect, not wrong geometry or 48
+separate defects. Exact reversal of either polynomial or rational operand
+preserves the overlap and reverses its orientation. The MR-04 corpus test
+uses the closed-form endpoint mapping; the strict companion rejects an
+undocumented refusal. The pre-repair exhaustive test observed 48 such
+refusals; the post-repair run recorded zero. Evidence links are in the
+machine-readable record; verification review remains open.
+
+#### PR-376: exact knot insertion refuses a tangency
+
+[Repair #376](https://github.com/onurtuncer/Stereon/pull/376). A tangential branch could
+turn into an explicit refusal after exact knot insertion. The direct
+multi-patch fixtures and MR-04 insertion test use independent closed forms
+for the expected tangency. The PR reports a local replay with the repair
+stashed and the new test file retained: six of seven tests failed on the
+old implementation (the declared-refusal control passed); all seven passed
+after the repair. The PR’s Linux run is linked in the inventory. This
+record is limited to the smooth, exact cases fixed by the PR, not general
+seams or knot lines smooth only up to rounding.
+
+**Separate release requirement:** PR #371 repaired the six previously
+marked `cylinder-plane/tangent-line` fixtures. Track it under the
+[v0.2 acceptance ledger](v0.2-acceptance-ledger.md), not as a historical
+defect in this batch.
+
 ## Exit criteria
 
 - All confirmed intersection defects in the audited history are identified.
