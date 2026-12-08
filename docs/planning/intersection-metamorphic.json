@@ -870,68 +870,130 @@
     {
       "id": "PR-349",
       "source": "https://github.com/onurtuncer/Stereon/pull/349",
-      "state": "fixture captured",
+      "state": "verified",
       "fixture": "tests/intersect/NodeLinearizationTests.cpp#a sample at a node of two equal cylinders has no derivative",
       "direct": "tests/intersect/NodeLinearizationTests.cpp#a sample at a node of two equal cylinders has no derivative",
       "oracle": "docs/planning/intersection-metamorphic-backfill.md##### PR-349: derivative values at a singular node",
-      "replay": "docs/planning/intersection-metamorphic-backfill.md##### PR-349: derivative values at a singular node",
+      "replay": "docs/planning/intersection-metamorphic-post-380.md#| PR-349 |",
       "repair_commit": "219bc399244e77ddc3024fa187b9d803f7c26afa",
-      "green": "https://github.com/onurtuncer/Stereon/actions/runs/46131047507"
+      "green": "https://github.com/onurtuncer/Stereon/actions/runs/46131047507/job/140936032411",
+      "metamorphic": "tests/intersect/NodeLinearizationTests.cpp#a sample at a transverse node of two B-spline surfaces has no derivative",
+      "relations": [
+        "MR-02"
+      ],
+      "evidence_kind": "resolved_geometry",
+      "red": "docs/planning/intersection-metamorphic-post-380.md### Controlled replay",
+      "review": "docs/planning/intersection-metamorphic-post-380.md#| PR-349 |"
     },
     {
       "id": "PR-350",
       "source": "https://github.com/onurtuncer/Stereon/pull/350",
-      "state": "fixture captured",
+      "state": "verified",
       "fixture": "tests/intersect/SplineJointLinearizationTests.cpp#a plane B-spline crossed at its corner has no derivative",
       "direct": "tests/intersect/SplineJointLinearizationTests.cpp#a plane B-spline crossed at its corner has no derivative",
       "oracle": "docs/planning/intersection-metamorphic-backfill.md##### PR-350: derivatives across spline ends and corners",
-      "replay": "docs/planning/intersection-metamorphic-backfill.md##### PR-350: derivatives across spline ends and corners",
+      "replay": "docs/planning/intersection-metamorphic-post-380.md#| PR-350 |",
       "repair_commit": "77cbd271e9d16326a9f71dcf5cfe3e5ab74721f5",
-      "green": "https://github.com/onurtuncer/Stereon/actions/runs/46131404585"
+      "green": "https://github.com/onurtuncer/Stereon/actions/runs/46131404585/job/140937142887",
+      "metamorphic": "tests/intersect/SplineJointLinearizationTests.cpp#plane B-splines crossing at a spline's own end have no derivative",
+      "relations": [
+        "MR-02"
+      ],
+      "evidence_kind": "resolved_geometry",
+      "red": "docs/planning/intersection-metamorphic-post-380.md### Controlled replay",
+      "review": "docs/planning/intersection-metamorphic-post-380.md#| PR-350 |"
     },
     {
       "id": "PR-352",
       "source": "https://github.com/onurtuncer/Stereon/pull/352",
-      "state": "fixture captured",
+      "state": "verified",
       "fixture": "tests/intersect/PlanarConicFarRootTests.cpp#a root of the implicit equation off the parametric conic fails closed",
       "direct": "tests/intersect/PlanarConicFarRootTests.cpp#a root of the implicit equation off the parametric conic fails closed",
       "oracle": "docs/planning/intersection-metamorphic-backfill.md##### PR-352: a spurious far-chart crossing",
-      "replay": "docs/planning/intersection-metamorphic-backfill.md##### PR-352: a spurious far-chart crossing",
+      "replay": "docs/planning/intersection-metamorphic-post-380.md#| PR-352 |",
       "repair_commit": "fa2c51a03b7f2ceafd0296ed9bb04c6b2593c430",
-      "green": "https://github.com/onurtuncer/Stereon/actions/runs/46128732818"
+      "green": "https://github.com/onurtuncer/Stereon/actions/runs/46128732818/job/140929014191",
+      "metamorphic": "tests/intersect/PlanarConicFarRootTests.cpp#a root of the implicit equation off the parametric conic fails closed",
+      "relations": [
+        "MR-02"
+      ],
+      "evidence_kind": "fail_closed_contract",
+      "red": "docs/planning/intersection-metamorphic-post-380.md### Controlled replay",
+      "review": "docs/planning/intersection-metamorphic-post-380.md#| PR-352 |"
     },
     {
       "id": "PR-364",
       "source": "https://github.com/onurtuncer/Stereon/pull/364",
-      "state": "MR implemented",
+      "state": "verified",
       "fixture": "tests/intersect/PlanarCorpusTests.cpp#MR-04: only documented planar corpus cases refuse equivalent charts, both ways",
       "direct": "tests/intersect/PlanarCorpusTests.cpp#MR-04: only documented planar corpus cases refuse equivalent charts, both ways",
       "oracle": "docs/planning/intersection-metamorphic-backfill.md##### PR-364: exact reversal refuses an identical overlap",
-      "replay": "docs/planning/intersection-metamorphic-backfill.md##### PR-364: exact reversal refuses an identical overlap",
+      "replay": "docs/planning/intersection-metamorphic-post-380.md#| PR-364 |",
       "repair_commit": "94c777900b38f803ede6c3c3b303b2d96866904e",
-      "green": "https://github.com/onurtuncer/Stereon/actions/runs/46960385265",
+      "green": "https://github.com/onurtuncer/Stereon/actions/runs/46960385265/job/143746398232",
       "metamorphic": "tests/intersect/PlanarCorpusTests.cpp#MR-04: every planar-curves corpus case answers alike in an equivalent chart, both ways",
       "relations": [
         "MR-04"
       ],
       "red": "https://github.com/onurtuncer/Stereon/actions/runs/45857747650/job/140040479322",
-      "evidence_kind": "resolved_geometry"
+      "evidence_kind": "resolved_geometry",
+      "review": "docs/planning/intersection-metamorphic-post-380.md#| PR-364 |"
     },
     {
       "id": "PR-376",
       "source": "https://github.com/onurtuncer/Stereon/pull/376",
-      "state": "MR implemented",
+      "state": "verified",
       "fixture": "tests/intersect/GenericSSITangentMultiPatchTests.cpp#a tangency whose foot crosses and follows the other surface's knot lines",
       "direct": "tests/intersect/GenericSSITangentMultiPatchTests.cpp#a tangency whose foot crosses and follows the other surface's knot lines",
       "oracle": "docs/planning/intersection-metamorphic-backfill.md##### PR-376: exact knot insertion refuses a tangency",
-      "replay": "docs/planning/intersection-metamorphic-backfill.md##### PR-376: exact knot insertion refuses a tangency",
+      "replay": "docs/planning/intersection-metamorphic-post-380.md#| PR-376 |",
       "repair_commit": "995647b34560610a91218f187a8457bbef1d07e2",
-      "green": "https://github.com/onurtuncer/Stereon/actions/runs/47657091495",
+      "green": "https://github.com/onurtuncer/Stereon/actions/runs/47657091495/job/146106005659",
       "metamorphic": "tests/intersect/GenericSSITangentMultiPatchTests.cpp#inserting a knot leaves a tangency's answer unchanged",
       "relations": [
         "MR-04"
       ],
-      "red": "docs/planning/intersection-metamorphic-backfill.md#### PR-376: exact knot insertion refuses a tangency",
+      "red": "https://github.com/onurtuncer/Stereon/pull/376",
+      "evidence_kind": "resolved_geometry",
+      "review": "docs/planning/intersection-metamorphic-post-380.md#| PR-376 |"
+    },
+    {
+      "id": "PR-349-boundary",
+      "source": "https://github.com/onurtuncer/Stereon/pull/349",
+      "state": "verified",
+      "fixture": "tests/intersect/NodeLinearizationTests.cpp#a sample at a transverse node of two B-spline surfaces has no derivative",
+      "direct": "tests/intersect/NodeLinearizationTests.cpp#a sample at a transverse node of two B-spline surfaces has no derivative",
+      "metamorphic": "tests/intersect/NodeLinearizationTests.cpp#a sample at a transverse node of two B-spline surfaces has no derivative",
+      "relations": [
+        "MR-02"
+      ],
+      "oracle": "docs/planning/intersection-metamorphic-post-380.md#| PR-349-boundary |",
+      "replay": "docs/planning/intersection-metamorphic-post-380.md#| PR-349-boundary |",
+      "repair_commit": "7a02a5aaa882161e7956c007dae636ddda95e221",
+      "red": "https://github.com/onurtuncer/Stereon/actions/runs/45859036484/job/140044915393",
+      "green": "https://github.com/onurtuncer/Stereon/actions/runs/46131047507/job/140936032411",
+      "review": "docs/planning/intersection-metamorphic-post-380.md#| PR-349-boundary |",
+      "evidence_kind": "resolved_geometry"
+    },
+    {
+      "id": "PR-361-cut-window",
+      "source": "https://github.com/onurtuncer/Stereon/pull/361",
+      "state": "verified",
+      "fixture": "tests/intersect/GenericSSICutNodeTests.cpp#a node on a cut of the requested domain answers the half-branches inside it",
+      "direct": "tests/intersect/GenericSSICutNodeTests.cpp#a node on a cut of the requested domain answers the half-branches inside it",
+      "metamorphic": "tests/intersect/GenericSSICutNodeTests.cpp#cut node answers move with the surfaces",
+      "relations": [
+        "MR-01",
+        "MR-02",
+        "MR-03",
+        "MR-04"
+      ],
+      "oracle": "docs/planning/intersection-metamorphic-post-380.md#| PR-361-cut-window |",
+      "replay": "docs/planning/intersection-metamorphic-post-380.md#| PR-361-cut-window |",
+      "repair_commit": "9cf08735678d067272a6106e69a1b6cb1bb0d401",
+      "red": "https://github.com/onurtuncer/Stereon/actions/runs/45999639003/job/140507690437",
+      "green": "https://github.com/onurtuncer/Stereon/actions/runs/46306305766/job/141482339726",
+      "review": "docs/planning/intersection-metamorphic-post-380.md#| PR-361-cut-window |",
       "evidence_kind": "resolved_geometry"
     }
   ],

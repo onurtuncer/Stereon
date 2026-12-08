@@ -69,7 +69,7 @@ Merged pull requests only were audited; issues and corpus failures since #263 we
 
 ## Inventory additions identified in the v0.2 review (2026-12-06)
 
-Five obligations are recorded below. A captured fixture does not imply that
+At the time of #380, five obligations were recorded below. A captured fixture does not imply that
 its metamorphic evidence has been qualified. Two records already have an
 applicable MR-04 regression, but neither is signed off as verified. The
 historical sweep and inventory-wide owner review are still open.
@@ -130,6 +130,8 @@ seams or knot lines smooth only up to rounding.
 marked `cylinder-plane/tangent-line` fixtures. Track it under the
 [v0.2 acceptance ledger](v0.2-acceptance-ledger.md), not as a historical
 defect in this batch.
+
+The [post-#380 verification](intersection-metamorphic-post-380.md) supersedes the open states above and records the two additional precondition failures.
 
 ## Exit criteria
 
