@@ -7,6 +7,10 @@
 
 The original snapshot below records Agent E's evidence for each family at the cited revisions. It does not constitute the owner's overall inventory review.
 
+## Current review at #380
+
+The [post-merge evidence](intersection-metamorphic-post-380.md) qualifies the five new records and two independent precondition failures. All 652 handler cells have a verification or reviewed exception. The remaining release checks concern historical completeness and the owner’s inventory review.
+
 ## Owner decisions recorded 2026-12-06
 
 Onur Tuncer explicitly approved the following two exceptions for the v0.2

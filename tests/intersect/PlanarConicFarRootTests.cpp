@@ -58,10 +58,28 @@ TEST_CASE("a root of the implicit equation off the parametric conic fails closed
     const Vec2 y{-x.Y, x.X};
     const Curve2d lower{Parabola2d{Point2{-1.0, -1.0}, 0.25, x, y}};
     const Curve2d upper{Parabola2d{Point2{-1.0, -0.0625}, 0.25, x, y}};
+    // MR-02: exchanging operands exchanges the closed-form parameters.
+    const Vec2 d{0.0, 0.9375};
+    const double sum = Dot(d, x) / Dot(d, y);
+    const double difference = Dot(d, y);
+    const double lowerParameter = 0.5 * (sum + difference);
+    const double upperParameter = 0.5 * (sum - difference);
+    const Stereon::Interval near{-4.0, 4.0};
     for (const bool exchanged : {false, true}) {
         INFO((exchanged ? "exchanged" : "as given"));
         const Curve2d& a = exchanged ? upper : lower;
         const Curve2d& b = exchanged ? lower : upper;
+        const auto bounded = Stereon::Intersect(a, near, b, near, ctx);
+        INFO(IntersectTest::ErrorText(bounded));
+        REQUIRE(bounded.has_value());
+        REQUIRE(bounded->Overlaps.empty());
+        REQUIRE(bounded->Points.size() == 1);
+        const PlanarPoint& crossing = bounded->Points.front();
+        const double expectedA = exchanged ? upperParameter : lowerParameter;
+        const double expectedB = exchanged ? lowerParameter : upperParameter;
+        CHECK(std::abs(crossing.ParameterA - expectedA) <= 1e-12);
+        CHECK(std::abs(crossing.ParameterB - expectedB) <= 1e-12);
+
         const auto at = Stereon::Intersect(a, b, ctx);
         if (!at) {
             // Failing closed is an answer; a wrong point is not.
@@ -70,6 +88,8 @@ TEST_CASE("a root of the implicit equation off the parametric conic fails closed
         }
         // Whatever is reported lies on both curves, and the products take
         // it: no point is refused as stale.
+        REQUIRE(at->Overlaps.empty());
+        CHECK(at->Points.size() == 1);
         for (const PlanarPoint& p : at->Points) {
             CHECK(Distance(Eval(a, p.ParameterA), p.Position) <= ctx.GetResolution());
             CHECK(Distance(Eval(b, p.ParameterB), p.Position) <= ctx.GetResolution());
@@ -83,17 +103,4 @@ TEST_CASE("a root of the implicit equation off the parametric conic fails closed
         INFO(IntersectTest::ErrorText(jvp));
         CHECK(jvp.has_value());
     }
-    // The one true crossing, s + t = (D . X) / (D . Y) and s - t = D . Y for
-    // D = V_upper - V_lower, is found where nothing far out is in play: over
-    // bounded domains.
-    const Stereon::Interval near{-4.0, 4.0};
-    const auto bounded = Stereon::Intersect(lower, near, upper, near, ctx);
-    INFO(IntersectTest::ErrorText(bounded));
-    REQUIRE(bounded.has_value());
-    REQUIRE(bounded->Points.size() == 1);
-    const Vec2 d{0.0, 0.9375};
-    const double sum = Dot(d, x) / Dot(d, y);
-    const double difference = Dot(d, y);
-    CHECK(std::abs(bounded->Points.front().ParameterA - 0.5 * (sum + difference)) <= 1e-12);
-    CHECK(std::abs(bounded->Points.front().ParameterB - 0.5 * (sum - difference)) <= 1e-12);
 }
