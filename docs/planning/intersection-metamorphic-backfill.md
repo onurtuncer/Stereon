@@ -1,6 +1,6 @@
 # Intersection defect-to-metamorphic regression ledger
 
-- **Status:** Initial backfill inventory (incomplete pending full PR, issue and corpus audit)
+- **Status:** Historical inventory approved through #380 on 2026-12-08 (see the owner review package below)
 - **Date:** 2026-11-11
 - **Policy:** [ADR-0053](../adr/0053-metamorphic-testing.md)
 - **Scope:** Confirmed repairs and candidate defects identified from merged Stereon PR titles,
@@ -15,7 +15,7 @@ metamorphic regression with independent geometric/semantic checks, and show
 that the original fault is detected. If no sound nontrivial relation applies,
 record a reviewed mathematical exception and an independent oracle.
 
-**This ledger is not a claim of historical completeness.** PR titles
+The dated batches below preserve the state of the audit at each revision. PR titles
 identify leads, not necessarily unique or confirmed defects. The backfill
 is not complete until all relevant merged repairs, regression comments,
 issues and corpus failures are examined. Keep entries visible until their

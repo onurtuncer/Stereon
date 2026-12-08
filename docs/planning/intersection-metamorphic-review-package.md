@@ -9,7 +9,17 @@ The original snapshot below records Agent E's evidence for each family at the ci
 
 ## Current review at #380
 
-The [post-merge evidence](intersection-metamorphic-post-380.md) qualifies the five new records and two independent precondition failures. All 652 handler cells have a verification or reviewed exception. The remaining release checks concern historical completeness and the owner’s inventory review.
+The [post-merge evidence](intersection-metamorphic-post-380.md) qualifies the five new records and two independent precondition failures. All 652 handler cells have a verification or reviewed exception.
+
+## Owner sign-off for the history through #380
+
+On 2026-12-08, Onur Tuncer approved the historical intersection-defect
+inventory through `781bb715e519d49a70ccda1c50a8c5f466242952` (#380),
+after reviewing the contents of the inventory merged in #381. The approved
+inventory contains 56 records: 44 verified, one reviewed defect exception
+(PR-323), and 11 investigated non-defects. The handler matrix contains
+610 verified cells and 42 reviewed curve–surface operand-exchange exceptions.
+Review subsequent changes against this cutoff at release time.
 
 ## Owner decisions recorded 2026-12-06
 

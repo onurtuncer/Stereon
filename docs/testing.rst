@@ -10,6 +10,30 @@ Testing and benchmarks
 
 Unit, property-based, fuzz and regression tests, the geometry corpus, and the OpenCASCADE benchmark plan in docs/benchmarks.md.
 
+.. _intersection-metamorphic-evidence:
+
+Metamorphic intersection tests
+------------------------------
+
+The tests run an intersection before and after a rigid motion, an operand
+exchange, a positive uniform scale, or an equivalent parameterisation.
+Each applicable relation specifies how the geometry, domains and typed
+outcomes must map. Independent fixtures check the expected result in each
+run. For example, reversing one of two identical spline arcs preserves the
+overlap and reverses its orientation.
+
+From the repository root, check the inventory and the four relations for
+each ordered handler pair with::
+
+   python tools/check_metamorphic.py --release --summary
+
+This command checks the evidence references, dispositions and historical
+sign-off. The **Intersection metamorphic evidence** workflow executes the
+fault replays. The **Intersection release evidence** workflow checks release
+qualification. For the individual fixtures and their red and green results,
+see the `defect ledger <https://github.com/onurtuncer/Stereon/blob/main/docs/planning/intersection-metamorphic-backfill.md>`_
+and `owner review <https://github.com/onurtuncer/Stereon/blob/main/docs/planning/intersection-metamorphic-review-package.md>`_.
+
 Differential tests against OpenCASCADE
 --------------------------------------
 
