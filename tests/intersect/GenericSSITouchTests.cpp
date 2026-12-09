@@ -421,3 +421,30 @@ TEST_CASE("a touch on a knot line of the bowl fails closed", "[intersect][generi
         REQUIRE(result.error().GetCode() == ErrorCode::IntersectionFailed);
     }
 }
+
+
+// Issue #383: the north pole is a collapsed parameter edge. Use exact
+// endpoint coordinates so the test does not depend on cos(pi/2) rounding.
+TEST_CASE("a rational spherical sector touching a plane at its pole is one point",
+          "[intersect][generic][touch][rational][pole]")
+{
+    const CircleArc turn = ArcOf(-Pi / 4.0, Pi / 4.0);
+    const std::array<double, 3> rho{1.0, 1.0, 0.0};
+    const std::array<double, 3> z{0.0, 1.0, 1.0};
+    const std::array<double, 3> w{1.0, std::sqrt(0.5), 1.0};
+    std::vector<Point3> poles;
+    std::vector<double> weights;
+    for (std::size_t i = 0; i < 3; ++i) {
+        for (std::size_t j = 0; j < 3; ++j) {
+            poles.push_back({rho.at(j) * turn.Poles.at(i)[0],
+                             rho.at(j) * turn.Poles.at(i)[1], z.at(j)});
+            weights.push_back(turn.Weights.at(i) * w.at(j));
+        }
+    }
+    const std::vector<double> knots{0.0, 0.0, 0.0, 1.0, 1.0, 1.0};
+    const auto cap = Stereon::MakeBSplineSurface(2, 2, knots, knots, poles, weights);
+    REQUIRE(cap.has_value());
+    const Point3 north{0.0, 0.0, 1.0};
+    CheckMoved(*cap, Wide(1.0), north, {});
+    CheckMoved(Transposed(ReversedU(*cap)), Wide(1.0), north, {});
+}
