@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "inventory_complete": false,
-  "inventory_review": null,
+  "inventory_complete": true,
+  "inventory_review": "docs/planning/intersection-metamorphic-review-package.md### Owner sign-off for the history through #380",
   "defects": [
     {
       "id": "PR-263-translated-boundary",

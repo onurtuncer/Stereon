@@ -10,6 +10,9 @@ Intersections
 
 Curve-curve, curve-surface and surface-surface intersection, including the marching and subdivision strategy; plane curve intersection for the face clipping of the Booleans.
 
+For the regression fixtures and release checks behind these intersection contracts,
+see :ref:`intersection-metamorphic-evidence`.
+
 Outcomes
 --------
 
