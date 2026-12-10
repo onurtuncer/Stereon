@@ -421,3 +421,92 @@ TEST_CASE("a touch on a knot line of the bowl fails closed", "[intersect][generi
         REQUIRE(result.error().GetCode() == ErrorCode::IntersectionFailed);
     }
 }
+
+/// Issue #383: the north pole is a collapsed parameter edge. Use exact
+/// endpoint coordinates so the test does not depend on cos(pi/2) rounding.
+TEST_CASE("a rational spherical sector touching a plane at its pole is one point",
+          "[intersect][generic][touch][rational][pole]")
+{
+    const CircleArc turn = ArcOf(-Pi / 4.0, Pi / 4.0);
+    const std::array<double, 3> rho{1.0, 1.0, 0.0};
+    const std::array<double, 3> z{0.0, 1.0, 1.0};
+    const std::array<double, 3> w{1.0, std::sqrt(0.5), 1.0};
+    std::vector<Point3> poles;
+    std::vector<double> weights;
+    for (std::size_t i = 0; i < 3; ++i) {
+        for (std::size_t j = 0; j < 3; ++j) {
+            poles.push_back(
+                {rho.at(j) * turn.Poles.at(i)[0], rho.at(j) * turn.Poles.at(i)[1], z.at(j)});
+            weights.push_back(turn.Weights.at(i) * w.at(j));
+        }
+    }
+    const std::vector<double> knots{0.0, 0.0, 0.0, 1.0, 1.0, 1.0};
+    const auto cap = Stereon::MakeBSplineSurface(2, 2, knots, knots, poles, weights);
+    REQUIRE(cap.has_value());
+    const Point3 north{0.0, 0.0, 1.0};
+    CheckMoved(*cap, Wide(1.0), north, {});
+    CheckMoved(Transposed(ReversedU(*cap)), Wide(1.0), north, {});
+    CheckMoved(ReversedU(Transposed(*cap)), Wide(1.0), north, {});
+
+    // General rigid motion, and a power-of-two change of spatial units.
+    const auto rotate = [](const Point3& p) -> Point3 {
+        return {0.6 * p.X - 0.48 * p.Y + 0.64 * p.Z, 0.8 * p.X + 0.36 * p.Y - 0.48 * p.Z,
+                0.8 * p.Y + 0.6 * p.Z};
+    };
+    CheckMoved(Mapped(*cap, rotate), Mapped(Wide(1.0), rotate), rotate(north), {});
+    CheckMoved(*cap, Wide(1.0), north, {8.0, {16.0, -32.0, 8.0}});
+
+    // Insert a double knot at 1/2 in v by rational de Casteljau.
+    // The endpoint is unchanged and the refined pieces share their midpoint.
+    std::vector<Point3> refinedPoles;
+    std::vector<double> refinedWeights;
+    for (std::size_t i = 0; i < 3; ++i) {
+        const auto blend = [](const Point3& a, double wa, const Point3& b, double wb) {
+            return Point3{(wa * a.X + wb * b.X) / (wa + wb), (wa * a.Y + wb * b.Y) / (wa + wb),
+                          (wa * a.Z + wb * b.Z) / (wa + wb)};
+        };
+        const Point3& a = poles.at(3 * i);
+        const Point3& b = poles.at(3 * i + 1);
+        const Point3& d = poles.at(3 * i + 2);
+        const double wa = weights.at(3 * i);
+        const double wb = weights.at(3 * i + 1);
+        const double wd = weights.at(3 * i + 2);
+        const Point3 ab = blend(a, wa, b, wb);
+        const Point3 bd = blend(b, wb, d, wd);
+        const double wab = 0.5 * (wa + wb);
+        const double wbd = 0.5 * (wb + wd);
+        refinedPoles.insert(refinedPoles.end(), {a, ab, blend(ab, wab, bd, wbd), bd, d});
+        refinedWeights.insert(refinedWeights.end(), {wa, wab, 0.5 * (wab + wbd), wbd, wd});
+    }
+    const std::vector<double> refinedKnots{0.0, 0.0, 0.0, 0.5, 0.5, 1.0, 1.0, 1.0};
+    const auto refined =
+        Stereon::MakeBSplineSurface(2, 2, knots, refinedKnots, refinedPoles, refinedWeights);
+    REQUIRE(refined.has_value());
+    CheckMoved(*refined, Wide(1.0), north, {});
+
+    // A small positive gap and a sub-resolution intersection may be settled
+    // at the pole, but a resolved section must never become a point.
+    const double resolution = ctx.GetResolution();
+    CheckMoved(*cap, Wide(1.0 + 0.25 * resolution), north, {});
+    CheckMoved(*cap, Wide(1.0 - 0.03125 * resolution * resolution), north, {});
+    const Surface sphere{*cap};
+    for (const bool swapped : {false, true}) {
+        const auto run = [&](double height) {
+            const Surface flat{Wide(height)};
+            return swapped ? Intersect(flat, Box2::Everything(), sphere, Box2::Everything(),
+                                       tolerance, ctx)
+                           : Intersect(sphere, Box2::Everything(), flat, Box2::Everything(),
+                                       tolerance, ctx);
+        };
+        const auto apart = run(1.0 + 4.0 * tolerance);
+        REQUIRE(apart.has_value());
+        REQUIRE(apart->IsEmpty());
+        const auto section = run(1.0 - 0.5 * tolerance);
+        if (section) {
+            REQUIRE(section->Points.empty());
+            REQUIRE_FALSE(section->Branches.empty());
+        } else {
+            REQUIRE(section.error().GetCode() == ErrorCode::IntersectionFailed);
+        }
+    }
+}
