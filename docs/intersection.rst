@@ -1881,11 +1881,42 @@ Bézier patch holding the cell, and :math:`C`'s covers its projection inside
 holds. The product of the boxes is recorded as a settled region where nothing
 was found yet, and carved from the search as a node's is.
 
-Not covered, and failing closed: a touch on a knot line or a seam of either
-surface, or on the boundary of a requested domain (no single Bézier patch
-holds a box about it); a touch at a singular point of a parameterization,
-such as a sphere's pole; a degenerate relative form; and a loop wider than
-the resolution that the search cannot resolve as a curve.
+*A collapsed boundary against a planar cover* (issue #383): a clamped
+rational B-spline edge with identical Cartesian poles has a single image
+:math:`P`, regardless of its positive weights. The ordinary critical-point
+proof cannot invert this chart. For a regular unweighted bilinear covering
+patch :math:`C`, choose a direction :math:`n` from its normal and bound
+:math:`c = \\max_j n \\cdot (C_j-P)` from above using interval arithmetic.
+Every point shared by the surfaces must satisfy
+
+.. math::
+
+   n \\cdot (S-P) - c \\leq 0.
+
+The rational Bernstein numerator of the left side has coefficients
+:math:`w_i(n \\cdot (S_i-P)-c)`. A second numerator, with coefficients
+:math:`w_i\\lVert S_i-P\\rVert`, divided by the same positive denominator
+bounds the spatial reach by the triangle inequality. Refine both scalar
+fields together by Boehm insertion and de Casteljau subdivision, with all
+interval bounds taken relative to :math:`P`. A cell is settled only if its
+signed coefficients prove strict separation or its reach is within the
+model resolution. Every Bézier patch of the full surface is checked; a
+budget or depth exhaustion defers to the ordinary search. This proof
+therefore cannot replace a resolved intersection loop by a point.
+
+The reported pole parameter is a clamped corner on the collapsed edge.
+The cover's affine inverse proposes a parameter strictly inside its
+domain; a separate interval evaluation of the actual bilinear patch at
+that parameter proves the representative gap within the pair tolerance.
+The point's bound is the larger of the gap and the maximum settled reach.
+Both operand orders are handled; zero pair tolerance, requested-domain
+cuts, and non-bilinear covers are excluded from this certificate.
+
+Not otherwise covered, and failing closed: a touch on a knot line or a
+seam of either surface, or on the boundary of a requested domain (no single
+Bézier patch holds a box about it); other singular parameterizations;
+a degenerate relative form; and a loop wider than the resolution that the
+search cannot resolve as a curve.
 
 *A transverse node*, of polynomial or rational surfaces: a point where the surfaces share
 a tangent plane and the relative second form is indefinite and nondegenerate,
