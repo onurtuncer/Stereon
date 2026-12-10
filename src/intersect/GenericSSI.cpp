@@ -2670,6 +2670,13 @@ struct PoleEdge {
     bool RadialU;
 };
 
+/// One corner of the collapsed edge represents its single spatial image.
+[[nodiscard]] Point2 PoleParameter(const Box2& domain, const bool radialU, const bool upper)
+{
+    return {radialU && upper ? domain.X.GetUpper() : domain.X.GetLower(),
+            !radialU && upper ? domain.Y.GetUpper() : domain.Y.GetLower()};
+}
+
 /// All poles on a clamped edge must have exactly the same Cartesian image.
 [[nodiscard]] std::optional<PoleEdge> CollapsedEdge(const BSplineSurface& s, const bool radialU,
                                                     const bool upper)
@@ -2679,16 +2686,15 @@ struct PoleEdge {
     const std::size_t count = radialU ? nu : nv;
     const std::size_t along = radialU ? nv : nu;
     const std::size_t edge = upper ? count - 1 : 0;
-    const Point3& pole = s.Poles[radialU ? edge * nv : edge];
+    const std::size_t first = radialU ? edge * nv : edge;
+    const std::size_t stride = radialU ? 1 : nv;
+    const Point3& pole = s.Poles[first];
     for (std::size_t i = 0; i < along; ++i) {
-        if (s.Poles[radialU ? edge * nv + i : i * nv + edge] != pole) {
+        if (s.Poles[first + i * stride] != pole) {
             return std::nullopt;
         }
     }
-    const Box2 domain = Domain(s);
-    const Point2 onS{radialU && upper ? domain.X.GetUpper() : domain.X.GetLower(),
-                     !radialU && upper ? domain.Y.GetUpper() : domain.Y.GetLower()};
-    return PoleEdge{pole, onS, radialU};
+    return PoleEdge{pole, PoleParameter(Domain(s), radialU, upper), radialU};
 }
 
 /// A candidate point on the cover: strictly internal, and its actual
@@ -2716,8 +2722,8 @@ PoleContactAt(const BSplineSurface& s, const BSplineSurface& plane, const PoleEd
     }
     const Vec3 axis = n / Length(n);
     for (const Vec3 normal : {axis, -axis}) {
-        const auto reach = PoleSupportReach(s, plane, edge.Position, normal, edge.RadialU,
-                                            ctx.GetResolution());
+        const auto reach =
+            PoleSupportReach(s, plane, edge.Position, normal, edge.RadialU, ctx.GetResolution());
         if (reach) {
             return IntersectionPoint{edge.Position, edge.Parameter, foot, std::max(*gap, *reach)};
         }
