@@ -422,8 +422,8 @@ TEST_CASE("a touch on a knot line of the bowl fails closed", "[intersect][generi
     }
 }
 
-// Issue #383: the north pole is a collapsed parameter edge. Use exact
-// endpoint coordinates so the test does not depend on cos(pi/2) rounding.
+/// Issue #383: the north pole is a collapsed parameter edge. Use exact
+/// endpoint coordinates so the test does not depend on cos(pi/2) rounding.
 TEST_CASE("a rational spherical sector touching a plane at its pole is one point",
           "[intersect][generic][touch][rational][pole]")
 {
@@ -435,8 +435,8 @@ TEST_CASE("a rational spherical sector touching a plane at its pole is one point
     std::vector<double> weights;
     for (std::size_t i = 0; i < 3; ++i) {
         for (std::size_t j = 0; j < 3; ++j) {
-            poles.push_back({rho.at(j) * turn.Poles.at(i)[0],
-                             rho.at(j) * turn.Poles.at(i)[1], z.at(j)});
+            poles.push_back(
+                {rho.at(j) * turn.Poles.at(i)[0], rho.at(j) * turn.Poles.at(i)[1], z.at(j)});
             weights.push_back(turn.Weights.at(i) * w.at(j));
         }
     }
@@ -450,8 +450,8 @@ TEST_CASE("a rational spherical sector touching a plane at its pole is one point
 
     // General rigid motion, and a power-of-two change of spatial units.
     const auto rotate = [](const Point3& p) -> Point3 {
-        return {0.6 * p.X - 0.48 * p.Y + 0.64 * p.Z,
-                0.8 * p.X + 0.36 * p.Y - 0.48 * p.Z, 0.8 * p.Y + 0.6 * p.Z};
+        return {0.6 * p.X - 0.48 * p.Y + 0.64 * p.Z, 0.8 * p.X + 0.36 * p.Y - 0.48 * p.Z,
+                0.8 * p.Y + 0.6 * p.Z};
     };
     CheckMoved(Mapped(*cap, rotate), Mapped(Wide(1.0), rotate), rotate(north), {});
     CheckMoved(*cap, Wide(1.0), north, {8.0, {16.0, -32.0, 8.0}});
@@ -462,8 +462,7 @@ TEST_CASE("a rational spherical sector touching a plane at its pole is one point
     std::vector<double> refinedWeights;
     for (std::size_t i = 0; i < 3; ++i) {
         const auto blend = [](const Point3& a, double wa, const Point3& b, double wb) {
-            return Point3{(wa * a.X + wb * b.X) / (wa + wb),
-                          (wa * a.Y + wb * b.Y) / (wa + wb),
+            return Point3{(wa * a.X + wb * b.X) / (wa + wb), (wa * a.Y + wb * b.Y) / (wa + wb),
                           (wa * a.Z + wb * b.Z) / (wa + wb)};
         };
         const Point3& a = poles.at(3 * i);
