@@ -302,8 +302,8 @@ TEST_CASE("the closed cylinder seam gives one tangent ruling in both operand ord
     REQUIRE(count == 6);
 }
 
-/// The six pole-contact placements and scales must answer even while their
-/// historical refusal marks remain pending the first green qualification.
+/// The six pole-contact placements and scales answer in both orders; they
+/// are reference fixtures since their refusal marks came off (issue #383).
 TEST_CASE("collapsed rational poles resolve in every corpus placement and scale",
           "[intersect][surface-surface][nurbs][pole-contact]")
 {
@@ -470,7 +470,7 @@ TEST_CASE("every v0.2 NURBS SSI reference case resolves to its closed-form answe
             ++count;
         }
     }
-    REQUIRE(count >= 72);
+    REQUIRE(count >= 78);
 }
 
 TEST_CASE("no nurbs-ssi corpus case is answered wrongly, both ways",

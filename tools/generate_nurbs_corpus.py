@@ -52,7 +52,6 @@ HALF_WEIGHTS = [1.0, HALF_ROOT, 1.0, HALF_ROOT, 1.0]
 LINEAR = [0.0, 0.0, 1.0, 1.0]
 CUBIC = [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]
 
-TANGENT_REASON = "a tangency along a curve or at a point of rational surfaces; the generic path fails closed on it"
 COINCIDENT_REASON = "the surfaces coincide within the tolerance; the generic path fails closed on an overlap"
 TINY_REASON = "a loop a few thousandths of the patch across; subdivision may exhaust its budget first"
 
@@ -193,8 +192,7 @@ def sphere_plane():
     return [
         regime("circle", ball, flat(0.25), curves=1, witnesses=[(math.sqrt(1.0 - 0.0625), 0.0, 0.25)]),
         regime("near-pole", ball, flat(near), curves=1, witnesses=[(rho, 0.0, near), (0.0, rho, near)]),
-        regime("pole-contact", ball, flat(1.0), points=1, contact="tangential", witnesses=[(0.0, 0.0, 1.0)],
-               hard=TANGENT_REASON),
+        regime("pole-contact", ball, flat(1.0), points=1, contact="tangential", witnesses=[(0.0, 0.0, 1.0)]),
     ]
 
 
