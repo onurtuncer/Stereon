@@ -302,6 +302,42 @@ TEST_CASE("the closed cylinder seam gives one tangent ruling in both operand ord
     REQUIRE(count == 6);
 }
 
+/// The six pole-contact placements and scales must answer even while their
+/// historical refusal marks remain pending the first green qualification.
+TEST_CASE("collapsed rational poles resolve in every corpus placement and scale",
+          "[intersect][surface-surface][nurbs][pole-contact]")
+{
+    std::size_t count = 0;
+    for (const auto& file : CaseFiles("nurbs-ssi/sphere-plane")) {
+        if (!file.stem().string().starts_with("pole-contact-")) {
+            continue;
+        }
+        const auto c = StereonTest::ReadJsonFile(file);
+        INFO(c["id"].AsString());
+        const auto& input = c["inputs"];
+        const auto& surfaces = input["surfaces"];
+        const double tolerance = input["tolerance"].AsNumber();
+        for (const bool swapped : {false, true}) {
+            CAPTURE(swapped);
+            const auto& first = surfaces[swapped ? 1 : 0];
+            const auto& second = surfaces[swapped ? 0 : 1];
+            const auto a = SurfaceOf(first);
+            const auto b = SurfaceOf(second);
+            const auto r = Intersect(a, BoxOf(first), b, BoxOf(second), tolerance,
+                                     IntersectTest::ctx);
+            REQUIRE(r.has_value());
+            REQUIRE(r->Points.size() == 1);
+            const auto& point = r->Points.front();
+            CHECK(point.Bound <= IntersectTest::ctx.GetResolution());
+            CHECK(Distance(Eval(a, point.OnA), point.Position) <= point.Bound + tolerance);
+            CHECK(Distance(Eval(b, point.OnB), point.Position) <= point.Bound + tolerance);
+            CheckResult(*r, c["expected"], a, b, tolerance, input["scale"].AsNumber());
+        }
+        ++count;
+    }
+    REQUIRE(count == 6);
+}
+
 /// Check both operand orders against the two-ruling oracle when the plane cuts the cylinder.
 TEST_CASE("a secant of the closed rational cylinder retains both crossing rulings",
           "[intersect][surface-surface][nurbs][ruled-seam]")
