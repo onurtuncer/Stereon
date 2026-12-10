@@ -323,8 +323,8 @@ TEST_CASE("collapsed rational poles resolve in every corpus placement and scale"
             const auto& second = surfaces[swapped ? 0 : 1];
             const auto a = SurfaceOf(first);
             const auto b = SurfaceOf(second);
-            const auto r = Intersect(a, BoxOf(first), b, BoxOf(second), tolerance,
-                                     IntersectTest::ctx);
+            const auto r =
+                Intersect(a, BoxOf(first), b, BoxOf(second), tolerance, IntersectTest::ctx);
             REQUIRE(r.has_value());
             REQUIRE(r->Points.size() == 1);
             const auto& point = r->Points.front();
