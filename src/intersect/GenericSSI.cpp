@@ -2471,6 +2471,208 @@ ChainSamples(const Marcher& m, const std::vector<Arc>& arcs, const Chain& chain)
 
 #include "RuledSeam.hpp"
 
+// --- Isolated contacts at a collapsed boundary -----------------------------
+//
+// A support functional avoids inverting a singular surface chart. For any
+// common point, n . (S - pole) <= max_C n . (C - pole). In homogeneous
+// coordinates this is a scalar Bernstein inequality. A second numerator,
+// with coefficients w_i |P_i - pole|, bounds the spatial reach by the
+// triangle inequality. Both are refined together, with positive weights.
+// Every cell must either exclude the support half-space or bound its
+// entire image within the model resolution. No unresolved cells are lost.
+
+constexpr std::size_t PoleCellBudget = 4096;
+constexpr int PoleDepthLimit = 48;
+
+struct PoleCell {
+    Net Coefficients;
+    int Depth;
+};
+
+[[nodiscard]] std::optional<double> PoleReach(Net net, const bool radialU, const double resolution)
+{
+    std::vector<PoleCell> pending;
+    pending.push_back({std::move(net), 0});
+    std::size_t visited = 0;
+    double reach = 0.0;
+    while (!pending.empty()) {
+        PoleCell cell = std::move(pending.back());
+        pending.pop_back();
+        if (++visited > PoleCellBudget) {
+            return std::nullopt;
+        }
+        bool separated = true;
+        double radius = 0.0;
+        for (const HPoint& h : cell.Coefficients.Poles) {
+            if (!(h.W.GetLower() > 0.0) || !h.Z.IsBounded() || !h.X.IsBounded()) {
+                return std::nullopt;
+            }
+            separated = separated && h.Z.GetLower() > 0.0;
+            radius = std::max(radius, (h.X / h.W).GetUpper());
+        }
+        if (separated) {
+            continue;
+        }
+        if (radius <= resolution) {
+            reach = std::max(reach, radius);
+            continue;
+        }
+        if (cell.Depth >= PoleDepthLimit) {
+            return std::nullopt;
+        }
+        std::vector<std::vector<HPoint>> lower(LineCount(cell.Coefficients, radialU));
+        std::vector<std::vector<HPoint>> upper(lower.size());
+        for (std::size_t line = 0; line < lower.size(); ++line) {
+            SplitLine(LineOf(cell.Coefficients, radialU, line), Interval{0.5}, lower[line],
+                      upper[line]);
+        }
+        pending.push_back({WithLines(cell.Coefficients, radialU, lower), cell.Depth + 1});
+        pending.push_back({WithLines(cell.Coefficients, radialU, upper), cell.Depth + 1});
+    }
+    return reach;
+}
+
+/// The complete tensor-product net is refined to Bezier form. Store the
+/// reach numerator in X and the signed support numerator in Z; they are
+/// scalar fields in the same rational basis, not coordinates of a surface.
+[[nodiscard]] std::optional<double>
+PoleSupportReach(const BSplineSurface& s, const BSplineSurface& plane, const Point3& pole,
+                 const Vec3& normal, const bool radialU, const double resolution)
+{
+    const Bounds axis = Exactly(normal);
+    const double support = PlaneSupport(plane, axis, pole);
+    if (!std::isfinite(support)) {
+        return std::nullopt;
+    }
+    Net net{PoleCountU(s), PoleCountV(s), {}};
+    net.Poles.reserve(s.Poles.size());
+    for (std::size_t i = 0; i < s.Poles.size(); ++i) {
+        const Bounds delta = SeamOffset(s.Poles[i], pole);
+        const double distance = DistanceBetween(delta).GetUpper();
+        const Interval w{s.Weights[i]};
+        if (!std::isfinite(distance)) {
+            return std::nullopt;
+        }
+        net.Poles.push_back({w * Interval{0.0, distance}, Interval{0.0},
+                             w * (DotOf(axis, delta) - Interval{support}), w});
+    }
+    auto ku = s.KnotsU;
+    auto kv = s.KnotsV;
+    const auto p = static_cast<std::size_t>(s.DegreeU);
+    const auto q = static_cast<std::size_t>(s.DegreeV);
+    if (!RaiseKnots(net, ku, p, true) || !RaiseKnots(net, kv, q, false)) {
+        return std::nullopt;
+    }
+    const Box2 domain = Domain(s);
+    const auto us = SpansOf(ku, p, net.CountU, domain.X);
+    const auto vs = SpansOf(kv, q, net.CountV, domain.Y);
+    if (us.empty() || vs.empty()) {
+        return std::nullopt;
+    }
+    double reach = 0.0;
+    for (const std::size_t u : us) {
+        for (const std::size_t v : vs) {
+            const auto radius = PoleReach(SubNet(net, p, q, u, v), radialU, resolution);
+            if (!radius) {
+                return std::nullopt;
+            }
+            reach = std::max(reach, *radius);
+        }
+    }
+    return reach;
+}
+
+/// Certify the actual bilinear point, not the affine inverse used as a guess.
+/// Work relative to the pole before multiplying, including at far placements.
+[[nodiscard]] double PoleFootGap(const BSplineSurface& plane, const Point3& pole,
+                                 const Point2& foot)
+{
+    const Interval u{foot.X};
+    const Interval v{foot.Y};
+    const Interval a = Interval{1.0} - u;
+    const Interval b = Interval{1.0} - v;
+    const std::array<Interval, 4> factors{a * b, a * v, u * b, u * v};
+    Bounds delta{Interval{0.0}, Interval{0.0}, Interval{0.0}};
+    for (std::size_t i = 0; i < factors.size(); ++i) {
+        const Bounds d = SeamOffset(plane.Poles[i], pole);
+        for (std::size_t j = 0; j < delta.size(); ++j) {
+            delta[j] = delta[j] + factors[i] * d[j];
+        }
+    }
+    return DistanceBetween(delta).GetUpper();
+}
+
+[[nodiscard]] bool PoleClamped(const std::vector<double>& knots, const int degree,
+                               const std::size_t count)
+{
+    return knots.front() == knots[static_cast<std::size_t>(degree)] &&
+           knots[count] == knots.back();
+}
+
+/// An exactly collapsed clamped edge, with a regular bilinear cover.
+/// Full requested domains only: do not extend the existing cut semantics.
+/// The entire atlas is checked, so equivalent pole parameters yield one
+/// representative and a second contact or a resolved loop cannot be hidden.
+[[nodiscard]] std::optional<IntersectionPoint>
+CollapsedPoleContact(const BSplineSurface& s, const Box2& requested,
+                     const BSplineSurface& plane, const Box2& planeRequested,
+                     const double tolerance, const Context& ctx)
+{
+    if (!(tolerance > 0.0) || s.Weights.empty() || SearchedDomain(s, requested) != Domain(s) ||
+        !SeamPlaneLayout(plane, planeRequested) ||
+        !PoleClamped(s.KnotsU, s.DegreeU, PoleCountU(s)) ||
+        !PoleClamped(s.KnotsV, s.DegreeV, PoleCountV(s))) {
+        return std::nullopt;
+    }
+    const Vec3 n = Cross(plane.Poles[2] - plane.Poles[0], plane.Poles[1] - plane.Poles[0]);
+    const double length = Length(n);
+    if (!(length > 0.0) || !std::isfinite(length)) {
+        return std::nullopt;
+    }
+    const Vec3 axis = n / length;
+    if (!RegularSeamPlane(plane, axis, ctx.GetAngularResolution())) {
+        return std::nullopt;
+    }
+    const Box2 domain = Domain(s);
+    const std::size_t nu = PoleCountU(s);
+    const std::size_t nv = PoleCountV(s);
+    for (const bool radialU : {true, false}) {
+        const std::size_t count = radialU ? nu : nv;
+        const std::size_t along = radialU ? nv : nu;
+        for (const std::size_t edge : {std::size_t{0}, count - 1}) {
+            const Point3& pole = s.Poles[radialU ? edge * nv : edge];
+            bool collapsed = true;
+            for (std::size_t i = 0; i < along; ++i) {
+                collapsed = collapsed &&
+                            s.Poles[radialU ? edge * nv + i : i * nv + edge] == pole;
+            }
+            if (!collapsed) {
+                continue;
+            }
+            const Point2 foot = SeamFoot(pole, plane, n);
+            if (!(foot.X > 0.0 && foot.X < 1.0 && foot.Y > 0.0 && foot.Y < 1.0)) {
+                continue;
+            }
+            const double gap = PoleFootGap(plane, pole, foot);
+            if (!(gap <= tolerance)) {
+                continue;
+            }
+            for (const Vec3 normal : {axis, -axis}) {
+                const auto reach = PoleSupportReach(s, plane, pole, normal, radialU,
+                                                    ctx.GetResolution());
+                if (!reach) {
+                    continue;
+                }
+                const Point2 onS{
+                    radialU && edge != 0 ? domain.X.GetUpper() : domain.X.GetLower(),
+                    !radialU && edge != 0 ? domain.Y.GetUpper() : domain.Y.GetLower()};
+                return IntersectionPoint{pole, onS, foot, std::max(gap, *reach)};
+            }
+        }
+    }
+    return std::nullopt;
+}
+
 [[nodiscard]] Result<std::vector<PatchPair>> AllPairs(const std::vector<Patch>& a,
                                                       const std::vector<Patch>& b)
 {
@@ -2619,6 +2821,18 @@ SSIResult NurbsHull(const Surface& a, const Box2& domainA, const Surface& b, con
         if (Keep(result, std::move(*seam), a, b, ctx, tolerance)) {
             return result;
         }
+    }
+    auto pole = CollapsedPoleContact(*sa, domainA, *sb, domainB, tolerance, ctx);
+    if (!pole) {
+        pole = CollapsedPoleContact(*sb, domainB, *sa, domainA, tolerance, ctx);
+        if (pole) {
+            std::swap(pole->OnA, pole->OnB);
+        }
+    }
+    if (pole) {
+        SurfaceSurfaceIntersection result;
+        result.Points.push_back(*pole);
+        return result;
     }
     STEREON_TRY(ShiftedSearch search, SearchAbout(*sa, domainA, *sb, domainB));
     const SearchSettings settings{tolerance, 0x1p-7 * ctx.GetResolution(), &search.OnA,
