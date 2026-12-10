@@ -554,27 +554,6 @@ constexpr double BandTolerances = 8.0;
     return ValleyBoxes{onS, *onC};
 }
 
-/// A pair's derivative nets and its jets over the whole of each patch.
-struct PairJets {
-    SecondNets OnS;
-    SecondNets OnC;
-    Jet OverS;
-    Jet OverC;
-};
-
-/// The pair's nets and jets; nothing when a jet cannot be enclosed.
-[[nodiscard]] std::optional<PairJets> JetsOfPair(const PatchPair& pair)
-{
-    SecondNets small = SecondNetsOf(pair.A);
-    SecondNets cover = SecondNetsOf(pair.B);
-    std::optional<Jet> overS = JetOver(pair.A, small);
-    std::optional<Jet> overC = JetOver(pair.B, cover);
-    if (!overS || !overC) {
-        return std::nullopt;
-    }
-    return PairJets{std::move(small), std::move(cover), std::move(*overS), std::move(*overC)};
-}
-
 /// Facts 1 and 2 on the wide pair, the band the step settles (S's box
 /// across it, and C's covering it): C a graph, S over it, and h_aa of one
 /// sign all over the band, so that each line across it holds at most one

@@ -1871,15 +1871,36 @@ wider is a curve, left to the search, and never reported as a point. A gap
 within the tolerance with the surfaces apart is a declared touch (ADR-0050);
 the point is a candidate for an event (ADR-0054).
 
+*Across knot lines* (issue #384): either box may reach across knot lines of
+its surface where the surface is :math:`C^1` across them. It is tiled by the
+Bézier patches of the searched atlas clipped to it
+(``src/intersect/TangentPieces.hpp``), and every enclosure is the hull of the
+pieces', the Hessian's over every pair of a piece of :math:`S` and one of
+:math:`C`. The argument given for a tangency along a curve carries over:
+the system of fact 2 is continuous on the boxes and :math:`C^1` on each
+product of pieces, so the mean value inclusion, and with it Krawczyk's
+operator and the injectivity of :math:`C`'s projection, hold with the hull
+of the Jacobians; and :math:`h` is :math:`C^1` with a Lipschitz gradient, so
+along the segment from :math:`s^*` to any :math:`s` of :math:`R` the function
+:math:`arphi(t) = h(s^* + t (s - s^*))` has :math:`arphi'(0) = 0` and
+:math:`arphi''` almost everywhere in :math:`(s - s^*)^T H (s - s^*)` for
+:math:`H` in the hull. Integrating twice gives fact 3's inequality, which is
+all the disc argument uses. A knot line across which the surface is not
+proved :math:`C^1`, such as a seam or a rational circle's rounded double
+knot, still bounds the boxes.
+
 The search tries a pair with no advance direction whose cells hold a
 candidate (Krawczyk's isolation of the critical point within the tolerance,
-the relative form definite in doubles), with either surface as :math:`S`.
-:math:`S`'s box reaches about :math:`s^*` as far as the surfaces need to part
-by eight tolerances by the relative form's smaller eigenvalue, inside the
-Bézier patch holding the cell, and :math:`C`'s covers its projection inside
-:math:`C`'s; both are widened to a dyadic grid and halved until the proof
-holds. The product of the boxes is recorded as a settled region where nothing
-was found yet, and carved from the search as a node's is.
+the relative form definite in doubles), with either surface as :math:`S`;
+the candidate is looked for on the cells and then on the cells widened by
+their own width within the searched domains, so that a critical point on a
+cell's edge, as on a knot line, lies inside the box. :math:`S`'s box reaches
+about :math:`s^*` as far as the surfaces need to part by eight tolerances by
+the relative form's smaller eigenvalue, inside :math:`S`'s searched domain,
+and :math:`C`'s covers its projection inside :math:`C`'s; both are widened
+to a dyadic grid and halved until the proof holds. The product of the boxes
+is recorded as a settled region where nothing was found yet, and carved from
+the search as a node's is.
 
 *A collapsed boundary against a planar cover* (issue #383): a clamped
 rational B-spline edge with identical Cartesian poles has a single image
@@ -1912,11 +1933,12 @@ The point's bound is the larger of the gap and the maximum settled reach.
 Both operand orders are handled; zero pair tolerance, requested-domain
 cuts, and non-bilinear covers are excluded from this certificate.
 
-Not otherwise covered, and failing closed: a touch on a knot line or a
-seam of either surface, or on the boundary of a requested domain (no single
-Bézier patch holds a box about it); other singular parameterizations;
-a degenerate relative form; and a loop wider than the resolution that the
-search cannot resolve as a curve.
+Not otherwise covered, and failing closed: a touch on a seam of either
+surface or on a knot line across which it is not proved :math:`C^1`, or on
+the boundary of a requested domain (no box of the searched domain lies
+strictly about it; a contact on a cut is a declared exclusion); other
+singular parameterizations; a degenerate relative form; and a loop wider
+than the resolution that the search cannot resolve as a curve.
 
 *A transverse node*, of polynomial or rational surfaces: a point where the surfaces share
 a tangent plane and the relative second form is indefinite and nondegenerate,
