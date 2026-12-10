@@ -311,15 +311,42 @@ struct TouchGuess {
     return m ? DefiniteAt(pp, *m) : std::nullopt;
 }
 
+/// A stretch met with the searched one and snapped to its dyadic grid, or
+/// nothing where they do not meet: a cell the search should not hold is
+/// left to fail closed, never a contract violation.
+[[nodiscard]] std::optional<Interval> SnappedInto(const Interval& x, const Interval& in)
+{
+    const Interval met = Intersection(x, in);
+    if (met.IsEmpty()) {
+        return std::nullopt;
+    }
+    return Snapped(met, in);
+}
+
+/// A box of S's parameters about a point, `r` either way, inside the
+/// searched domain, or nothing where the point is outside it.
+[[nodiscard]] std::optional<Box2> BoxAbout(const Point2& at, const double r, const Box2& within)
+{
+    const std::optional<Interval> x = SnappedInto(Interval{at.X - r, at.X + r}, within.X);
+    const std::optional<Interval> y = SnappedInto(Interval{at.Y - r, at.Y + r}, within.Y);
+    if (!x || !y) {
+        return std::nullopt;
+    }
+    return Box2{*x, *y};
+}
+
 /// A cell widened by its own width each way, within the searched domain,
 /// on a dyadic grid: a critical point on the cell's edge, as on a knot
-/// line, then lies inside the box.
-[[nodiscard]] Box2 Widened(const Box2& cell, const Box2& within)
+/// line, then lies inside the box. Nothing where the cell is outside the
+/// searched domain.
+[[nodiscard]] std::optional<Box2> Widened(const Box2& cell, const Box2& within)
 {
-    const auto wide = [](const Interval& i, const Interval& in) {
-        return Snapped(Intersection(Inflated(i, Width(i)), in), in);
-    };
-    return Box2{wide(cell.X, within.X), wide(cell.Y, within.Y)};
+    const std::optional<Interval> x = SnappedInto(Inflated(cell.X, Width(cell.X)), within.X);
+    const std::optional<Interval> y = SnappedInto(Inflated(cell.Y, Width(cell.Y)), within.Y);
+    if (!x || !y) {
+        return std::nullopt;
+    }
+    return Box2{*x, *y};
 }
 
 /// The candidate in the pair's cells (S's, C's), or in the cells widened,
@@ -329,10 +356,13 @@ struct TouchGuess {
 {
     const Box2& cellS = oriented.A.Parameters;
     const Box2& cellC = oriented.B.Parameters;
+    const std::optional<Box2> wideS = Widened(cellS, onS.Searched);
+    const std::optional<Box2> wideC = Widened(cellC, onC.Searched);
     for (const bool widened : {false, true}) {
-        const ValleyBoxes boxes =
-            widened ? ValleyBoxes{Widened(cellS, onS.Searched), Widened(cellC, onC.Searched)}
-                    : ValleyBoxes{cellS, cellC};
+        if (widened && (!wideS || !wideC)) {
+            break;
+        }
+        const ValleyBoxes boxes = widened ? ValleyBoxes{*wideS, *wideC} : ValleyBoxes{cellS, cellC};
         const std::optional<PiecePair> pp = TouchPieces(onS, onC, boxes);
         if (const std::optional<TouchGuess> g = pp ? GuessOn(*pp, s.Tolerance) : std::nullopt) {
             return g;
@@ -362,13 +392,15 @@ struct TouchGuess {
 [[nodiscard]] std::optional<ValleyBoxes> TouchBoxes(AtlasNets& nS, AtlasNets& nC,
                                                     const TouchGuess& g, const double r)
 {
-    const Box2& own = nS.Of.Searched;
-    const Box2 onS{Snapped(Intersection(Interval{g.OnS.X - r, g.OnS.X + r}, own.X), own.X),
-                   Snapped(Intersection(Interval{g.OnS.Y - r, g.OnS.Y + r}, own.Y), own.Y)};
+    const std::optional<Box2> about = BoxAbout(g.OnS, r, nS.Of.Searched);
+    const std::optional<Jet> s = about ? JetAtPoint(nS, g.OnS) : std::nullopt;
+    const std::optional<Jet> c = s ? JetAtPoint(nC, g.OnC) : std::nullopt;
+    if (!c) {
+        return std::nullopt;
+    }
+    const Box2& onS = *about;
     const std::array<double, 2> margins = Margins(g.OnS, onS);
-    const std::optional<Jet> s = JetAtPoint(nS, g.OnS);
-    const std::optional<Jet> c = JetAtPoint(nC, g.OnC);
-    if (!s || !c || !(std::min(margins[0], margins[1]) > 0.0)) {
+    if (!(std::min(margins[0], margins[1]) > 0.0)) {
         return std::nullopt;
     }
     // C's parameters per unit of S's: the least-squares map C_s = J^+ S_s,
@@ -391,10 +423,14 @@ struct TouchGuess {
     const std::array<double, 2> du = toC(MiddleVec(s->Pu), Width(onS.X));
     const std::array<double, 2> dv = toC(MiddleVec(s->Pv), Width(onS.Y));
     const Box2& cover = nC.Of.Searched;
-    const Box2 onC{
-        Snapped(Intersection(Inflated(Interval{g.OnC.X}, du[0] + dv[0]), cover.X), cover.X),
-        Snapped(Intersection(Inflated(Interval{g.OnC.Y}, du[1] + dv[1]), cover.Y), cover.Y)};
-    return ValleyBoxes{onS, onC};
+    const std::optional<Interval> cx =
+        SnappedInto(Inflated(Interval{g.OnC.X}, du[0] + dv[0]), cover.X);
+    const std::optional<Interval> cy =
+        SnappedInto(Inflated(Interval{g.OnC.Y}, du[1] + dv[1]), cover.Y);
+    if (!cx || !cy) {
+        return std::nullopt;
+    }
+    return ValleyBoxes{onS, Box2{*cx, *cy}};
 }
 
 /// A touch proved on the boxes about a candidate, halved until it holds;
