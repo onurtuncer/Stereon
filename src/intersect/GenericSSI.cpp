@@ -2489,6 +2489,8 @@ struct PoleCell {
     int Depth;
 };
 
+/// Subdivide the two scalar Bernstein fields until each cell is separated
+/// or enclosed within the resolution of the pole; fail on budget exhaustion.
 [[nodiscard]] std::optional<double> PoleReach(Net net, const bool radialU, const double resolution)
 {
     std::vector<PoleCell> pending;
@@ -2535,9 +2537,10 @@ struct PoleCell {
 /// The complete tensor-product net is refined to Bezier form. Store the
 /// reach numerator in X and the signed support numerator in Z; they are
 /// scalar fields in the same rational basis, not coordinates of a surface.
-[[nodiscard]] std::optional<double>
-PoleSupportReach(const BSplineSurface& s, const BSplineSurface& plane, const Point3& pole,
-                 const Vec3& normal, const bool radialU, const double resolution)
+[[nodiscard]] std::optional<double> PoleSupportReach(const BSplineSurface& s,
+                                                     const BSplineSurface& plane,
+                                                     const Point3& pole, const Vec3& normal,
+                                                     const bool radialU, const double resolution)
 {
     const Bounds axis = Exactly(normal);
     const double support = PlaneSupport(plane, axis, pole);
@@ -2602,11 +2605,11 @@ PoleSupportReach(const BSplineSurface& s, const BSplineSurface& plane, const Poi
     return DistanceBetween(delta).GetUpper();
 }
 
+/// A clamped endpoint evaluates to the boundary row of the control net.
 [[nodiscard]] bool PoleClamped(const std::vector<double>& knots, const int degree,
                                const std::size_t count)
 {
-    return knots.front() == knots[static_cast<std::size_t>(degree)] &&
-           knots[count] == knots.back();
+    return knots.front() == knots[static_cast<std::size_t>(degree)] && knots[count] == knots.back();
 }
 
 /// An exactly collapsed clamped edge, with a regular bilinear cover.
@@ -2614,9 +2617,8 @@ PoleSupportReach(const BSplineSurface& s, const BSplineSurface& plane, const Poi
 /// The entire atlas is checked, so equivalent pole parameters yield one
 /// representative and a second contact or a resolved loop cannot be hidden.
 [[nodiscard]] std::optional<IntersectionPoint>
-CollapsedPoleContact(const BSplineSurface& s, const Box2& requested,
-                     const BSplineSurface& plane, const Box2& planeRequested,
-                     const double tolerance, const Context& ctx)
+CollapsedPoleContact(const BSplineSurface& s, const Box2& requested, const BSplineSurface& plane,
+                     const Box2& planeRequested, const double tolerance, const Context& ctx)
 {
     if (!(tolerance > 0.0) || s.Weights.empty() || SearchedDomain(s, requested) != Domain(s) ||
         !SeamPlaneLayout(plane, planeRequested) ||
@@ -2643,8 +2645,7 @@ CollapsedPoleContact(const BSplineSurface& s, const Box2& requested,
             const Point3& pole = s.Poles[radialU ? edge * nv : edge];
             bool collapsed = true;
             for (std::size_t i = 0; i < along; ++i) {
-                collapsed = collapsed &&
-                            s.Poles[radialU ? edge * nv + i : i * nv + edge] == pole;
+                collapsed = collapsed && s.Poles[radialU ? edge * nv + i : i * nv + edge] == pole;
             }
             if (!collapsed) {
                 continue;
@@ -2658,14 +2659,13 @@ CollapsedPoleContact(const BSplineSurface& s, const Box2& requested,
                 continue;
             }
             for (const Vec3 normal : {axis, -axis}) {
-                const auto reach = PoleSupportReach(s, plane, pole, normal, radialU,
-                                                    ctx.GetResolution());
+                const auto reach =
+                    PoleSupportReach(s, plane, pole, normal, radialU, ctx.GetResolution());
                 if (!reach) {
                     continue;
                 }
-                const Point2 onS{
-                    radialU && edge != 0 ? domain.X.GetUpper() : domain.X.GetLower(),
-                    !radialU && edge != 0 ? domain.Y.GetUpper() : domain.Y.GetLower()};
+                const Point2 onS{radialU && edge != 0 ? domain.X.GetUpper() : domain.X.GetLower(),
+                                 !radialU && edge != 0 ? domain.Y.GetUpper() : domain.Y.GetLower()};
                 return IntersectionPoint{pole, onS, foot, std::max(gap, *reach)};
             }
         }
