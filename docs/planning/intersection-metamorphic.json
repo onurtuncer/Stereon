@@ -1016,6 +1016,27 @@
       "green": "https://github.com/onurtuncer/Stereon/actions/runs/48501358863/job/148996310969",
       "review": "docs/planning/v0.2-acceptance-ledger.md### PR-385 pole-contact defect qualification (2026-12-11)",
       "evidence_kind": "resolved_geometry"
+    },
+    {
+      "id": "PR-387",
+      "source": "https://github.com/onurtuncer/Stereon/pull/387",
+      "state": "verified",
+      "fixture": "tests/intersect/GenericSSITouchTests.cpp#a touch on a knot line of either surface is one point",
+      "direct": "tests/intersect/GenericSSITouchTests.cpp#a touch on a knot line of either surface is one point",
+      "metamorphic": "tests/intersect/GenericSSITouchTests.cpp#a touch on a knot line of either surface is one point",
+      "relations": [
+        "MR-01",
+        "MR-02",
+        "MR-03",
+        "MR-04"
+      ],
+      "oracle": "docs/planning/v0.2-acceptance-ledger.md### PR-387 knot-line isolated-touch qualification (2026-12-11)",
+      "replay": "docs/planning/v0.2-acceptance-ledger.md### PR-387 knot-line isolated-touch qualification (2026-12-11)",
+      "repair_commit": "0ddc576fff527c9c52d7cb6ee5b45cabb23708ca",
+      "red": "https://github.com/onurtuncer/Stereon/actions/runs/48768493718/job/149926280803",
+      "green": "https://github.com/onurtuncer/Stereon/actions/runs/48768662347/job/149926874177",
+      "review": "docs/planning/v0.2-acceptance-ledger.md### PR-387 knot-line isolated-touch qualification (2026-12-11)",
+      "evidence_kind": "resolved_geometry"
     }
   ],
   "handlers": {
