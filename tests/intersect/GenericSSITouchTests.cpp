@@ -461,6 +461,13 @@ TEST_CASE("a touch on a knot line of either surface is one point",
             CheckMoved(knotted, flat, BowlBottom, {std::ldexp(1.0, k), Point3{}});
         }
     }
+    SECTION("MR-01: an exact rigid rotation of the knotted surfaces")
+    {
+        const auto rotate = [](const Point3& p) -> Point3 { return {p.Z, p.X, p.Y}; };
+        const BSplineSurface knotted = WithKnots(bowl, {0.5}, {0.5});
+        CheckMoved(Mapped(knotted, rotate), Mapped(WithKnots(flat, {0.5}, {}), rotate),
+                   rotate(BowlBottom), {});
+    }
     SECTION("MR-04: reversed and transposed parameters leave the point in place")
     {
         const BSplineSurface knotted = WithKnots(bowl, {0.5}, {0.5});
@@ -493,6 +500,7 @@ TEST_CASE("near a touch on a knot line: declared within the tolerance, apart bey
             INFO(IntersectTest::ErrorText(result));
             REQUIRE(result.has_value());
             REQUIRE(result->Branches.empty());
+            REQUIRE(result->Overlaps.empty());
             REQUIRE(result->Points.size() == 1);
             const Stereon::IntersectionPoint& p = result->Points.front();
             REQUIRE(p.Bound <= tolerance);
@@ -513,6 +521,8 @@ TEST_CASE("near a touch on a knot line: declared within the tolerance, apart bey
             INFO(IntersectTest::ErrorText(result));
             if (result) {
                 REQUIRE(result->Points.empty());
+                REQUIRE(result->Overlaps.empty());
+                REQUIRE_FALSE(result->Branches.empty());
             } else {
                 REQUIRE(result.error().GetCode() == ErrorCode::IntersectionFailed);
             }
