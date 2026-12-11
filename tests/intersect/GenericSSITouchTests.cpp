@@ -15,7 +15,9 @@
 // events: a gap within the tolerance with the surfaces apart is a declared
 // touch (ADR-0050); a small loop of the zero set wider than the resolution is
 // never reported as a point; four tolerances apart is proved empty. A touch
-// on a knot line is not settled and fails closed.
+// on a knot line of either surface, or on a crossing of two, is one point
+// (issue #384), the same under knot insertion; a touch on a cut of the
+// requested domain is a declared exclusion and fails closed.
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -37,6 +39,7 @@ using Stereon::Box2;
 using Stereon::BSplineSurface;
 using Stereon::Context;
 using Stereon::ErrorCode;
+using Stereon::ParameterDirection;
 using Stereon::Point2;
 using Stereon::Point3;
 using Stereon::Surface;
@@ -283,6 +286,24 @@ void CheckMoved(const BSplineSurface& sa, const BSplineSurface& sb, const Point3
     }
 }
 
+/// The surface with knots inserted, each once (Boehm's algorithm): the same
+/// surface, its poles exact in doubles where the data are dyadic.
+BSplineSurface WithKnots(BSplineSurface s, const std::vector<double>& u,
+                         const std::vector<double>& v)
+{
+    for (const double k : u) {
+        auto inserted = Stereon::InsertKnot(s, ParameterDirection::U, k);
+        REQUIRE(inserted.has_value());
+        s = std::move(*inserted);
+    }
+    for (const double k : v) {
+        auto inserted = Stereon::InsertKnot(s, ParameterDirection::V, k);
+        REQUIRE(inserted.has_value());
+        s = std::move(*inserted);
+    }
+    return s;
+}
+
 const Point3 BowlBottom{0.5, 0.5, 0.0};
 const Point3 East{1.0, 0.0, 0.0};
 
@@ -390,32 +411,143 @@ TEST_CASE("a gap within the tolerance apart is a declared touch; a wider loop is
     }
 }
 
-/// A sub-case the proof does not settle, failing closed.
-TEST_CASE("a touch on a knot line of the bowl fails closed", "[intersect][generic][touch][special]")
+/// Issue #384: a touch on a knot line is in no single Bezier patch; the
+/// proof runs on boxes tiled by the patches around it. The bowl's bottom
+/// (1/2, 1/2) is at the plane's parameters (1/2, 1/2) of [-1, 2]^2, so a
+/// knot at 1/2 of either surface runs through the touch.
+TEST_CASE("a touch on a knot line of either surface is one point",
+          "[intersect][generic][touch][knot]")
 {
-    // z = x'^2 + y'^2 in two Bezier pieces, x in [0, 1/2] and [1/2, 1]: the
-    // bottom is on the knot line, in no single patch.
-    std::vector<Point3> poles;
-    const std::array<double, 5> xs{0.0, 0.25, 0.5, 0.75, 1.0};
-    const std::array<double, 5> squares{0.25, 0.0, 0.0, 0.0, 0.25};
-    const std::array<double, 3> ys{0.0, 0.5, 1.0};
-    const std::array<double, 3> ysq{0.25, -0.25, 0.25};
-    for (std::size_t i = 0; i < 5; ++i) {
-        for (std::size_t j = 0; j < 3; ++j) {
-            poles.push_back({xs.at(i), ys.at(j), squares.at(i) + ysq.at(j)});
+    const BSplineSurface bowl = Bowl(1.0, 2.0);
+    const BSplineSurface flat = Wide(0.0);
+    SECTION("the bowl's bottom on a knot line, and on a crossing of two")
+    {
+        // Before knot lines were settled, the first of these failed closed.
+        CheckMoved(WithKnots(bowl, {0.5}, {}), flat, BowlBottom, {});
+        CheckMoved(WithKnots(bowl, {}, {0.5}), flat, BowlBottom, {});
+        CheckMoved(WithKnots(bowl, {0.5}, {0.5}), flat, BowlBottom, {});
+    }
+    SECTION("the plane's knot lines under the foot, one and both")
+    {
+        CheckMoved(bowl, WithKnots(flat, {0.5}, {}), BowlBottom, {});
+        CheckMoved(bowl, WithKnots(flat, {0.5}, {0.5}), BowlBottom, {});
+    }
+    SECTION("knot lines of both surfaces through the touch")
+    {
+        CheckMoved(WithKnots(bowl, {0.5}, {0.5}), WithKnots(flat, {0.5}, {0.5}), BowlBottom, {});
+    }
+    SECTION("two bowls back to back, each with its bottom on a knot line")
+    {
+        CheckMoved(WithKnots(Bowl(1.0, 1.0), {0.5}, {}), WithKnots(Bowl(-2.0, -1.0), {}, {0.5}),
+                   BowlBottom, {});
+    }
+    SECTION("a rational sphere touching its tangent plane on a simple knot")
+    {
+        const BSplineSurface cap = WithKnots(EastCap(), {0.5}, {0.5});
+        CheckMoved(cap, Wall(), East, {});
+        CheckMoved(cap, WithKnots(Wall(), {0.5}, {}), East, {});
+    }
+    SECTION("a double knot at the touch, multiplicity the degree, exact")
+    {
+        CheckMoved(WithKnots(bowl, {0.5, 0.5}, {}), flat, BowlBottom, {});
+    }
+    SECTION("knot insertion as a metamorphic relation: the answer is unchanged")
+    {
+        for (const double k : {0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875}) {
+            CheckMoved(WithKnots(bowl, {k}, {}), WithKnots(flat, {}, {k}), BowlBottom, {});
         }
     }
-    const std::vector<double> knotsU{0.0, 0.0, 0.0, 0.5, 0.5, 1.0, 1.0, 1.0};
-    const std::vector<double> knotsV{0.0, 0.0, 0.0, 1.0, 1.0, 1.0};
-    const auto made = Stereon::MakeBSplineSurface(2, 2, knotsU, knotsV, poles, {});
-    REQUIRE(made.has_value());
-    const Surface pieced{*made};
-    const Surface flat{Wide(0.0)};
+    SECTION("MR-01 and MR-03: the knotted surfaces moved and scaled")
+    {
+        const BSplineSurface knotted = WithKnots(bowl, {0.5}, {0.5});
+        for (const Point3 shift : {Point3{16.0, -32.0, 8.0}, Point3{1024.0, -2048.0, 512.0}}) {
+            CheckMoved(knotted, WithKnots(flat, {0.5}, {}), BowlBottom, {1.0, shift});
+        }
+        for (const int k : {-6, 3, 10}) {
+            CheckMoved(knotted, flat, BowlBottom, {std::ldexp(1.0, k), Point3{}});
+        }
+    }
+    SECTION("MR-01: an exact rigid rotation of the knotted surfaces")
+    {
+        const auto rotate = [](const Point3& p) -> Point3 { return {p.Z, p.X, p.Y}; };
+        const BSplineSurface knotted = WithKnots(bowl, {0.5}, {0.5});
+        CheckMoved(Mapped(knotted, rotate), Mapped(WithKnots(flat, {0.5}, {}), rotate),
+                   rotate(BowlBottom), {});
+    }
+    SECTION("MR-04: reversed and transposed parameters leave the point in place")
+    {
+        const BSplineSurface knotted = WithKnots(bowl, {0.5}, {0.5});
+        CheckMoved(ReversedU(knotted), flat, BowlBottom, {});
+        CheckMoved(Transposed(knotted), WithKnots(flat, {}, {0.5}), BowlBottom, {});
+        CheckMoved(Transposed(ReversedU(knotted)), Transposed(WithKnots(flat, {0.5}, {0.5})),
+                   BowlBottom, {});
+    }
+}
+
+/// Near events on the knotted bowl: as on the plain one, a gap within the
+/// tolerance is a declared touch, four tolerances below is proved apart, and
+/// a loop above is never a point.
+TEST_CASE("near a touch on a knot line: declared within the tolerance, apart beyond it",
+          "[intersect][generic][touch][knot][near-event]")
+{
+    const Surface bowl{WithKnots(Bowl(1.0, 2.0), {0.5}, {0.5})};
     for (const bool swapped : {false, true}) {
-        const auto result =
-            swapped
-                ? Intersect(flat, Box2::Everything(), pieced, Box2::Everything(), tolerance, ctx)
-                : Intersect(pieced, Box2::Everything(), flat, Box2::Everything(), tolerance, ctx);
+        INFO((swapped ? "swapped" : "in order"));
+        const auto run = [&](const double height) {
+            const Surface flat{WithKnots(Wide(height), {0.5}, {})};
+            return swapped ? Intersect(flat, Box2::Everything(), bowl, Box2::Everything(),
+                                       tolerance, ctx)
+                           : Intersect(bowl, Box2::Everything(), flat, Box2::Everything(),
+                                       tolerance, ctx);
+        };
+        SECTION("half a tolerance below the bottom: apart, a declared touch")
+        {
+            const auto result = run(-0.5 * tolerance);
+            INFO(IntersectTest::ErrorText(result));
+            REQUIRE(result.has_value());
+            REQUIRE(result->Branches.empty());
+            REQUIRE(result->Overlaps.empty());
+            REQUIRE(result->Points.size() == 1);
+            const Stereon::IntersectionPoint& p = result->Points.front();
+            REQUIRE(p.Bound <= tolerance);
+            REQUIRE(p.Bound >= 0.5 * tolerance - 4.0 * ctx.GetResolution());
+            REQUIRE(std::abs(p.Position.X - 0.5) <= 4.0 * ctx.GetResolution());
+            REQUIRE(std::abs(p.Position.Y - 0.5) <= 4.0 * ctx.GetResolution());
+        }
+        SECTION("four tolerances below: proved apart")
+        {
+            const auto result = run(-4.0 * tolerance);
+            INFO(IntersectTest::ErrorText(result));
+            REQUIRE(result.has_value());
+            REQUIRE(result->IsEmpty());
+        }
+        SECTION("half a tolerance above: a loop, never a point")
+        {
+            const auto result = run(0.5 * tolerance);
+            INFO(IntersectTest::ErrorText(result));
+            if (result) {
+                REQUIRE(result->Points.empty());
+                REQUIRE(result->Overlaps.empty());
+                REQUIRE_FALSE(result->Branches.empty());
+            } else {
+                REQUIRE(result.error().GetCode() == ErrorCode::IntersectionFailed);
+            }
+        }
+    }
+}
+
+/// A declared exclusion: a touch on a cut of the requested domain has no box
+/// of the searched domain strictly about it, and fails closed.
+TEST_CASE("a touch on a cut of the requested domain fails closed",
+          "[intersect][generic][touch][special]")
+{
+    const Surface bowl{WithKnots(Bowl(1.0, 2.0), {0.5}, {})};
+    const Surface flat{Wide(0.0)};
+    const Box2 half{Stereon::Interval{0.0, 0.5}, Stereon::Interval{0.0, 1.0}};
+    for (const bool swapped : {false, true}) {
+        const auto result = swapped
+                                ? Intersect(flat, Box2::Everything(), bowl, half, tolerance, ctx)
+                                : Intersect(bowl, half, flat, Box2::Everything(), tolerance, ctx);
         INFO(IntersectTest::ErrorText(result));
         REQUIRE_FALSE(result.has_value());
         REQUIRE(result.error().GetCode() == ErrorCode::IntersectionFailed);
