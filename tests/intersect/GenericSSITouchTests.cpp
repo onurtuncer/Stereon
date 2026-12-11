@@ -304,6 +304,41 @@ BSplineSurface WithKnots(BSplineSurface s, const std::vector<double>& u,
     return s;
 }
 
+/// A closed rational angular chart times a quadratic meridian:
+/// r(v) = 1 - (v - 1/2)^2, z(v) = v - 1/2. Against x = 1 its
+/// only common point is East: positive weights imply angular x <= 1,
+/// with equality only at the seam, and r <= 1, with equality at v = 1/2.
+BSplineSurface SeamBelly()
+{
+    const std::array<std::array<double, 2>, 9> circle{{{1.0, 0.0},
+                                                       {1.0, 1.0},
+                                                       {0.0, 1.0},
+                                                       {-1.0, 1.0},
+                                                       {-1.0, 0.0},
+                                                       {-1.0, -1.0},
+                                                       {0.0, -1.0},
+                                                       {1.0, -1.0},
+                                                       {1.0, 0.0}}};
+    constexpr std::array<double, 3> radial{0.75, 1.25, 0.75};
+    constexpr std::array<double, 3> axial{-0.5, 0.0, 0.5};
+    const double middleWeight = std::sqrt(0.5);
+    std::vector<Point3> poles;
+    std::vector<double> weights;
+    for (std::size_t i = 0; i < circle.size(); ++i) {
+        for (std::size_t j = 0; j < radial.size(); ++j) {
+            poles.push_back({radial.at(j) * circle.at(i)[0], radial.at(j) * circle.at(i)[1],
+                             axial.at(j)});
+            weights.push_back(i % 2 == 0 ? 1.0 : middleWeight);
+        }
+    }
+    const std::vector<double> u{0.0, 0.0, 0.0, 0.25, 0.25, 0.5, 0.5,
+                                0.75, 0.75, 1.0, 1.0, 1.0};
+    const std::vector<double> v{0.0, 0.0, 0.0, 1.0, 1.0, 1.0};
+    const auto made = Stereon::MakeBSplineSurface(2, 2, u, v, poles, weights);
+    REQUIRE(made.has_value());
+    return *made;
+}
+
 const Point3 BowlBottom{0.5, 0.5, 0.0};
 const Point3 East{1.0, 0.0, 0.0};
 
@@ -641,4 +676,10 @@ TEST_CASE("a rational spherical sector touching a plane at its pole is one point
             REQUIRE(section.error().GetCode() == ErrorCode::IntersectionFailed);
         }
     }
+}
+
+TEST_CASE("a rational closed chart touching a plane on its seam is one point",
+          "[intersect][generic][touch][seam]")
+{
+    CheckMoved(SeamBelly(), Wall(), East, {});
 }
