@@ -1933,8 +1933,23 @@ The point's bound is the larger of the gap and the maximum settled reach.
 Both operand orders are handled; zero pair tolerance, requested-domain
 cuts, and non-bilinear covers are excluded from this certificate.
 
-Not otherwise covered, and failing closed: a touch on a seam of either
-surface or on a knot line across which it is not proved :math:`C^1`, or on
+*An isolated touch on a closed seam against an affine cover* (issue #384):
+a positive-weight B-spline with a clamped Bézier chain in the closed
+direction and one quadratic span across it is tested on both halves of
+the transverse span. The signed homogeneous height uses the plane's
+exact determinant. Each half-cell must have a common weak sign on all
+Bernstein coefficients and a strict sign at all corners except the
+candidate seam midpoint. This makes the height strictly signed in each
+edge interior and face interior. The two seam copies of the midpoint are
+proved identical by equality of the clamped boundary control rows.
+The exact midpoint must lie strictly inside the affine cover, as checked
+by an interval affine inverse; the position and reported parameters are
+independently bounded. No smoothness across the seam is assumed. If any
+part of the certificate fails, the ordinary search still runs. This
+path neither handles trimmed domains nor general nonplanar seam contacts.
+
+Not otherwise covered, and failing closed: other touches on a seam of
+either surface, or a touch on a knot line across which it is not proved :math:`C^1`, or on
 the boundary of a requested domain (no box of the searched domain lies
 strictly about it; a contact on a cut is a declared exclusion); other
 singular parameterizations; a degenerate relative form; and a loop wider
