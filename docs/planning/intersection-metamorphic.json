@@ -995,6 +995,27 @@
       "green": "https://github.com/onurtuncer/Stereon/actions/runs/46306305766/job/141482339726",
       "review": "docs/planning/intersection-metamorphic-post-380.md#| PR-361-cut-window |",
       "evidence_kind": "resolved_geometry"
+    },
+    {
+      "id": "PR-385",
+      "source": "https://github.com/onurtuncer/Stereon/pull/385",
+      "state": "verified",
+      "fixture": "tests/intersect/GenericSSITouchTests.cpp#a rational spherical sector touching a plane at its pole is one point",
+      "direct": "tests/intersect/GenericSSITouchTests.cpp#a rational spherical sector touching a plane at its pole is one point",
+      "metamorphic": "tests/intersect/GenericSSITouchTests.cpp#a rational spherical sector touching a plane at its pole is one point",
+      "relations": [
+        "MR-01",
+        "MR-02",
+        "MR-03",
+        "MR-04"
+      ],
+      "oracle": "docs/planning/v0.2-acceptance-ledger.md### PR-385 pole-contact defect qualification (2026-12-11)",
+      "replay": "docs/planning/v0.2-acceptance-ledger.md### PR-385 pole-contact defect qualification (2026-12-11)",
+      "repair_commit": "342bfdba5a7306a9df714d66b83c1c1583299eb4",
+      "red": "https://github.com/onurtuncer/Stereon/actions/runs/48304940091/job/148306727391",
+      "green": "https://github.com/onurtuncer/Stereon/actions/runs/48501358863/job/148996310969",
+      "review": "docs/planning/v0.2-acceptance-ledger.md### PR-385 pole-contact defect qualification (2026-12-11)",
+      "evidence_kind": "resolved_geometry"
     }
   ],
   "handlers": {
