@@ -37,6 +37,7 @@ using Stereon::Box2;
 using Stereon::BSplineSurface;
 using Stereon::Context;
 using Stereon::ErrorCode;
+using Stereon::ParameterDirection;
 using Stereon::Point2;
 using Stereon::Point3;
 using Stereon::Surface;
@@ -283,6 +284,24 @@ void CheckMoved(const BSplineSurface& sa, const BSplineSurface& sb, const Point3
     }
 }
 
+/// The surface with knots inserted, each once (Boehm's algorithm): the same
+/// surface, its poles exact in doubles where the data are dyadic.
+BSplineSurface WithKnots(BSplineSurface s, const std::vector<double>& u,
+                         const std::vector<double>& v)
+{
+    for (const double k : u) {
+        auto inserted = Stereon::InsertKnot(s, ParameterDirection::U, k);
+        REQUIRE(inserted.has_value());
+        s = std::move(*inserted);
+    }
+    for (const double k : v) {
+        auto inserted = Stereon::InsertKnot(s, ParameterDirection::V, k);
+        REQUIRE(inserted.has_value());
+        s = std::move(*inserted);
+    }
+    return s;
+}
+
 const Point3 BowlBottom{0.5, 0.5, 0.0};
 const Point3 East{1.0, 0.0, 0.0};
 
@@ -388,6 +407,15 @@ TEST_CASE("a gap within the tolerance apart is a declared touch; a wider loop is
             }
         }
     }
+}
+
+/// Minimal RED replay of PR #387's first knot-line fixture (issue #384).
+TEST_CASE("a touch on a knot line of either surface is one point",
+          "[intersect][generic][touch][knot]")
+{
+    const BSplineSurface bowl = Bowl(1.0, 2.0);
+    const BSplineSurface flat = Wide(0.0);
+    CheckMoved(WithKnots(bowl, {0.5}, {}), flat, BowlBottom, {});
 }
 
 /// A sub-case the proof does not settle, failing closed.
