@@ -16,12 +16,14 @@
 
 using SeamExact3 = std::array<DynamicExpansion, 3>;
 
+/// Exact Cartesian differences as expansions, without a rounded subtraction.
 [[nodiscard]] SeamExact3 SeamExactOffset(const Point3& a, const Point3& b)
 {
     return {DynamicExpansion{TwoDiff(a.X, b.X)}, DynamicExpansion{TwoDiff(a.Y, b.Y)},
             DynamicExpansion{TwoDiff(a.Z, b.Z)}};
 }
 
+/// One component of the exact cross product of two expansion vectors.
 [[nodiscard]] DynamicExpansion SeamExactCrossAt(const SeamExact3& a, const SeamExact3& b,
                                                 const std::size_t j, const std::size_t k)
 {
@@ -37,6 +39,7 @@ using SeamExact3 = std::array<DynamicExpansion, 3>;
             SeamExactCrossAt(u, v, 0, 1)};
 }
 
+/// Check the exponent range for all factors of the exact support determinant.
 [[nodiscard]] bool ExactSupportDomain(const BSplineSurface& s, const BSplineSurface& plane)
 {
     ExponentRange range;
@@ -55,6 +58,7 @@ using SeamExact3 = std::array<DynamicExpansion, 3>;
     return CheckDomain(range, 4).Status == DomainStatus::Inside;
 }
 
+/// Prove the fourth pole is the affine parallelogram corner by exact differences.
 [[nodiscard]] bool ExactAffineCover(const BSplineSurface& p)
 {
     const auto a = SeamExactOffset(p.Poles[3], p.Poles[2]);
@@ -63,6 +67,7 @@ using SeamExact3 = std::array<DynamicExpansion, 3>;
         a, b, [](const auto& x, const auto& y) { return Difference(x, y).IsZero(); });
 }
 
+/// The exact weighted signed support determinant at a Cartesian control pole.
 [[nodiscard]] DynamicExpansion SeamHeight(const Along& d, const Point3& base, const SeamExact3& n,
                                           const std::size_t i, const std::size_t j)
 {
@@ -104,6 +109,7 @@ using SeamExact3 = std::array<DynamicExpansion, 3>;
     return true;
 }
 
+/// Prove a common weak sign and strict non-seam corners over every half-cell.
 [[nodiscard]] bool SeamSupports(const Along& d, const Point3& base, const SeamExact3& n,
                                 const std::size_t degree)
 {
@@ -136,6 +142,7 @@ using SeamExact3 = std::array<DynamicExpansion, 3>;
     return true;
 }
 
+/// Enclose the Cartesian rational midpoint of the common seam control row.
 [[nodiscard]] Bounds SeamMidpoint(const Along& d)
 {
     Bounds sum{Interval{0.0}, Interval{0.0}, Interval{0.0}};
@@ -176,6 +183,7 @@ using SeamExact3 = std::array<DynamicExpansion, 3>;
            onV.GetUpper() < 1.0;
 }
 
+/// Certify the representative and the affine foot against tolerance and resolution.
 [[nodiscard]] std::optional<IntersectionPoint>
 SeamTouchAt(const Along& d, const BSplineSurface& plane, const double mid, const Vec3& normal,
             const double tolerance, const Context& ctx)
@@ -213,6 +221,7 @@ SeamTouchAt(const Along& d, const BSplineSurface& plane, const double mid, const
     return mid;
 }
 
+/// Require equal closed boundary rows, Bezier-chain knots and one quadratic cross span.
 [[nodiscard]] bool MatchesSeamLayout(const Along& d, const std::size_t degree)
 {
     const auto& s = d.S;
@@ -221,6 +230,7 @@ SeamTouchAt(const Along& d, const BSplineSurface& plane, const double mid, const
            ClosedBezierChain(d, alongU ? s.KnotsU : s.KnotsV, degree);
 }
 
+/// Try the support certificate in the given closed parameter direction.
 [[nodiscard]] std::optional<IntersectionPoint>
 SeamTouchAlong(const BSplineSurface& s, const BSplineSurface& plane, const Vec3& normal,
                const bool alongU, const double tolerance, const Context& ctx)
@@ -238,6 +248,7 @@ SeamTouchAlong(const BSplineSurface& s, const BSplineSurface& plane, const Vec3&
     return SeamTouchAt(d, plane, *mid, normal, tolerance, ctx);
 }
 
+/// Accept a globally isolated seam contact only on full supported charts and an affine cover.
 [[nodiscard]] std::optional<IntersectionPoint>
 ClosedSeamTouch(const BSplineSurface& s, const Box2& requested, const BSplineSurface& plane,
                 const Box2& planeRequested, const double tolerance, const Context& ctx)
