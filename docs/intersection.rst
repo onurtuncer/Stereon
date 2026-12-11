@@ -1882,8 +1882,8 @@ product of pieces, so the mean value inclusion, and with it Krawczyk's
 operator and the injectivity of :math:`C`'s projection, hold with the hull
 of the Jacobians; and :math:`h` is :math:`C^1` with a Lipschitz gradient, so
 along the segment from :math:`s^*` to any :math:`s` of :math:`R` the function
-:math:`arphi(t) = h(s^* + t (s - s^*))` has :math:`arphi'(0) = 0` and
-:math:`arphi''` almost everywhere in :math:`(s - s^*)^T H (s - s^*)` for
+:math:`\varphi(t) = h(s^* + t (s - s^*))` has :math:`\varphi'(0) = 0` and
+:math:`\varphi''` almost everywhere in :math:`(s - s^*)^T H (s - s^*)` for
 :math:`H` in the hull. Integrating twice gives fact 3's inequality, which is
 all the disc argument uses. A knot line across which the surface is not
 proved :math:`C^1`, such as a seam or a rational circle's rounded double
