@@ -74,3 +74,4 @@ Open questions that have to be researched before they can be decided live in [`d
 | [0056](0056-cpp26-feature-usage.md) | Where C++26 features are used in kernel code | 0 | Proposed |
 | [0057](0057-circle-seam-piece-storage.md) | Inline storage for analytic circle seam splitting | 2 | Proposed |
 | [0058](0058-public-geometric-api-ergonomics.md) | Ergonomics of public geometric operations | 2 | Proposed |
+| [0059](0059-sdk-distribution-channels-and-release-rollout.md) | SDK distribution channels and release rollout | Release 0.5.0 to 1.0.0 | Proposed |
