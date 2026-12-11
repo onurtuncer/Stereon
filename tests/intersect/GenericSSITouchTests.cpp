@@ -441,6 +441,12 @@ TEST_CASE("a touch on a knot line of either surface is one point",
         CheckMoved(WithKnots(Bowl(1.0, 1.0), {0.5}, {}), WithKnots(Bowl(-2.0, -1.0), {}, {0.5}),
                    BowlBottom, {});
     }
+    SECTION("a rational sphere touching its tangent plane on a simple knot")
+    {
+        const BSplineSurface cap = WithKnots(EastCap(), {0.5}, {0.5});
+        CheckMoved(cap, Wall(), East, {});
+        CheckMoved(cap, WithKnots(Wall(), {0.5}, {}), East, {});
+    }
     SECTION("a double knot at the touch, multiplicity the degree, exact")
     {
         CheckMoved(WithKnots(bowl, {0.5, 0.5}, {}), flat, BowlBottom, {});
