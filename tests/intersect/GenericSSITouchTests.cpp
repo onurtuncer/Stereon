@@ -677,6 +677,7 @@ TEST_CASE("a rational spherical sector touching a plane at its pole is one point
     }
 }
 
+/// The closed chart has one spatial support point at two equivalent seam parameters.
 TEST_CASE("a rational closed chart touching a plane on its seam is one point",
           "[intersect][generic][touch][seam]")
 {
@@ -687,6 +688,7 @@ TEST_CASE("a rational closed chart touching a plane on its seam is one point",
     CheckMoved(Mapped(SeamBelly(), shear), Mapped(Wall(), shear), shear(East), {});
 }
 
+/// Moving the cover inward produces a resolved section, not an isolated touch.
 TEST_CASE("a resolved section beside a closed seam is never reported as one point",
           "[intersect][generic][touch][seam][near-event]")
 {
