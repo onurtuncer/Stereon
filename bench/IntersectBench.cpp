@@ -31,6 +31,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <limits>
 #include <map>
@@ -175,6 +176,30 @@ void SurfaceSurface(benchmark::State& state, const std::string& name)
     B2::Report(state, row.Score);
 }
 
+// Enable fixture attribution explicitly to keep ordinary benchmark runs bounded.
+void SurfaceFixture(benchmark::State& state, const B2::SsiCase& item)
+{
+    const std::vector<B2::SsiCase> cases{item};
+    const B2::Score score = B2::ScoreSsi(cases, B2::StereonAnswers(cases));
+    for (auto _ : state) {
+        auto result = Intersect(item.A, item.BoxA, item.B, item.BoxB, item.Tolerance, B2::Ctx());
+        benchmark::DoNotOptimize(result);
+    }
+    state.SetItemsProcessed(state.iterations());
+    B2::Report(state, score);
+}
+
+void RegisterAttribution()
+{
+    const char* pair = std::getenv("STEREON_ATTRIBUTE_ANALYTIC_PAIR");
+    if (pair == nullptr) {
+        return;
+    }
+    for (const B2::SsiCase& item : B2::PairCases(pair)) {
+        benchmark::RegisterBenchmark(("Attribution/" + item.Id).c_str(), SurfaceFixture, item);
+    }
+}
+
 /// Every B2 row, registered by name at start-up.
 void Register(const std::string& name, void (*row)(benchmark::State&, bool), const bool which)
 {
@@ -200,6 +225,7 @@ void Register(const std::string& name, const std::string& cases)
     for (const std::string& pair : B2::AnalyticPairs) {
         Register("B2.3/AnalyticSSI/" + pair + "/Stereon", "analytic/" + pair);
     }
+    RegisterAttribution();
     return true;
 }();
 
