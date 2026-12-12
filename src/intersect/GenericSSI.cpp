@@ -2756,19 +2756,28 @@ CollapsedPoleContact(const BSplineSurface& s, const Box2& requested, const BSpli
     return std::nullopt;
 }
 
-/// Try the collapsed-edge certificate in both operand orders.
+#include "SeamTouch.hpp"
+
+/// Try the point certificates in both operand orders.
 [[nodiscard]] std::optional<IntersectionPoint>
-PoleContactInEitherOrder(const BSplineSurface& a, const Box2& domainA, const BSplineSurface& b,
-                         const Box2& domainB, const double tolerance, const Context& ctx)
+SupportPointInEitherOrder(const BSplineSurface& a, const Box2& domainA, const BSplineSurface& b,
+                          const Box2& domainB, const double tolerance, const Context& ctx)
 {
     if (auto pole = CollapsedPoleContact(a, domainA, b, domainB, tolerance, ctx)) {
         return pole;
     }
-    auto pole = CollapsedPoleContact(b, domainB, a, domainA, tolerance, ctx);
-    if (pole) {
+    if (auto pole = CollapsedPoleContact(b, domainB, a, domainA, tolerance, ctx)) {
         std::swap(pole->OnA, pole->OnB);
+        return pole;
     }
-    return pole;
+    if (auto touch = ClosedSeamTouch(a, domainA, b, domainB, tolerance, ctx)) {
+        return touch;
+    }
+    auto touch = ClosedSeamTouch(b, domainB, a, domainA, tolerance, ctx);
+    if (touch) {
+        std::swap(touch->OnA, touch->OnB);
+    }
+    return touch;
 }
 
 /// The singular cases with a global certificate bypass generic tracing.
@@ -2790,7 +2799,7 @@ SpecialSSI(const Surface& a, const Box2& domainA, const Surface& b, const Box2& 
             return result;
         }
     }
-    if (const auto pole = PoleContactInEitherOrder(sa, domainA, sb, domainB, tolerance, ctx)) {
+    if (const auto pole = SupportPointInEitherOrder(sa, domainA, sb, domainB, tolerance, ctx)) {
         SurfaceSurfaceIntersection result;
         result.Points.push_back(*pole);
         return result;
