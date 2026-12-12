@@ -11,7 +11,6 @@ permissions:
   contents: read
 jobs:
   evidence:
-    if: github.event_name != 'pull_request'
     name: ADR-0053 release qualification
     runs-on: ubuntu-24.04
     steps:
