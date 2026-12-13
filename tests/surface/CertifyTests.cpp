@@ -277,6 +277,69 @@ TEST_CASE("certification covers parallels on cones, spheres and tori", "[surface
           Circle{Point3{0.0, 0.0, 0.5 * std::cos(a)}, 1.0 + 0.5 * std::sin(a), x, y});
 }
 
+TEST_CASE("spherical parallels certify in one span with phase and orientation",
+          "[surface][certify][sphere-parallel]")
+{
+    const Vec3 x{1.0, 0.0, 0.0};
+    const Vec3 y{0.0, 1.0, 0.0};
+    // Both longitude directions, handednesses, and nonzero latitude and
+    // phase. The analytic oracle comes from the angle addition formula,
+    // not from projecting the circle back to the sphere.
+    for (const bool rightHanded : {false, true}) {
+        for (const double sense : {-1.0, 1.0}) {
+            for (const double latitude : {-0.5, 0.0, 0.5}) {
+                const double phase = 0.25;
+                const Point3 center{1.0, -2.0, 3.0};
+                const double height = (rightHanded ? 1.0 : -1.0) * 2.0 * std::sin(latitude);
+                const Vec3 radial{std::cos(phase), std::sin(phase), 0.0};
+                const Vec3 tangent{-sense * std::sin(phase), sense * std::cos(phase), 0.0};
+                const Surface sphere{Stereon::Sphere{center, 2.0, x, y, rightHanded}};
+                const Curve circle{Circle{center + Vec3{0.0, 0.0, height},
+                                          2.0 * std::cos(latitude), radial, tangent}};
+                const Curve2d parallel{Line2d{Point2{phase, latitude}, Vec2{sense, 0.0}}};
+                const Interval range{-0.5, 2.0 * pi - 0.5};
+                const auto certificate = CertifyDeviation(circle, sphere, parallel, range, 1e-7);
+                REQUIRE(certificate.has_value());
+                CHECK(certificate->Bound <= 1e-7);
+                CHECK(certificate->Spans == 1);
+            }
+        }
+    }
+}
+
+TEST_CASE("spherical parallel certificate preserves fixed parameter correspondence",
+          "[surface][certify][sphere-parallel]")
+{
+    const Vec3 x{1.0, 0.0, 0.0};
+    const Vec3 y{0.0, 1.0, 0.0};
+    const Surface sphere{Stereon::Sphere{Point3{}, 2.0, x, y, true}};
+    const Interval turn{0.0, 2.0 * pi};
+    const Curve displaced{Circle{Point3{0.0, 0.0, 0.001}, 2.0, x, y}};
+    const Curve2d parallel{Line2d{Point2{}, Vec2{1.0, 0.0}}};
+    // The exact residual is a constant translation in z.
+    const auto loose = CertifyDeviation(displaced, sphere, parallel, turn, 0.002);
+    REQUIRE(loose.has_value());
+    CHECK(loose->Bound >= 0.001);
+    CHECK(loose->Bound <= 0.002);
+    CHECK(loose->Spans == 1);
+    const auto tight = CertifyDeviation(displaced, sphere, parallel, turn, 1e-5);
+    REQUIRE_FALSE(tight.has_value());
+    CHECK(tight.error().GetCode() == ErrorCode::CertificationFailed);
+
+    // These parameter curves follow the very same geometric equator,
+    // but at the wrong phase, direction or speed. Set membership is not
+    // sufficient to certify fixed-parameter correspondence.
+    const Curve equator{Circle{Point3{}, 2.0, x, y}};
+    for (const Line2d& wrong :
+         {Line2d{Point2{0.01, 0.0}, Vec2{1.0, 0.0}},
+          Line2d{Point2{}, Vec2{-1.0, 0.0}}, Line2d{Point2{}, Vec2{0.5, 0.0}},
+          Line2d{Point2{}, Vec2{1.0, 0.01}}}) {
+        const auto failed = CertifyDeviation(equator, sphere, Curve2d{wrong}, turn, 1e-5);
+        REQUIRE_FALSE(failed.has_value());
+        CHECK(failed.error().GetCode() == ErrorCode::CertificationFailed);
+    }
+}
+
 TEST_CASE("certification refuses what it cannot bound", "[surface][certify]")
 {
     const Curve line{Line{Point3{}, Vec3{1.0, 0.0, 0.0}}};
