@@ -8,6 +8,7 @@
 module;
 
 // The contract anchor (docs/toolchain/gcc16-feature-probe.md).
+#include "Profiling.hpp"
 #include <Stereon/Core/Contracts.hpp>
 #include <Stereon/Core/Try.hpp>
 
@@ -823,6 +824,7 @@ void MeetParts(const ProfilePart& p, const ProfilePart& q, const double tol, Mee
 /// rho (ADR-0029 G1); those within the tolerance of the axis are put on it.
 [[nodiscard]] Meets MeetProfiles(const Profile& a, const Profile& b, const double tol)
 {
+    STEREON_PROFILE_SCOPE("SSI: classify meridians");
     Meets all;
     for (const ProfilePart& p : a) {
         for (const ProfilePart& q : b) {
@@ -1032,6 +1034,7 @@ struct CirclePcurve {
 [[nodiscard]] Result<std::vector<Interval>> CircleSpans(const CirclePcurve& a, const Box2& boxA,
                                                         const CirclePcurve& b, const Box2& boxB)
 {
+    STEREON_PROFILE_SCOPE("SSI: clip exact circle");
     std::vector<Interval> spans;
     for (const Interval& piece : SeamPieces(a, b)) {
         STEREON_TRY(const std::vector<Interval> onA, ClipPiece(a, piece, boxA));
@@ -1064,6 +1067,7 @@ struct Pair {
                                       const Circle& circle, const Meet& m, Curve2d curveA,
                                       Curve2d curveB, const Interval& span, const Context& ctx)
 {
+    STEREON_PROFILE_SCOPE("SSI: construct and certify branch");
     IntersectionBranch branch =
         m.Tangent ? Tangency(Curve(circle), std::move(curveA), std::move(curveB), span)
                   : Crossing(Curve(circle), std::move(curveA), std::move(curveB), span);
@@ -1171,6 +1175,7 @@ private:
 [[nodiscard]] Result<CircleSideCurve> SideCurve(const CircleSide& side, const Circle& circle,
                                                 const Interval& piece, const Context& ctx)
 {
+    STEREON_PROFILE_SCOPE("SSI: construct pcurve");
     if (!side.Fitted) {
         return CircleSideCurve{PieceCurve(side.Line, piece)};
     }
@@ -1188,6 +1193,7 @@ KeepProvedCircle(SurfaceSurfaceIntersection& result, const Pair& p, const Circle
                  const Meet& m, const CircleSideCurve& a, const CircleSideCurve& b,
                  const Interval& span, const Context& ctx)
 {
+    STEREON_PROFILE_SCOPE("SSI: construct and certify branch");
     const double declared = m.Tangent ? p.Tolerance : 0.0;
     const double target = std::max(ctx.GetResolution(), declared);
     STEREON_TRY(const DeviationCertificate onA, a.Prove(circle, p.ErasedA, span, target));
@@ -1204,6 +1210,7 @@ KeepProvedCircle(SurfaceSurfaceIntersection& result, const Pair& p, const Circle
 [[nodiscard]] Result<std::vector<Interval>> SideSpans(const CircleSide& side, const Curve2d& curve,
                                                       const Interval& span, const Context& ctx)
 {
+    STEREON_PROFILE_SCOPE("SSI: clip fitted pcurve");
     if (!side.Fitted) {
         return ClipPiece(side.Line, span, *side.Box);
     }
@@ -1217,6 +1224,7 @@ KeepProvedCircle(SurfaceSurfaceIntersection& result, const Pair& p, const Circle
 [[nodiscard]] std::vector<Interval> FittedPieces(const CircleSide& a, const CircleSide& b,
                                                  const Circle& circle, const bool splitAtAntipode)
 {
+    STEREON_PROFILE_SCOPE("SSI: split at chart seams");
     std::vector<double> cuts{0.0, CirclePeriod};
     if (splitAtAntipode) {
         cuts.push_back(Pi);
@@ -1239,9 +1247,16 @@ KeepProvedCircle(SurfaceSurfaceIntersection& result, const Pair& p, const Circle
                                             const CircleSide& a, const CircleSide& b,
                                             bool splitAtAntipode, const Context& ctx)
 {
+    STEREON_PROFILE_SCOPE("SSI: fitted circle pieces");
     for (const Interval& piece : FittedPieces(a, b, circle, splitAtAntipode)) {
-        STEREON_TRY(const CircleSideCurve curveA, SideCurve(a, circle, piece, ctx));
-        STEREON_TRY(const CircleSideCurve curveB, SideCurve(b, circle, piece, ctx));
+        STEREON_TRY(const CircleSideCurve curveA, ([&] {
+                        STEREON_PROFILE_SCOPE("SSI: pcurve A");
+                        return SideCurve(a, circle, piece, ctx);
+                    })());
+        STEREON_TRY(const CircleSideCurve curveB, ([&] {
+                        STEREON_PROFILE_SCOPE("SSI: pcurve B");
+                        return SideCurve(b, circle, piece, ctx);
+                    })());
         STEREON_TRY(const std::vector<Interval> onA, SideSpans(a, curveA.Pcurve(), piece, ctx));
         for (const Interval& spanA : onA) {
             STEREON_TRY(const std::vector<Interval> onB, SideSpans(b, curveB.Pcurve(), spanA, ctx));
@@ -1268,6 +1283,7 @@ KeepProvedCircle(SurfaceSurfaceIntersection& result, const Pair& p, const Circle
 [[nodiscard]] Result<void> AddCircle(SurfaceSurfaceIntersection& result, const Pair& p,
                                      const Axis3& axis, const Meet& m, const Context& ctx)
 {
+    STEREON_PROFILE_SCOPE("SSI: circle construction");
     const auto [cx, cy] = CircleFrame(axis, HasOwnAxis(p.A) || !HasOwnAxis(p.B) ? p.A : p.B);
     const Circle circle{axis.Origin + m.Z * axis.Direction, m.Rho, cx, cy};
     if (!Aligned(p.A, p.B, p.Slack) || !Aligned(p.B, p.A, p.Slack)) {
@@ -1405,6 +1421,7 @@ void LogTangency(const Meets& meets, const Context& ctx)
 [[nodiscard]] Result<std::optional<SurfaceSurfaceIntersection>> Coaxial(const Pair& p,
                                                                         const Context& ctx)
 {
+    STEREON_PROFILE_SCOPE("SSI: coaxial path");
     const std::optional<Axis3> axis = CommonAxis(p.A, p.B, p.Slack);
     if (!axis) {
         return std::optional<SurfaceSurfaceIntersection>{};
@@ -1795,6 +1812,7 @@ Result<SurfaceSurfaceIntersection> ElementaryPair(const Surface& a, const Box2& 
                                                   const Surface& b, const Box2& boxB,
                                                   const double tolerance, const Context& ctx)
 {
+    STEREON_PROFILE_SCOPE("SSI: elementary pair");
     const std::optional<Elementary> ea = ElementaryOf(a);
     const std::optional<Elementary> eb = ElementaryOf(b);
     if (!ea || !eb) {

@@ -295,8 +295,8 @@ TEST_CASE("spherical parallels certify in one span with phase and orientation",
                 const Vec3 radial{std::cos(phase), std::sin(phase), 0.0};
                 const Vec3 tangent{-sense * std::sin(phase), sense * std::cos(phase), 0.0};
                 const Surface sphere{Stereon::Sphere{center, 2.0, x, y, rightHanded}};
-                const Circle geometry{center + Vec3{0.0, 0.0, height},
-                                      2.0 * std::cos(latitude), radial, tangent};
+                const Point3 circleCenter = center + Vec3{0.0, 0.0, height};
+                const Circle geometry{circleCenter, 2.0 * std::cos(latitude), radial, tangent};
                 const Curve circle{geometry};
                 const Curve2d parallel{Line2d{Point2{phase, latitude}, Vec2{sense, 0.0}}};
                 const Interval range{-0.5, 2.0 * pi - 0.5};
@@ -378,8 +378,8 @@ TEST_CASE("fitted tilted spherical pcurves retain their deviation certificate",
         }
         const auto badFit = Interpolate(samples, 3, Stereon::Parametrization::Uniform);
         REQUIRE(badFit.has_value());
-        const auto failed =
-            CertifyDeviation(circle, sphere, Curve2d{badFit->Curve}, range, 1e-5);
+        const Curve2d displaced{badFit->Curve};
+        const auto failed = CertifyDeviation(circle, sphere, displaced, range, 1e-5);
         REQUIRE_FALSE(failed.has_value());
         CHECK(failed.error().GetCode() == ErrorCode::CertificationFailed);
     }

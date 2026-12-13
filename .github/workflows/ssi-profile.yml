@@ -1,0 +1,120 @@
+# SPDX-FileCopyrightText: 2026 Onur Tuncer and Stereon contributors
+# SPDX-License-Identifier: MPL-2.0
+#
+# Diagnostic captures only; no timing threshold on a shared runner.
+name: SSI stage attribution
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/ssi-profile.yml'
+      - 'src/intersect/**'
+      - 'src/surface/Certify.cpp'
+      - 'src/core/private/Profiling.hpp'
+      - 'bench/IntersectBench.cpp'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CMAKE_BUILD_PARALLEL_LEVEL: "4"
+
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    container: gcc:16.2
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install build tools
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends cmake ninja-build git pkg-config libfreetype6-dev
+      - uses: actions/checkout@v7
+      - name: Build profiling benchmark
+        run: |
+          cmake --preset gcc16-profile -DSTEREON_BUILD_BENCH=ON -DSTEREON_WARNINGS_AS_ERRORS=ON
+          cmake --build --preset gcc16-profile --target stereon_bench
+      - name: Build matching headless Tracy tools
+        run: |
+          tracy=build/gcc16-profile/_deps/tracy-src
+          test "$(git -C "$tracy" rev-parse HEAD)" = c556831ddc6fe26d2fce01c14c97205a9dad46d5
+          for tool in capture csvexport; do
+            cmake -S "$tracy/$tool" -B "build/tracy-$tool" -G Ninja \
+              -DCMAKE_BUILD_TYPE=Release -DNO_FILESELECTOR=ON -DNO_ISA_EXTENSIONS=ON
+            cmake --build "build/tracy-$tool"
+          done
+      - name: Capture diagnostic stages
+        run: |
+          set -euo pipefail
+          mkdir -p build/ssi-profile
+          bench=build/gcc16-profile/bench/stereon_bench
+          capture=build/tracy-capture/tracy-capture
+          export_csv=build/tracy-csvexport/tracy-csvexport
+          {
+            echo "revision=$GITHUB_SHA"
+            echo "compiler=$(g++ --version | head -1)"
+            echo "cpu=$(sed -n 's/^model name[[:space:]]*: //p' /proc/cpuinfo | head -1)"
+            echo "preset=gcc16-profile; diagnostic only"
+          } > build/ssi-profile/machine.txt
+          # Start the collector before the client; the longer benchmark
+          # permits the on-demand handshake. No timing gate is enforced.
+          capture_one() {
+            local label="$1" pair="$2" filter="$3" needs_certificate="$4"
+            local out="build/ssi-profile/$label"
+            timeout 120s "$capture" -a 127.0.0.1 -o "$out.tracy" > "$out.collector.log" 2>&1 &
+            local collector=$!
+            trap 'kill "$collector" 2>/dev/null || true' RETURN
+            STEREON_ATTRIBUTE_ANALYTIC_PAIR="$pair" timeout 90s "$bench" \
+              --benchmark_filter="^$filter$" --benchmark_min_time=3s \
+              --benchmark_repetitions=1 > "$out.bench.log" 2>&1
+            wait "$collector"
+            trap - RETURN
+            cat "$out.collector.log"
+            if grep -q 'Instrumentation failure:' "$out.collector.log"; then
+              return 1
+            fi
+            test -s "$out.tracy"
+            "$export_csv" "$out.tracy" > "$out.inclusive.csv"
+            "$export_csv" -e "$out.tracy" > "$out.self.csv"
+            "$export_csv" -u -p "$out.tracy" > "$out.events.csv"
+            grep -q 'SSI: dispatch and solve' "$out.inclusive.csv"
+            if [[ "$needs_certificate" = yes ]]; then
+              grep -q 'Deviation: full certificate' "$out.inclusive.csv"
+            fi
+            cat "$out.self.csv"
+          }
+          internal=Attribution/analytic-ssi/sweep-sphere-sphere-internal/in-10tol-tol-1e-2-origin
+          external=Attribution/analytic-ssi/sweep-sphere-sphere-external/in-10tol-tol-1e-2-far
+          separated=Attribution/analytic-ssi/sweep-sphere-sphere-external/out-10tol-tol-1e-5-origin
+          cylinder=Attribution/analytic-ssi/sweep-sphere-cylinder-coaxial/out-0p99tol-tol-1e-2-far
+          STEREON_ATTRIBUTE_ANALYTIC_PAIR=sphere-sphere "$bench" --benchmark_list_tests > build/ssi-profile/sphere-list.txt
+          STEREON_ATTRIBUTE_ANALYTIC_PAIR=cylinder-sphere "$bench" --benchmark_list_tests > build/ssi-profile/cylinder-list.txt
+          if grep -Fxq "$internal" build/ssi-profile/sphere-list.txt; then
+            grep -Fxq "$external" build/ssi-profile/sphere-list.txt
+            grep -Fxq "$separated" build/ssi-profile/sphere-list.txt
+            grep -Fxq "$cylinder" build/ssi-profile/cylinder-list.txt
+            capture_one sphere-internal sphere-sphere "$internal" yes
+            capture_one sphere-external sphere-sphere "$external" yes
+            capture_one sphere-separated sphere-sphere "$separated" no
+            capture_one cylinder-sphere cylinder-sphere "$cylinder" yes
+          else
+            # Before #394 lands, collect aggregate evidence only.
+            echo "Aggregate capture: per-fixture registration is not present." | tee -a build/ssi-profile/machine.txt
+            capture_one sphere-aggregate sphere-sphere B2.3/AnalyticSSI/sphere-sphere/Stereon yes
+            capture_one cylinder-aggregate cylinder-sphere B2.3/AnalyticSSI/cylinder-sphere/Stereon yes
+          fi
+      - name: Upload capture evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ssi-profile-${{ github.sha }}
+          path: build/ssi-profile/
+          if-no-files-found: warn

@@ -15,7 +15,8 @@
 //
 // Included in the purview of the handlers' implementation units, after
 // `import :Dispatch;`, with <algorithm>, <cmath>, <cstddef>, <utility> and
-// <vector> in their global module fragment. Everything is in an anonymous
+// <vector> and the private Profiling.hpp adapter in their global module
+// fragment. Everything is in an anonymous
 // namespace, so each unit gets its own copy.
 
 #pragma once
@@ -127,6 +128,7 @@ struct OvalUv {
 [[nodiscard]] inline std::vector<OvalUv> OvalSamples(const OvalChart& f, const Oval& o,
                                                      const Interval& piece, const std::size_t n)
 {
+    STEREON_PROFILE_SCOPE("SSI: sample oval pcurve");
     std::vector<OvalUv> samples(n + 1);
     const double width = piece.GetUpper() - piece.GetLower();
     for (std::size_t k = 0; k <= n; ++k) {
@@ -175,6 +177,7 @@ struct OvalUv {
 [[nodiscard]] inline Result<std::optional<Curve2d>>
 OvalInterpolant(const std::vector<OvalUv>& samples, const Interval& piece)
 {
+    STEREON_PROFILE_SCOPE("SSI: interpolate oval pcurve");
     for (const OvalUv& s : samples) {
         if (!std::isfinite(s.Rate.X) || !std::isfinite(s.Rate.Y)) {
             return std::optional<Curve2d>{};
@@ -205,12 +208,13 @@ struct CertifiedOvalFit {
 /// the conic passes within rounding of a pole of the chart, where its
 /// longitude turns by a half turn in no distance: IntersectionFailed.
 [[nodiscard]] inline Result<CertifiedOvalFit>
-FitCertifiedOvalPcurve(const OvalChart& f, const Oval& o, const Curve& conic,
-                      const Surface& surface, const Interval& piece, const Context& ctx,
-                      const std::string_view handler)
+FitCertifiedOvalPcurve(const OvalChart& f, const Oval& o, const Curve& conic, const Surface& surface,
+                       const Interval& piece, const Context& ctx, const std::string_view handler)
 {
+    STEREON_PROFILE_SCOPE("SSI: fit and certify oval pcurve");
     const double target = 0.5 * ctx.GetResolution();
     for (std::size_t n = 32; n <= (std::size_t{1} << 14); n *= 2) {
+        STEREON_PROFILE_COUNTER("SSI oval attempted intervals", n);
         STEREON_TRY(const std::optional<Curve2d> pcurve,
                     OvalInterpolant(OvalSamples(f, o, piece, n), piece));
         if (!pcurve) {
@@ -233,10 +237,9 @@ FitCertifiedOvalPcurve(const OvalChart& f, const Oval& o, const Curve& conic,
 
 /// Callers that do not carry a proof into branch construction keep the
 /// original curve-only interface and certify as before.
-[[nodiscard]] inline Result<Curve2d> FittedOvalPcurve(const OvalChart& f, const Oval& o,
-                                                     const Curve& conic, const Surface& surface,
-                                                     const Interval& piece, const Context& ctx,
-                                                     const std::string_view handler)
+[[nodiscard]] inline Result<Curve2d>
+FittedOvalPcurve(const OvalChart& f, const Oval& o, const Curve& conic, const Surface& surface,
+                 const Interval& piece, const Context& ctx, const std::string_view handler)
 {
     STEREON_TRY(CertifiedOvalFit fit,
                 FitCertifiedOvalPcurve(f, o, conic, surface, piece, ctx, handler));
