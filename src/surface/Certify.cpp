@@ -8,6 +8,7 @@
 module;
 
 // The contract anchor (docs/toolchain/gcc16-feature-probe.md).
+#include "Profiling.hpp"
 #include <Stereon/Core/Contracts.hpp>
 
 #include <algorithm>
@@ -1207,6 +1208,7 @@ OvalResidualOf(const Curve& curve, const Surface& surface, const Curve2d& pcurve
     const Interval domain = Domain(*spline);
     for (std::size_t k = 1; k < spline->Knots.size(); ++k) {
         const double t = spline->Knots[k];
+        // STEREON-LINT-ALLOW(epsilon): exact knot multiplicity, not a tolerance
         if (domain.GetLower() < t && t < domain.GetUpper() && t == spline->Knots[k - 1]) {
             return std::nullopt;
         }
@@ -1239,6 +1241,7 @@ struct OvalTrigSeries {
     OvalSeries Cos;
 };
 
+/// Enclose the sine and cosine Taylor series by the univariate recurrence.
 [[nodiscard]] OvalTrigSeries OvalTrig(const std::array<IntervalScalar, 4>& q,
                                       const std::size_t top)
 {
@@ -1346,8 +1349,7 @@ struct SpanBounds {
 /// Bisect's seeding at the knots guarantees.
 [[nodiscard]] SpanBounds BoundsOver(const CurveTrace& c, const PcurveTrace& p,
                                     const SurfaceTrace& s, const Interval& span,
-                                    const double target,
-                                    const OvalResidualFrame* oval)
+                                    const double target, const OvalResidualFrame* oval)
 {
     constexpr auto order = static_cast<std::size_t>(TaylorOrder);
     const double m = 0.5 * (span.GetLower() + span.GetUpper());
@@ -1431,18 +1433,21 @@ struct SpanBounds {
                                                   const double target,
                                                   const OvalResidualFrame* oval)
 {
+    STEREON_PROFILE_SCOPE("Deviation: subdivide");
     constexpr std::size_t SpanBudget = std::size_t{1} << 18;
     // The starting pieces, pushed last first so that the first is checked
     // first, as when the range was one piece.
     std::vector<double> cuts = BreaksWithin(c, p, range);
     cuts.insert(cuts.begin(), range.GetLower());
     cuts.push_back(range.GetUpper());
+    STEREON_PROFILE_COUNTER("Deviation starting spans", cuts.size() - 1);
     std::vector<Interval> work;
     for (std::size_t k = cuts.size() - 1; k > 0; --k) {
         work.emplace_back(cuts[k - 1], cuts[k]);
     }
     DeviationCertificate certificate;
-    for (std::size_t spans = 0; !work.empty(); ++spans) {
+    std::size_t spans = 0;
+    for (; !work.empty(); ++spans) {
         const Interval span = work.back();
         work.pop_back();
         const SpanBounds local = BoundsOver(c, p, s, span, target, oval);
@@ -1453,12 +1458,20 @@ struct SpanBounds {
         }
         const double m = 0.5 * (span.GetLower() + span.GetUpper());
         if (local.Witness > target) {
+            STEREON_PROFILE_COUNTER("Deviation visited spans", spans + 1);
+            STEREON_PROFILE_COUNTER("Deviation accepted spans", certificate.Spans);
+            STEREON_PROFILE_COUNTER("Deviation split spans", spans - certificate.Spans);
+            STEREON_PROFILE_COUNTER("Deviation outcome", 1); // witnessed violation
             return Fail(ErrorCode::CertificationFailed,
                         "CertifyDeviation: at t = " + Number(m) + " the deviation is at least " +
                             Number(local.Witness) + " mm, above the target " + Number(target) +
                             " mm");
         }
         if (spans >= SpanBudget || !(span.GetLower() < m && m < span.GetUpper())) {
+            STEREON_PROFILE_COUNTER("Deviation visited spans", spans + 1);
+            STEREON_PROFILE_COUNTER("Deviation accepted spans", certificate.Spans);
+            STEREON_PROFILE_COUNTER("Deviation split spans", spans - certificate.Spans);
+            STEREON_PROFILE_COUNTER("Deviation outcome", spans >= SpanBudget ? 2 : 3);
             return Fail(ErrorCode::CertificationFailed,
                         "CertifyDeviation: over [" + Number(span.GetLower()) + ", " +
                             Number(span.GetUpper()) + "] the deviation is bounded by " +
@@ -1468,6 +1481,10 @@ struct SpanBounds {
         work.emplace_back(m, span.GetUpper());
         work.emplace_back(span.GetLower(), m);
     }
+    STEREON_PROFILE_COUNTER("Deviation visited spans", spans);
+    STEREON_PROFILE_COUNTER("Deviation accepted spans", certificate.Spans);
+    STEREON_PROFILE_COUNTER("Deviation split spans", spans - certificate.Spans);
+    STEREON_PROFILE_COUNTER("Deviation outcome", 0); // success
     return certificate;
 }
 
@@ -1575,7 +1592,7 @@ struct PlaneTrigForm {
 /// Rotate the coefficient vectors of K0 + U cos(theta) + V sin(theta)
 /// by the actual pcurve's phase and signed unit rate.
 [[nodiscard]] TrigForm UnitTurn(const IVec3& origin, const IVec3& u, const IVec3& v,
-                               const IntervalScalar& phase, const double sense)
+                                const IntervalScalar& phase, const double sense)
 {
     const IntervalScalar c = cos(phase);
     const IntervalScalar s = sin(phase);
@@ -1601,8 +1618,8 @@ struct PlaneTrigForm {
         const IntervalScalar radius = s.Radius * cos(v0);
         const IVec3 radial = radius * (c * s.XAxis + n * s.YAxis);
         const IVec3 turned = radius * (c * s.YAxis - n * s.XAxis);
-        return TrigForm{ToVector(s.Center) + (s.Radius * sin(v0)) * Axis(s), radial,
-                        IntervalScalar{a} * turned, {}};
+        const IVec3 center = ToVector(s.Center) + (s.Radius * sin(v0)) * Axis(s);
+        return TrigForm{center, radial, IntervalScalar{a} * turned, {}};
     }
     if (a == 0.0 && (b == 1.0 || b == -1.0)) { // STEREON-LINT-ALLOW(epsilon): the exact form
         const BasicSphere<IntervalScalar> s = Enclosed(sphere);
@@ -1633,8 +1650,8 @@ struct PlaneTrigForm {
     }
     if (a == 0.0) { // STEREON-LINT-ALLOW(epsilon): the exact form
         const IVec3 radial = cos(u0) * s.XAxis + sin(u0) * s.YAxis;
-        return TrigForm{origin + radius * radial, {}, {},
-                        IntervalScalar{b} * (sn * radial + cs * axis)};
+        const IVec3 direction = IntervalScalar{b} * (sn * radial + cs * axis);
+        return TrigForm{origin + radius * radial, {}, {}, direction};
     }
     return std::nullopt;
 }
@@ -1760,6 +1777,7 @@ Result<DeviationCertificate> CertifyDeviation(const Curve& curve, const Surface&
                                               const Curve2d& pcurve, const Interval& range,
                                               const double target)
 {
+    STEREON_PROFILE_SCOPE("Deviation: full certificate");
     if (range.IsEmpty() || !range.IsBounded()) {
         return Fail(ErrorCode::InvalidInput, "CertifyDeviation: the range must be bounded");
     }
@@ -1786,6 +1804,7 @@ Result<DeviationCertificate> CertifyDeviation(const Curve& curve, const Surface&
     // witness against it.
     if (const std::optional<double> bound = ClosedFormBound(curve, surface, pcurve, range);
         bound && *bound <= target) {
+        STEREON_PROFILE_COUNTER("Deviation closed-form success", 1);
         return DeviationCertificate{*bound, 1};
     }
     const auto oval = OvalResidualOf(curve, surface, pcurve);
