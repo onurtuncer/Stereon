@@ -444,6 +444,45 @@ template <typename G>
     }};
 }
 
+/// A sphere's mixed partials reuse the four quarter turns of its longitude
+/// and latitude enclosures. This is the same expression as Sphere::Eval and
+/// Sphere::Deriv, including the separate position expression and the
+/// handedness of its axis. Each trigonometric enclosure is computed once
+/// per jet, not once per mixed partial. The enclosure order and Taylor
+/// certificate are unchanged.
+[[nodiscard]] SurfaceTrace SurfaceOf(const BasicSphere<IntervalScalar>& g)
+{
+    return {[g](const IPoint2& uv, const int top) {
+        const IntervalScalar cu = Cos(uv.X);
+        const IntervalScalar su = Sin(uv.X);
+        const IntervalScalar cv = Cos(uv.Y);
+        const IntervalScalar sv = Sin(uv.Y);
+        const IVec3 axis = Axis(g);
+        std::array<IVec3, 4> radial{};
+        std::array<BasicCosSin<IntervalScalar>, 4> latitude{};
+        for (std::size_t k = 0; k < radial.size(); ++k) {
+            const auto n = static_cast<int>(k);
+            const BasicCosSin<IntervalScalar> longitude = QuarterTurned(cu, su, n);
+            radial[k] = longitude.Cos * g.XAxis + longitude.Sin * g.YAxis;
+            latitude[k] = QuarterTurned(cv, sv, n);
+        }
+        SurfaceJet jet{g.Center + g.Radius * (cv * radial[0] + sv * axis), {}};
+        for (int dv = 0; dv <= top; ++dv) {
+            const auto& v = latitude[static_cast<std::size_t>(dv % 4)];
+            const IntervalScalar around = g.Radius * v.Cos;
+            if (dv != 0) {
+                jet.Partial[0][static_cast<std::size_t>(dv)] =
+                    around * radial[0] + (g.Radius * v.Sin) * axis;
+            }
+            for (int du = 1; du + dv <= top; ++du) {
+                jet.Partial[static_cast<std::size_t>(du)][static_cast<std::size_t>(dv)] =
+                    around * radial[static_cast<std::size_t>(du % 4)];
+            }
+        }
+        return jet;
+    }};
+}
+
 // --- B-splines over spans ------------------------------------------------
 
 /// t - m for every t in the span, rounded outward: the differences of the
