@@ -295,8 +295,8 @@ TEST_CASE("spherical parallels certify in one span with phase and orientation",
                 const Vec3 radial{std::cos(phase), std::sin(phase), 0.0};
                 const Vec3 tangent{-sense * std::sin(phase), sense * std::cos(phase), 0.0};
                 const Surface sphere{Stereon::Sphere{center, 2.0, x, y, rightHanded}};
-                const Circle geometry{center + Vec3{0.0, 0.0, height},
-                                      2.0 * std::cos(latitude), radial, tangent};
+                const Point3 circleCenter = center + Vec3{0.0, 0.0, height};
+                const Circle geometry{circleCenter, 2.0 * std::cos(latitude), radial, tangent};
                 const Curve circle{geometry};
                 const Curve2d parallel{Line2d{Point2{phase, latitude}, Vec2{sense, 0.0}}};
                 const Interval range{-0.5, 2.0 * pi - 0.5};
