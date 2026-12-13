@@ -123,3 +123,36 @@ before accepting ADR-0005's copying targets. No measurements are recorded yet.
 kinds, on distinct original faces, and reports the maximum per-edit copied
 fraction as well as the combined snapshot memory ratio. The earlier two-kind
 measurements do not qualify this expanded sequence.
+
+
+## Diagnostic SSI stage attribution (ADR-0043, #155)
+
+The existing private Tracy adapter is enabled only by
+`STEREON_ENABLE_PROFILING=ON`. Build the `gcc16-profile` preset with
+`-DSTEREON_BUILD_BENCH=ON`, connect a compatible local Tracy collector and
+run the analytic SSI benchmark. Once the per-fixture harness of #394 is
+available, set `STEREON_ATTRIBUTE_ANALYTIC_PAIR=sphere-sphere` and filter
+`^Attribution/analytic-ssi/sweep-sphere-sphere-internal/in-10tol-tol-1e-2-origin$`
+(or the corresponding far-origin or separated fixture). Compare with the
+unprofiled benchmark using matching optimization settings. The aggregate
+B2.3 sphere-sphere row also exercises these scopes without #394.
+
+The nested zones distinguish dispatch, meridian classification, circle
+construction, seam splitting, pcurves A and B (on fitted pieces), sampling,
+interpolation, clipping, branch construction/certification, and the full
+deviation certificate and subdivision. The two final branch certificates
+are sequential child zones of the branch scope, in operand order; fitted
+pcurve certificates occur inside the corresponding pcurve zone. Do not sum
+inclusive times of nested zones as exclusive times.
+
+Plots are observational samples, not global cumulative counts. An oval fit
+reports the attempted interval count (32, 64, etc.). A subdivision reports
+starting, visited, accepted and split spans once per invocation; visited
+includes a failing terminal span, which is neither accepted nor split.
+Outcome codes: 0 success, 1 witnessed deviation, 2 budget exhausted, 3 no
+representable midpoint (budget takes precedence). Closed-form success is
+reported separately; invalid/unsupported inputs may leave before bisection.
+Plots are process-wide Tracy series, so use a single serial fixture when
+correlating them with zones. Maximum depth, separate final result assembly
+and per-fixture capture analysis are follow-ups. No modelling decision reads
+profiling state. No timings from an instrumented run qualify the B2 gate.
