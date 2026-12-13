@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: 2026 Onur Tuncer and Stereon contributors
+# SPDX-License-Identifier: MPL-2.0
+name: Analytic oval proof oracle
+on:
+  pull_request:
+    paths:
+      - tools/analytic_oval_certificate.py
+      - docs/research/RS-0002-analytic-oval-pcurves.md
+      - .github/workflows/analytic-oval-proof.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Exact-rational reference and independent sample oracle
+        run: python3 tools/analytic_oval_certificate.py
