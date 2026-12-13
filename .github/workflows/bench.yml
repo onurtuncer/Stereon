@@ -51,20 +51,22 @@ jobs:
       - name: Smoke run
         run: ./build/bench/bench/stereon_bench --benchmark_min_time=0.01s
 
-      - name: Attribute analytic sphere intersection cost by fixture
-        env:
-          STEREON_ATTRIBUTE_ANALYTIC_PAIR: sphere-sphere
-        run: >
-          ./build/bench/bench/stereon_bench
-          --benchmark_filter='^Attribution/'
-          --benchmark_min_time=0.01s
-          --benchmark_repetitions=3
-          --benchmark_out=build/bench/attribution.json
-          --benchmark_out_format=json
+      - name: Attribute analytic intersection cost by fixture
+        run: |
+          for pair in sphere-sphere cylinder-sphere; do
+            STEREON_ATTRIBUTE_ANALYTIC_PAIR="$pair" \
+              ./build/bench/bench/stereon_bench \
+              --benchmark_filter='^Attribution/' \
+              --benchmark_min_time=0.01s \
+              --benchmark_repetitions=3 \
+              --benchmark_out="build/bench/attribution-$pair.json" \
+              --benchmark_out_format=json
+          done
       - uses: actions/upload-artifact@v6
         with:
           name: analytic-attribution-${{ github.sha }}
-          path: build/bench/attribution.json
+          path: build/bench/attribution-*.json
+          if-no-files-found: error
 
   trend:
     name: Benchmark trend (main)
