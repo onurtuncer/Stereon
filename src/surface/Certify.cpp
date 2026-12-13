@@ -1290,7 +1290,8 @@ struct SpanBounds {
 /// A curve in space of the form K0 + Kc cos t + Ks sin t + Kt t, with each
 /// coefficient enclosed: what lines, circles and ellipses are, and what a
 /// plane composed with any of their plane forms is, and a cylinder composed
-/// with a ruling or a unit-speed turn. The deviation of two such curves is
+/// with a ruling or a unit-speed turn, or a sphere along a parallel at
+/// unit longitude speed. The deviation of two such curves is
 /// the same form in the coefficient differences, so a bound over a whole
 /// range needs no subdivision: the analytic identity the generic
 /// mean-value forms rediscover span by span (issue #155) is used directly.
@@ -1385,6 +1386,31 @@ struct PlaneTrigForm {
     return std::nullopt;
 }
 
+/// A sphere at constant latitude v0 along u = u0 + a t, a = +-1.
+/// Angle addition gives S(p(t)) = C + R sin(v0) A + Kc cos(t) + Ks sin(t),
+/// where Kc = R cos(v0) (cos(u0) X + sin(u0) Y) and
+/// Ks = a R cos(v0) (cos(u0) Y - sin(u0) X). Enclose the coefficients
+/// of the supplied pcurve, not the closest point of the implicit sphere.
+/// Other parameter rates or nonconstant latitude keep the generic proof.
+[[nodiscard]] std::optional<TrigForm> OnSphere(const Sphere& sphere, const Line2d& line)
+{
+    const double a = line.Direction.X;
+    const double b = line.Direction.Y;
+    if ((a == 1.0 || a == -1.0) && b == 0.0) { // STEREON-LINT-ALLOW(epsilon): the exact form
+        const BasicSphere<IntervalScalar> s = Enclosed(sphere);
+        const IntervalScalar u0{line.Origin.X};
+        const IntervalScalar v0{line.Origin.Y};
+        const IntervalScalar c = cos(u0);
+        const IntervalScalar n = sin(u0);
+        const IntervalScalar radius = s.Radius * cos(v0);
+        const IVec3 radial = radius * (c * s.XAxis + n * s.YAxis);
+        const IVec3 turned = radius * (c * s.YAxis - n * s.XAxis);
+        return TrigForm{ToVector(s.Center) + (s.Radius * sin(v0)) * Axis(s), radial,
+                        IntervalScalar{a} * turned, {}};
+    }
+    return std::nullopt;
+}
+
 [[nodiscard]] std::optional<TrigForm> TrigFormOf(const Surface& surface, const Curve2d& pcurve)
 {
     if (const Plane* plane = surface.Target<Plane>()) {
@@ -1396,6 +1422,11 @@ struct PlaneTrigForm {
     if (const Cylinder* cylinder = surface.Target<Cylinder>()) {
         if (const Line2d* line = pcurve.Target<Line2d>()) {
             return OnCylinder(*cylinder, *line);
+        }
+    }
+    if (const Sphere* sphere = surface.Target<Sphere>()) {
+        if (const Line2d* line = pcurve.Target<Line2d>()) {
+            return OnSphere(*sphere, *line);
         }
     }
     return std::nullopt;
@@ -1464,8 +1495,9 @@ Result<DeviationCertificate> CertifyDeviation(const Curve& curve, const Surface&
                     "B-splines on planes, cylinders, cones, spheres, tori, ellipsoids and "
                     "B-spline surfaces");
     }
-    // Analytic curves on a plane, or on a cylinder along a ruling or a
-    // unit-speed turn, have a bound over the whole range in one step; one
+    // Analytic curves on a plane, on a cylinder along a ruling or a unit-speed
+    // turn, or on a sphere along a unit-speed parallel, have a bound over
+    // the whole range in one step; one
     // that exceeds the target goes to the bisection, which can also find a
     // witness against it.
     if (const std::optional<double> bound = ClosedFormBound(curve, surface, pcurve, range);
