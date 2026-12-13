@@ -72,10 +72,17 @@ using S = IntervalScalar;
             two * Dot(d, b).Value, half * (aa - bb), Dot(a, b).Value};
 }
 
+/// Outward square root of a sum known mathematically nonnegative.
+[[nodiscard]] Interval NonnegativeRoot(const Interval& v)
+{
+    return Sqrt(Interval{std::max(0.0, v.GetLower()), v.GetUpper()});
+}
+
 /// Sum of the two harmonic amplitudes, each rigorously enclosed.
 [[nodiscard]] Interval Amplitude(const std::array<Interval, 5>& h)
 {
-    return Sqrt(Squared(h[1]) + Squared(h[2])) + Sqrt(Squared(h[3]) + Squared(h[4]));
+    return NonnegativeRoot(Squared(h[1]) + Squared(h[2])) +
+           NonnegativeRoot(Squared(h[3]) + Squared(h[4]));
 }
 
 /// Whole-turn radial squared lower bound for the actual stored map.
@@ -371,7 +378,7 @@ std::optional<AnalyticOvalJet> EncloseAnalyticOval(const AnalyticOvalCoefficient
     const Interval local = Norm2(Horizontal(w));
     const double lower = std::max(local.GetLower(), RadialLower(d, a, b));
     const auto u = Longitude(w);
-    if (!(lower > 0.0) || !u) {
+    if (!(lower > 0.0 && lower <= local.GetUpper()) || !u) {
         return std::nullopt;
     }
     const Interval radial2{lower, local.GetUpper()};
