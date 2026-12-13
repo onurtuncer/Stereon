@@ -36,10 +36,15 @@ qualified separately from the rounded evaluator, seam lift, clipping
 and spline materialization; none of these latter contracts is proved by
 this prototype.
 
+The native experimental detail implementation encloses the stored conic and chart products, proves coefficient mismatch and the normalization residual, then encloses angular coordinates by argument-reduced alternating series and the inverse-chart Jacobian. The clipping partition distinguishes proved inside, proved outside and unresolved intervals. It does not publish partial results as intersections.
+
 Implementation notes
 --------------------
 
 .. algorithm-sources::
+   src/surface/AnalyticOval.cpp
+   src/surface/AnalyticOval.cppm
+   tests/surface/AnalyticOvalTests.cpp
    src/surface/Certify.cpp
    src/surface/Certify.cppm
    tools/analytic_oval_certificate.py
