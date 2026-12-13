@@ -265,6 +265,7 @@ TEST_CASE("certification covers parallels on cones, spheres and tori", "[surface
         INFO((certificate ? std::string() : std::string(certificate.error().GetMessage())));
         REQUIRE(certificate.has_value());
         REQUIRE(certificate->Bound <= 1e-9);
+        REQUIRE(certificate->Spans == 1);
     };
     // The sphere's latitude 0.5, the torus's tube angle 0.5, the cone's
     // generator distance 0.5.
@@ -383,6 +384,48 @@ TEST_CASE("fitted tilted spherical pcurves retain their deviation certificate",
         REQUIRE_FALSE(failed.has_value());
         CHECK(failed.error().GetCode() == ErrorCode::CertificationFailed);
     }
+}
+
+/// Independent chart-section formulas for elementary surfaces, with
+/// signed unit-rate meridians, an ellipsoid parallel and a cone ruling.
+/// Check the actual correspondence, not membership in the same surface.
+TEST_CASE("elementary chart sections certify without subdivision", "[surface][certify]")
+{
+    const Vec3 x{1.0, 0.0, 0.0};
+    const Vec3 y{0.0, 1.0, 0.0};
+    const Vec3 z{0.0, 0.0, 1.0};
+    const Surface sphere{Stereon::Sphere{Point3{}, 2.0, x, y, true}};
+    const Surface torus{Stereon::Torus{Point3{}, 3.0, 1.0, x, y, true}};
+    const Surface ellipsoid{Stereon::Ellipsoid{Point3{}, 4.0, 3.0, 2.0, x, y, true}};
+    const double angle = pi / 6.0;
+    const Surface cone{Stereon::Cone{Point3{}, 2.0, angle, x, y, true}};
+    const Interval range{-0.5, 0.5};
+    const auto check = [&](const Curve& curve, const Surface& surface, const Curve2d& pcurve) {
+        const auto certificate = CertifyDeviation(curve, surface, pcurve, range, 1e-7);
+        REQUIRE(certificate.has_value());
+        CHECK(certificate->Spans == 1);
+        CHECK(certificate->Bound <= 1e-7);
+        CHECK(certificate->Bound >= SampledDeviation(curve, surface, pcurve, range));
+    };
+    for (const double sense : {-1.0, 1.0}) {
+        const Curve2d meridian{Line2d{Point2{}, Vec2{0.0, sense}}};
+        check(Curve{Circle{Point3{}, 2.0, x, sense * z}}, sphere, meridian);
+        check(Curve{Circle{Point3{3.0, 0.0, 0.0}, 1.0, x, sense * z}}, torus, meridian);
+        check(Curve{Stereon::Ellipse{Point3{}, 4.0, 2.0, x, sense * z}}, ellipsoid, meridian);
+        const Curve2d parallel{Line2d{Point2{0.0, 0.25}, Vec2{sense, 0.0}}};
+        const double c = std::cos(0.25);
+        const double s = std::sin(0.25);
+        check(Curve{Stereon::Ellipse{Point3{0.0, 0.0, 2.0 * s}, 4.0 * c, 3.0 * c, x,
+                                    sense * y}},
+              ellipsoid, parallel);
+        const Curve wrong{Circle{Point3{}, 2.0, x, -sense * z}};
+        const auto failed = CertifyDeviation(wrong, sphere, meridian, range, 1e-7);
+        REQUIRE_FALSE(failed.has_value());
+        CHECK(failed.error().GetCode() == ErrorCode::CertificationFailed);
+    }
+    const Curve ruling{Line{Point3{2.0, 0.0, 0.0}, std::sin(angle) * x + std::cos(angle) * z}};
+    const Curve2d generator{Line2d{Point2{}, Vec2{0.0, 1.0}}};
+    check(ruling, cone, generator);
 }
 
 TEST_CASE("certification refuses what it cannot bound", "[surface][certify]")
