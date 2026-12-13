@@ -1018,6 +1018,29 @@ TEST_CASE("analytic oval chart prototype agrees with OCCT 3D sections", "[occt][
         ++checked;
     }
     CHECK(checked >= 125);
+
+    // Independently construct the intersection in Stereon and use the
+    // native chart proof on its actual 3D curves, not OCCT's coefficients.
+    const auto ours = Intersect(Surface{plane}, Surface{sphere}, ctx);
+    REQUIRE(ours.has_value());
+    REQUIRE_FALSE(ours->Branches.empty());
+    RequireOnOcct(*ours, occt, 1e-9);
+    std::size_t nativeSamples = 0;
+    for (const auto& b : ours->Branches) {
+        const auto native = ProveAnalyticOval(b.Curve3d, Surface{sphere}, 1e-9);
+        REQUIRE(native.has_value());
+        for (int j = 1; j < 32; ++j) {
+            const double t = b.Range.GetLower() + Width(b.Range) * static_cast<double>(j) / 32.0;
+            const auto jet = EncloseAnalyticOval(native->Map, Interval{t});
+            if (!jet) {
+                continue;
+            }
+            const Point2 uv{Midpoint(jet->Value.X), Midpoint(jet->Value.Y)};
+            CHECK(DistanceToResult(occt, Eval(sphere, uv)) <= 1e-9);
+            ++nativeSamples;
+        }
+    }
+    CHECK(nativeSamples > 0);
     const Box2 box{Interval{0.4, 0.6}, Interval{-0.7, 0.7}};
     const auto clip = ClipAnalyticOval(proof->Map, Interval{0.0, CirclePeriod}, box, 1e-5, 4096);
     REQUIRE_FALSE(clip.Spans.empty());
