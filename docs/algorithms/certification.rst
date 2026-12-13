@@ -45,6 +45,8 @@ Implementation notes
    src/surface/AnalyticOval.cpp
    src/surface/AnalyticOval.cppm
    tests/surface/AnalyticOvalTests.cpp
+   tests/research/AnalyticOvalProbe.cpp
+   tools/check_native_oval_certificate.py
    src/surface/Certify.cpp
    src/surface/Certify.cppm
    tools/analytic_oval_certificate.py
