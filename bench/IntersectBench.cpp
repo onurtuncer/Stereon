@@ -176,7 +176,8 @@ void SurfaceSurface(benchmark::State& state, const std::string& name)
     B2::Report(state, row.Score);
 }
 
-// Enable fixture attribution explicitly to keep ordinary benchmark runs bounded.
+/// Benchmark one analytic SSI fixture; score correctness before the timed loop.
+/// Time the full Intersect call and result destruction, including certification.
 void SurfaceFixture(benchmark::State& state, const B2::SsiCase& item)
 {
     const std::vector<B2::SsiCase> cases{item};
@@ -189,6 +190,8 @@ void SurfaceFixture(benchmark::State& state, const B2::SsiCase& item)
     B2::Report(state, score);
 }
 
+/// Register per-fixture benchmarks only when STEREON_ATTRIBUTE_ANALYTIC_PAIR
+/// selects a corpus pair, keeping ordinary B2 benchmark runs unchanged.
 void RegisterAttribution()
 {
     const char* pair = std::getenv("STEREON_ATTRIBUTE_ANALYTIC_PAIR");
