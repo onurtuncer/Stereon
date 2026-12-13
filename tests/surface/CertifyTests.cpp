@@ -428,6 +428,73 @@ TEST_CASE("elementary chart sections certify without subdivision", "[surface][ce
     check(ruling, cone, generator);
 }
 
+/// Compare the direct residual certificate against independent analytic
+/// ellipsoid sections, including translated/reflected frames and an
+/// incorrect fitted chart. The generic fallback remains valid too.
+TEST_CASE("fitted ellipsoid chart residual encloses sampled deviation", "[surface][certify]")
+{
+    const Vec3 x{1.0, 0.0, 0.0};
+    const Vec3 y{0.0, 1.0, 0.0};
+    const double tilt = 0.4;
+    const double cs = std::cos(tilt);
+    const double sn = std::sin(tilt);
+    const Interval range{0.0, 1.0};
+    for (const bool rightHanded : {false, true}) {
+        const double sign = rightHanded ? 1.0 : -1.0;
+        const Point3 center{12.0, -8.0, 4.0};
+        const Surface ellipsoid{Stereon::Ellipsoid{center, 4.0, 3.0, 2.0, x, y, rightHanded}};
+        const Vec3 minor{0.0, 3.0 * cs, sign * 2.0 * sn};
+        const Curve ellipse{Stereon::Ellipse{center, 4.0, Stereon::Length(minor), x,
+                                             Stereon::Normalized(minor)}};
+        std::vector<Point2> samples;
+        for (int k = 0; k <= 64; ++k) {
+            const double t = static_cast<double>(k) / 64.0;
+            samples.emplace_back(std::atan2(cs * std::sin(t), std::cos(t)),
+                                 std::asin(sn * std::sin(t)));
+        }
+        const auto fitted = Interpolate(samples, 3, Stereon::Parametrization::Uniform);
+        REQUIRE(fitted.has_value());
+        const Curve2d pcurve{fitted->Curve};
+        const auto certificate = CertifyDeviation(ellipse, ellipsoid, pcurve, range, 1e-5);
+        REQUIRE(certificate.has_value());
+        CHECK(certificate->Bound >= SampledDeviation(ellipse, ellipsoid, pcurve, range, 10000));
+        CHECK(certificate->Bound <= 1e-5);
+        for (Point2& uv : samples) {
+            uv.X += 0.01;
+        }
+        const auto wrong = Interpolate(samples, 3, Stereon::Parametrization::Uniform);
+        REQUIRE(wrong.has_value());
+        const auto failed =
+            CertifyDeviation(ellipse, ellipsoid, Curve2d{wrong->Curve}, range, 1e-5);
+        REQUIRE_FALSE(failed.has_value());
+        CHECK(failed.error().GetCode() == ErrorCode::CertificationFailed);
+    }
+}
+
+/// A triple interior knot is outside the simple-knot direct path. The
+/// two cubic Bezier pieces parameterize the same equator with u=t, so
+/// the existing piecewise generic certificate must still succeed.
+TEST_CASE("oval residual proof retains the repeated-knot fallback", "[surface][certify]")
+{
+    const Vec3 x{1.0, 0.0, 0.0};
+    const Vec3 y{0.0, 1.0, 0.0};
+    const Surface sphere{Stereon::Sphere{Point3{}, 2.0, x, y, true}};
+    const Curve circle{Circle{Point3{}, 2.0, x, y}};
+    const std::vector<double> knots{0, 0, 0, 0, 0.5, 0.5, 0.5, 1, 1, 1, 1};
+    std::vector<Point2> poles;
+    for (int k = 0; k <= 6; ++k) {
+        poles.emplace_back(static_cast<double>(k) / 6.0, 0.0);
+    }
+    const auto spline = Stereon::MakeBSplineCurve(3, knots, poles);
+    REQUIRE(spline.has_value());
+    const Curve2d pcurve{*spline};
+    const Interval range{0.0, 1.0};
+    const auto certificate = CertifyDeviation(circle, sphere, pcurve, range, 1e-6);
+    REQUIRE(certificate.has_value());
+    CHECK(certificate->Bound >= SampledDeviation(circle, sphere, pcurve, range));
+    CHECK(certificate->Bound <= 1e-6);
+}
+
 TEST_CASE("certification refuses what it cannot bound", "[surface][certify]")
 {
     const Curve line{Line{Point3{}, Vec3{1.0, 0.0, 0.0}}};
