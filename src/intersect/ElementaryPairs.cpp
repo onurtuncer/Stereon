@@ -8,9 +8,9 @@
 module;
 
 // The contract anchor (docs/toolchain/gcc16-feature-probe.md).
+#include "Profiling.hpp"
 #include <Stereon/Core/Contracts.hpp>
 #include <Stereon/Core/Try.hpp>
-#include "Profiling.hpp"
 
 #include <algorithm>
 #include <array>
