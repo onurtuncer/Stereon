@@ -158,8 +158,9 @@ TEST_CASE("clipped fitted spherical circles preserve certified bounds", "[inters
     for (const bool swapped : {false, true}) {
         const Surface& a = swapped ? sphere : tilted;
         const Surface& b = swapped ? tilted : sphere;
-        const auto result = Intersect(a, swapped ? clip : Domain(tilted), b,
-                                      swapped ? Domain(tilted) : clip, ctx);
+        const auto boxA = swapped ? clip : Domain(tilted);
+        const auto boxB = swapped ? Domain(tilted) : clip;
+        const auto result = Intersect(a, boxA, b, boxB, ctx);
         REQUIRE(result.has_value());
         REQUIRE_FALSE(result->Branches.empty());
         for (const auto& branch : result->Branches) {
