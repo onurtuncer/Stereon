@@ -9,6 +9,7 @@ module;
 
 // The contract anchor (docs/toolchain/gcc16-feature-probe.md).
 #include <Stereon/Core/Contracts.hpp>
+#include "Profiling.hpp"
 
 #include <algorithm>
 #include <array>
@@ -1245,18 +1246,21 @@ struct SpanBounds {
                                                   const SurfaceTrace& s, const Interval& range,
                                                   const double target)
 {
+    STEREON_PROFILE_SCOPE("Deviation: subdivide");
     constexpr std::size_t SpanBudget = std::size_t{1} << 18;
     // The starting pieces, pushed last first so that the first is checked
     // first, as when the range was one piece.
     std::vector<double> cuts = BreaksWithin(c, p, range);
     cuts.insert(cuts.begin(), range.GetLower());
     cuts.push_back(range.GetUpper());
+    STEREON_PROFILE_COUNTER("Deviation starting spans", cuts.size() - 1);
     std::vector<Interval> work;
     for (std::size_t k = cuts.size() - 1; k > 0; --k) {
         work.emplace_back(cuts[k - 1], cuts[k]);
     }
     DeviationCertificate certificate;
-    for (std::size_t spans = 0; !work.empty(); ++spans) {
+    std::size_t spans = 0;
+    for (; !work.empty(); ++spans) {
         const Interval span = work.back();
         work.pop_back();
         const SpanBounds local = BoundsOver(c, p, s, span, target);
@@ -1267,12 +1271,20 @@ struct SpanBounds {
         }
         const double m = 0.5 * (span.GetLower() + span.GetUpper());
         if (local.Witness > target) {
+            STEREON_PROFILE_COUNTER("Deviation visited spans", spans + 1);
+            STEREON_PROFILE_COUNTER("Deviation accepted spans", certificate.Spans);
+            STEREON_PROFILE_COUNTER("Deviation split spans", spans - certificate.Spans);
+            STEREON_PROFILE_COUNTER("Deviation outcome", 1); // witnessed violation
             return Fail(ErrorCode::CertificationFailed,
                         "CertifyDeviation: at t = " + Number(m) + " the deviation is at least " +
                             Number(local.Witness) + " mm, above the target " + Number(target) +
                             " mm");
         }
         if (spans >= SpanBudget || !(span.GetLower() < m && m < span.GetUpper())) {
+            STEREON_PROFILE_COUNTER("Deviation visited spans", spans + 1);
+            STEREON_PROFILE_COUNTER("Deviation accepted spans", certificate.Spans);
+            STEREON_PROFILE_COUNTER("Deviation split spans", spans - certificate.Spans);
+            STEREON_PROFILE_COUNTER("Deviation outcome", spans >= SpanBudget ? 2 : 3);
             return Fail(ErrorCode::CertificationFailed,
                         "CertifyDeviation: over [" + Number(span.GetLower()) + ", " +
                             Number(span.GetUpper()) + "] the deviation is bounded by " +
@@ -1282,6 +1294,10 @@ struct SpanBounds {
         work.emplace_back(m, span.GetUpper());
         work.emplace_back(span.GetLower(), m);
     }
+    STEREON_PROFILE_COUNTER("Deviation visited spans", spans);
+    STEREON_PROFILE_COUNTER("Deviation accepted spans", certificate.Spans);
+    STEREON_PROFILE_COUNTER("Deviation split spans", spans - certificate.Spans);
+    STEREON_PROFILE_COUNTER("Deviation outcome", 0); // success
     return certificate;
 }
 
@@ -1444,6 +1460,7 @@ Result<DeviationCertificate> CertifyDeviation(const Curve& curve, const Surface&
                                               const Curve2d& pcurve, const Interval& range,
                                               const double target)
 {
+    STEREON_PROFILE_SCOPE("Deviation: full certificate");
     if (range.IsEmpty() || !range.IsBounded()) {
         return Fail(ErrorCode::InvalidInput, "CertifyDeviation: the range must be bounded");
     }
@@ -1470,6 +1487,7 @@ Result<DeviationCertificate> CertifyDeviation(const Curve& curve, const Surface&
     // witness against it.
     if (const std::optional<double> bound = ClosedFormBound(curve, surface, pcurve, range);
         bound && *bound <= target) {
+        STEREON_PROFILE_COUNTER("Deviation closed-form success", 1);
         return DeviationCertificate{*bound, 1};
     }
     return Bisect(*c, *p, *s, range, target);
