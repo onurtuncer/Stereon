@@ -343,6 +343,48 @@ TEST_CASE("spherical parallel certificate preserves fixed parameter corresponden
     }
 }
 
+/// Certify a fitted nonparallel spherical pcurve against an analytic tilted
+/// circle, including an independent pointwise residual check and a bad fit.
+TEST_CASE("fitted tilted spherical pcurves retain their deviation certificate",
+          "[surface][certify][sphere-fitted]")
+{
+    const Vec3 x{1.0, 0.0, 0.0};
+    const Vec3 y{0.0, 1.0, 0.0};
+    const double tilt = 0.3;
+    const double phase = 0.25;
+    const Vec3 tiltedY{0.0, std::cos(tilt), std::sin(tilt)};
+    const Vec3 radial = std::cos(phase) * x + std::sin(phase) * tiltedY;
+    const Vec3 tangent = -std::sin(phase) * x + std::cos(phase) * tiltedY;
+    const Curve circle{Circle{Point3{}, 2.0, radial, tangent}};
+    const Interval range{0.0, 1.0};
+    for (const bool rightHanded : {false, true}) {
+        const double sign = rightHanded ? 1.0 : -1.0;
+        const Surface sphere{Stereon::Sphere{Point3{}, 2.0, x, y, rightHanded}};
+        std::vector<Point2> samples;
+        for (int k = 0; k <= 128; ++k) {
+            const double angle = phase + static_cast<double>(k) / 128.0;
+            samples.emplace_back(std::atan2(std::cos(tilt) * std::sin(angle), std::cos(angle)),
+                                 sign * std::asin(std::sin(tilt) * std::sin(angle)));
+        }
+        const auto fit = Interpolate(samples, 3, Stereon::Parametrization::Uniform);
+        REQUIRE(fit.has_value());
+        const Curve2d pcurve{fit->Curve};
+        const auto certificate = CertifyDeviation(circle, sphere, pcurve, range, 1e-5);
+        REQUIRE(certificate.has_value());
+        CHECK(certificate->Bound >= SampledDeviation(circle, sphere, pcurve, range));
+        CHECK(certificate->Bound <= 1e-5);
+        for (Point2& uv : samples) {
+            uv.Y += 0.01;
+        }
+        const auto badFit = Interpolate(samples, 3, Stereon::Parametrization::Uniform);
+        REQUIRE(badFit.has_value());
+        const auto failed =
+            CertifyDeviation(circle, sphere, Curve2d{badFit->Curve}, range, 1e-5);
+        REQUIRE_FALSE(failed.has_value());
+        CHECK(failed.error().GetCode() == ErrorCode::CertificationFailed);
+    }
+}
+
 TEST_CASE("certification refuses what it cannot bound", "[surface][certify]")
 {
     const Curve line{Line{Point3{}, Vec3{1.0, 0.0, 0.0}}};
