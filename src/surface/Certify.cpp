@@ -1178,6 +1178,143 @@ Composed(const SurfaceJet& jet, const CurveJet<2>& q, const std::size_t from, co
     return g;
 }
 
+// --- Direct chart composition for ordinary fitted oval pcurves ----------
+
+/// The normalized spherical chart scaled along the three frame axes:
+/// C + X cos(v) cos(u) + Y cos(v) sin(u) + Z sin(v).
+/// The vectors include the actual surface radii and handedness.
+struct OvalResidualFrame {
+    IVec3 Center;
+    IVec3 X;
+    IVec3 Y;
+    IVec3 Z;
+};
+
+/// Select only trigonometric space curves on sphere/ellipsoid charts with
+/// continuous polynomial cubic pcurves and simple interior knots. Bisect
+/// already cuts at every knot. On each open span the higher derivatives
+/// of the pcurve vanish; continuity extends the proof to the endpoints.
+[[nodiscard]] std::optional<OvalResidualFrame>
+OvalResidualOf(const Curve& curve, const Surface& surface, const Curve2d& pcurve)
+{
+    if (curve.Target<Circle>() == nullptr && curve.Target<Ellipse>() == nullptr) {
+        return std::nullopt;
+    }
+    const auto* spline = pcurve.Target<BSplineCurve2d>();
+    if (spline == nullptr || spline->Degree != 3 || IsRational(*spline)) {
+        return std::nullopt;
+    }
+    const Interval domain = Domain(*spline);
+    for (std::size_t k = 1; k < spline->Knots.size(); ++k) {
+        const double t = spline->Knots[k];
+        if (domain.GetLower() < t && t < domain.GetUpper() && t == spline->Knots[k - 1]) {
+            return std::nullopt;
+        }
+    }
+    if (const Sphere* sphere = surface.Target<Sphere>()) {
+        const auto g = Enclosed(*sphere);
+        return OvalResidualFrame{ToVec(g.Center), g.Radius * g.XAxis, g.Radius * g.YAxis,
+                                 g.Radius * Axis(g)};
+    }
+    if (const Ellipsoid* ellipsoid = surface.Target<Ellipsoid>()) {
+        const auto g = Enclosed(*ellipsoid);
+        return OvalResidualFrame{ToVec(g.Center), g.A * g.XAxis, g.B * g.YAxis, g.C * Axis(g)};
+    }
+    return std::nullopt;
+}
+
+/// The direct chart proof uses a fifth-order residual polynomial and the
+/// enclosed sixth Taylor coefficient as its Lagrange/integral remainder.
+constexpr std::size_t OvalOrder = 6;
+using OvalSeries = std::array<IntervalScalar, OvalOrder + 1>;
+using OvalVectorSeries = std::array<IVec3, OvalOrder + 1>;
+
+/// Enclosed Taylor coefficients of sin(q) and cos(q), where q is cubic.
+/// q contains raw derivatives through order three. For each base point
+/// the recurrence follows sin(q)' = cos(q) q', cos(q)' = -sin(q) q'.
+/// With interval inputs it encloses those coefficients at every base
+/// point in the span, not just the midpoint.
+struct OvalTrigSeries {
+    OvalSeries Sin;
+    OvalSeries Cos;
+};
+
+[[nodiscard]] OvalTrigSeries OvalTrig(const std::array<IntervalScalar, 4>& q,
+                                      const std::size_t top)
+{
+    OvalTrigSeries r{};
+    r.Sin[0] = sin(q[0]);
+    r.Cos[0] = cos(q[0]);
+    const std::array derivative{q[1], q[2], q[3] * IntervalScalar{0.5}};
+    for (std::size_t n = 1; n <= top; ++n) {
+        IntervalScalar sn;
+        IntervalScalar cs;
+        for (std::size_t k = 1; k <= std::min(n, derivative.size()); ++k) {
+            sn = sn + derivative[k - 1] * r.Cos[n - k];
+            cs = cs - derivative[k - 1] * r.Sin[n - k];
+        }
+        const IntervalScalar divisor{static_cast<double>(n)};
+        r.Sin[n] = sn / divisor;
+        r.Cos[n] = cs / divisor;
+    }
+    return r;
+}
+
+/// Compose the actual chart along the shared parameter without the
+/// multivariate partial tensor. Product-to-sum combines u+v and u-v
+/// before enclosing their trigonometric coefficients, keeping that
+/// correlation. The resulting coefficients use the original chart's
+/// axes and radii (including a reflected frame).
+[[nodiscard]] OvalVectorSeries OvalComposed(const OvalResidualFrame& f, const CurveJet<2>& q,
+                                            const std::size_t top)
+{
+    std::array<IntervalScalar, 4> plus{};
+    std::array<IntervalScalar, 4> minus{};
+    std::array<IntervalScalar, 4> latitude{};
+    for (std::size_t k = 0; k < plus.size(); ++k) {
+        plus[k] = q[k].X + q[k].Y;
+        minus[k] = q[k].X - q[k].Y;
+        latitude[k] = q[k].Y;
+    }
+    const OvalTrigSeries a = OvalTrig(plus, top);
+    const OvalTrigSeries b = OvalTrig(minus, top);
+    const OvalTrigSeries v = OvalTrig(latitude, top);
+    const IntervalScalar half{0.5};
+    OvalVectorSeries g{};
+    for (std::size_t k = 0; k <= top; ++k) {
+        g[k] = (half * (a.Cos[k] + b.Cos[k])) * f.X +
+               (half * (a.Sin[k] + b.Sin[k])) * f.Y + v.Sin[k] * f.Z;
+    }
+    g[0] = g[0] + f.Center;
+    return g;
+}
+
+/// The conic and chart image expanded in the same variable s=t-m.
+/// Subtract coefficient vectors before bounding the residual. The conic
+/// derivatives repeat every four orders; the cubic pcurve's derivatives
+/// above order three are zero inside a knot span. Use a Horner enclosure
+/// of the residual polynomial plus the enclosed sixth coefficient times
+/// s^6, which is valid by Taylor's integral remainder on the span.
+[[nodiscard]] double OvalResidualBound(const OvalResidualFrame& frame, const SpanJets<3>& c,
+                                       const SpanJets<2>& p, const Interval& offset)
+{
+    const OvalVectorSeries at = OvalComposed(frame, p.AtMidpoint, OvalOrder - 1);
+    const OvalVectorSeries over = OvalComposed(frame, p.Over, OvalOrder);
+    const std::array<double, OvalOrder + 1> factorial{1, 1, 2, 6, 24, 120, 720};
+    const auto coefficient = [&](const IVec3& derivative, const std::size_t k) {
+        return derivative * (IntervalScalar{1.0} / IntervalScalar{factorial[k]});
+    };
+    const std::array<IVec3, OvalOrder> derivatives{
+        c.AtMidpoint[0], c.AtMidpoint[1], c.AtMidpoint[2], c.AtMidpoint[3],
+        -c.AtMidpoint[2], -c.AtMidpoint[3]};
+    const IntervalScalar s{offset};
+    IVec3 residual = coefficient(-c.Over[4], OvalOrder) - over[OvalOrder];
+    for (std::size_t k = OvalOrder; k-- > 0;) {
+        residual = coefficient(derivatives[k], k) - at[k] + s * residual;
+    }
+    return Length(residual).GetUpper();
+}
+
 /// What a span proves about |c(t) - S(p(t))| over it.
 struct SpanBounds {
     /// A bound over the whole span: the smaller of the mean-value form's and
@@ -1209,12 +1346,22 @@ struct SpanBounds {
 /// Bisect's seeding at the knots guarantees.
 [[nodiscard]] SpanBounds BoundsOver(const CurveTrace& c, const PcurveTrace& p,
                                     const SurfaceTrace& s, const Interval& span,
-                                    const double target)
+                                    const double target,
+                                    const OvalResidualFrame* oval)
 {
     constexpr auto order = static_cast<std::size_t>(TaylorOrder);
     const double m = 0.5 * (span.GetLower() + span.GetUpper());
     const SpanJets<3> curve = c.Jets(span);
     const SpanJets<2> pcurve = p.Jets(span);
+    const Interval offset = OffsetOver(span, m);
+    if (oval != nullptr && span.GetLower() < m && m < span.GetUpper()) {
+        const double upper = OvalResidualBound(*oval, curve, pcurve, offset);
+        if (std::isfinite(upper) && upper <= target) {
+            // An upper bound is sufficient; only the general path needs a
+            // lower witness when it cannot certify the whole span.
+            return {upper, 0.0};
+        }
+    }
     const CurveJet<3> curveAt = Coefficients(curve.AtMidpoint);
     const CurveJet<2> pcurveAt = Coefficients(pcurve.AtMidpoint);
     const SurfaceJet at = s.Jet(ToPoint(pcurveAt[0]), TaylorOrder - 1);
@@ -1224,7 +1371,6 @@ struct SpanBounds {
     const SurfaceJet over = s.Jet(ToPoint(pcurveOver[0]), TaylorOrder);
     const IVec3 slope = curveOver[1] - (over.Partial[1][0] * pcurveOver[1].X +
                                         over.Partial[0][1] * pcurveOver[1].Y);
-    const Interval offset = OffsetOver(span, m);
     SpanBounds bounds{Length(f0 + slope * IntervalScalar{offset}).GetUpper(),
                       Length(f0).GetLower()};
     if (bounds.Upper <= target || !s.HasTaylor) {
@@ -1282,7 +1428,8 @@ struct SpanBounds {
 /// the enclosures leads.
 [[nodiscard]] Result<DeviationCertificate> Bisect(const CurveTrace& c, const PcurveTrace& p,
                                                   const SurfaceTrace& s, const Interval& range,
-                                                  const double target)
+                                                  const double target,
+                                                  const OvalResidualFrame* oval)
 {
     constexpr std::size_t SpanBudget = std::size_t{1} << 18;
     // The starting pieces, pushed last first so that the first is checked
@@ -1298,7 +1445,7 @@ struct SpanBounds {
     for (std::size_t spans = 0; !work.empty(); ++spans) {
         const Interval span = work.back();
         work.pop_back();
-        const SpanBounds local = BoundsOver(c, p, s, span, target);
+        const SpanBounds local = BoundsOver(c, p, s, span, target, oval);
         if (local.Upper <= target) {
             certificate.Bound = std::max(certificate.Bound, local.Upper);
             ++certificate.Spans;
@@ -1641,7 +1788,8 @@ Result<DeviationCertificate> CertifyDeviation(const Curve& curve, const Surface&
         bound && *bound <= target) {
         return DeviationCertificate{*bound, 1};
     }
-    return Bisect(*c, *p, *s, range, target);
+    const auto oval = OvalResidualOf(curve, surface, pcurve);
+    return Bisect(*c, *p, *s, range, target, oval ? &*oval : nullptr);
 }
 
 namespace Detail {
