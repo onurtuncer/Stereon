@@ -445,6 +445,45 @@ template <typename G>
     }};
 }
 
+/// A sphere's mixed partials reuse the four quarter turns of its longitude
+/// and latitude enclosures. This is the same expression as Sphere::Eval and
+/// Sphere::Deriv, including the separate position expression and the
+/// handedness of its axis. Each trigonometric enclosure is computed once
+/// per jet, not once per mixed partial. The enclosure order and Taylor
+/// certificate are unchanged.
+[[nodiscard]] SurfaceTrace SurfaceOf(const BasicSphere<IntervalScalar>& g)
+{
+    return {[g](const IPoint2& uv, const int top) {
+        const IntervalScalar cu = Cos(uv.X);
+        const IntervalScalar su = Sin(uv.X);
+        const IntervalScalar cv = Cos(uv.Y);
+        const IntervalScalar sv = Sin(uv.Y);
+        const IVec3 axis = Axis(g);
+        std::array<IVec3, 4> radial{};
+        std::array<BasicCosSin<IntervalScalar>, 4> latitude{};
+        for (std::size_t k = 0; k < radial.size(); ++k) {
+            const auto n = static_cast<int>(k);
+            const BasicCosSin<IntervalScalar> longitude = QuarterTurned(cu, su, n);
+            radial[k] = longitude.Cos * g.XAxis + longitude.Sin * g.YAxis;
+            latitude[k] = QuarterTurned(cv, sv, n);
+        }
+        SurfaceJet jet{g.Center + g.Radius * (cv * radial[0] + sv * axis), {}};
+        for (int dv = 0; dv <= top; ++dv) {
+            const auto& v = latitude[static_cast<std::size_t>(dv % 4)];
+            const IntervalScalar around = g.Radius * v.Cos;
+            if (dv != 0) {
+                jet.Partial[0][static_cast<std::size_t>(dv)] =
+                    around * radial[0] + (g.Radius * v.Sin) * axis;
+            }
+            for (int du = 1; du + dv <= top; ++du) {
+                jet.Partial[static_cast<std::size_t>(du)][static_cast<std::size_t>(dv)] =
+                    around * radial[static_cast<std::size_t>(du % 4)];
+            }
+        }
+        return jet;
+    }};
+}
+
 // --- B-splines over spans ------------------------------------------------
 
 /// t - m for every t in the span, rounded outward: the differences of the
@@ -1140,6 +1179,144 @@ Composed(const SurfaceJet& jet, const CurveJet<2>& q, const std::size_t from, co
     return g;
 }
 
+// --- Direct chart composition for ordinary fitted oval pcurves ----------
+
+/// The normalized spherical chart scaled along the three frame axes:
+/// C + X cos(v) cos(u) + Y cos(v) sin(u) + Z sin(v).
+/// The vectors include the actual surface radii and handedness.
+struct OvalResidualFrame {
+    IVec3 Center;
+    IVec3 X;
+    IVec3 Y;
+    IVec3 Z;
+};
+
+/// Select only trigonometric space curves on sphere/ellipsoid charts with
+/// continuous polynomial cubic pcurves and simple interior knots. Bisect
+/// already cuts at every knot. On each open span the higher derivatives
+/// of the pcurve vanish; continuity extends the proof to the endpoints.
+[[nodiscard]] std::optional<OvalResidualFrame>
+OvalResidualOf(const Curve& curve, const Surface& surface, const Curve2d& pcurve)
+{
+    if (curve.Target<Circle>() == nullptr && curve.Target<Ellipse>() == nullptr) {
+        return std::nullopt;
+    }
+    const auto* spline = pcurve.Target<BSplineCurve2d>();
+    if (spline == nullptr || spline->Degree != 3 || IsRational(*spline)) {
+        return std::nullopt;
+    }
+    const Interval domain = Domain(*spline);
+    for (std::size_t k = 1; k < spline->Knots.size(); ++k) {
+        const double t = spline->Knots[k];
+        // STEREON-LINT-ALLOW(epsilon): exact knot multiplicity, not a tolerance
+        if (domain.GetLower() < t && t < domain.GetUpper() && t == spline->Knots[k - 1]) {
+            return std::nullopt;
+        }
+    }
+    if (const Sphere* sphere = surface.Target<Sphere>()) {
+        const auto g = Enclosed(*sphere);
+        return OvalResidualFrame{ToVec(g.Center), g.Radius * g.XAxis, g.Radius * g.YAxis,
+                                 g.Radius * Axis(g)};
+    }
+    if (const Ellipsoid* ellipsoid = surface.Target<Ellipsoid>()) {
+        const auto g = Enclosed(*ellipsoid);
+        return OvalResidualFrame{ToVec(g.Center), g.A * g.XAxis, g.B * g.YAxis, g.C * Axis(g)};
+    }
+    return std::nullopt;
+}
+
+/// The direct chart proof uses a fifth-order residual polynomial and the
+/// enclosed sixth Taylor coefficient as its Lagrange/integral remainder.
+constexpr std::size_t OvalOrder = 6;
+using OvalSeries = std::array<IntervalScalar, OvalOrder + 1>;
+using OvalVectorSeries = std::array<IVec3, OvalOrder + 1>;
+
+/// Enclosed Taylor coefficients of sin(q) and cos(q), where q is cubic.
+/// q contains raw derivatives through order three. For each base point
+/// the recurrence follows sin(q)' = cos(q) q', cos(q)' = -sin(q) q'.
+/// With interval inputs it encloses those coefficients at every base
+/// point in the span, not just the midpoint.
+struct OvalTrigSeries {
+    OvalSeries Sin;
+    OvalSeries Cos;
+};
+
+/// Enclose the sine and cosine Taylor series by the univariate recurrence.
+[[nodiscard]] OvalTrigSeries OvalTrig(const std::array<IntervalScalar, 4>& q, const std::size_t top)
+{
+    OvalTrigSeries r{};
+    r.Sin[0] = sin(q[0]);
+    r.Cos[0] = cos(q[0]);
+    const std::array derivative{q[1], q[2], q[3] * IntervalScalar{0.5}};
+    for (std::size_t n = 1; n <= top; ++n) {
+        IntervalScalar sn;
+        IntervalScalar cs;
+        for (std::size_t k = 1; k <= std::min(n, derivative.size()); ++k) {
+            sn = sn + derivative[k - 1] * r.Cos[n - k];
+            cs = cs - derivative[k - 1] * r.Sin[n - k];
+        }
+        const IntervalScalar divisor{static_cast<double>(n)};
+        r.Sin[n] = sn / divisor;
+        r.Cos[n] = cs / divisor;
+    }
+    return r;
+}
+
+/// Compose the actual chart along the shared parameter without the
+/// multivariate partial tensor. Product-to-sum combines u+v and u-v
+/// before enclosing their trigonometric coefficients, keeping that
+/// correlation. The resulting coefficients use the original chart's
+/// axes and radii (including a reflected frame).
+[[nodiscard]] OvalVectorSeries OvalComposed(const OvalResidualFrame& f, const CurveJet<2>& q,
+                                            const std::size_t top)
+{
+    std::array<IntervalScalar, 4> plus{};
+    std::array<IntervalScalar, 4> minus{};
+    std::array<IntervalScalar, 4> latitude{};
+    for (std::size_t k = 0; k < plus.size(); ++k) {
+        plus[k] = q[k].X + q[k].Y;
+        minus[k] = q[k].X - q[k].Y;
+        latitude[k] = q[k].Y;
+    }
+    const OvalTrigSeries a = OvalTrig(plus, top);
+    const OvalTrigSeries b = OvalTrig(minus, top);
+    const OvalTrigSeries v = OvalTrig(latitude, top);
+    const IntervalScalar half{0.5};
+    OvalVectorSeries g{};
+    for (std::size_t k = 0; k <= top; ++k) {
+        g[k] = (half * (a.Cos[k] + b.Cos[k])) * f.X + (half * (a.Sin[k] + b.Sin[k])) * f.Y +
+               v.Sin[k] * f.Z;
+    }
+    g[0] = g[0] + f.Center;
+    return g;
+}
+
+/// The conic and chart image expanded in the same variable s=t-m.
+/// Subtract coefficient vectors before bounding the residual. The conic
+/// derivatives repeat every four orders; the cubic pcurve's derivatives
+/// above order three are zero inside a knot span. Use a Horner enclosure
+/// of the residual polynomial plus the enclosed sixth coefficient times
+/// s^6, which is valid by Taylor's integral remainder on the span.
+[[nodiscard]] double OvalResidualBound(const OvalResidualFrame& frame, const SpanJets<3>& c,
+                                       const SpanJets<2>& p, const Interval& offset)
+{
+    const OvalVectorSeries at = OvalComposed(frame, p.AtMidpoint, OvalOrder - 1);
+    const OvalVectorSeries over = OvalComposed(frame, p.Over, OvalOrder);
+    const std::array<double, OvalOrder + 1> factorial{1, 1, 2, 6, 24, 120, 720};
+    const auto coefficient = [&](const IVec3& derivative, const std::size_t k) {
+        return derivative * (IntervalScalar{1.0} / IntervalScalar{factorial[k]});
+    };
+    const std::array<IVec3, OvalOrder> derivatives{c.AtMidpoint[0],  c.AtMidpoint[1],
+                                                   c.AtMidpoint[2],  c.AtMidpoint[3],
+                                                   -c.AtMidpoint[2], -c.AtMidpoint[3]};
+    const IntervalScalar s{offset};
+    IVec3 residual = coefficient(-c.Over[4], OvalOrder) - over[OvalOrder];
+    for (std::size_t k = OvalOrder; k-- > 0;) {
+        residual = coefficient(derivatives[k], k) - at[k] + s * residual;
+    }
+    return Length(residual).GetUpper();
+}
+
 /// What a span proves about |c(t) - S(p(t))| over it.
 struct SpanBounds {
     /// A bound over the whole span: the smaller of the mean-value form's and
@@ -1171,12 +1348,21 @@ struct SpanBounds {
 /// Bisect's seeding at the knots guarantees.
 [[nodiscard]] SpanBounds BoundsOver(const CurveTrace& c, const PcurveTrace& p,
                                     const SurfaceTrace& s, const Interval& span,
-                                    const double target)
+                                    const double target, const OvalResidualFrame* oval)
 {
     constexpr auto order = static_cast<std::size_t>(TaylorOrder);
     const double m = 0.5 * (span.GetLower() + span.GetUpper());
     const SpanJets<3> curve = c.Jets(span);
     const SpanJets<2> pcurve = p.Jets(span);
+    const Interval offset = OffsetOver(span, m);
+    if (oval != nullptr && span.GetLower() < m && m < span.GetUpper()) {
+        const double upper = OvalResidualBound(*oval, curve, pcurve, offset);
+        if (std::isfinite(upper) && upper <= target) {
+            // An upper bound is sufficient; only the general path needs a
+            // lower witness when it cannot certify the whole span.
+            return {upper, 0.0};
+        }
+    }
     const CurveJet<3> curveAt = Coefficients(curve.AtMidpoint);
     const CurveJet<2> pcurveAt = Coefficients(pcurve.AtMidpoint);
     const SurfaceJet at = s.Jet(ToPoint(pcurveAt[0]), TaylorOrder - 1);
@@ -1186,7 +1372,6 @@ struct SpanBounds {
     const SurfaceJet over = s.Jet(ToPoint(pcurveOver[0]), TaylorOrder);
     const IVec3 slope = curveOver[1] - (over.Partial[1][0] * pcurveOver[1].X +
                                         over.Partial[0][1] * pcurveOver[1].Y);
-    const Interval offset = OffsetOver(span, m);
     SpanBounds bounds{Length(f0 + slope * IntervalScalar{offset}).GetUpper(),
                       Length(f0).GetLower()};
     if (bounds.Upper <= target || !s.HasTaylor) {
@@ -1244,7 +1429,8 @@ struct SpanBounds {
 /// the enclosures leads.
 [[nodiscard]] Result<DeviationCertificate> Bisect(const CurveTrace& c, const PcurveTrace& p,
                                                   const SurfaceTrace& s, const Interval& range,
-                                                  const double target)
+                                                  const double target,
+                                                  const OvalResidualFrame* oval)
 {
     STEREON_PROFILE_SCOPE("Deviation: subdivide");
     constexpr std::size_t SpanBudget = std::size_t{1} << 18;
@@ -1263,7 +1449,7 @@ struct SpanBounds {
     for (; !work.empty(); ++spans) {
         const Interval span = work.back();
         work.pop_back();
-        const SpanBounds local = BoundsOver(c, p, s, span, target);
+        const SpanBounds local = BoundsOver(c, p, s, span, target, oval);
         if (local.Upper <= target) {
             certificate.Bound = std::max(certificate.Bound, local.Upper);
             ++certificate.Spans;
@@ -1306,8 +1492,8 @@ struct SpanBounds {
 /// A curve in space of the form K0 + Kc cos t + Ks sin t + Kt t, with each
 /// coefficient enclosed: what lines, circles and ellipses are, and what a
 /// plane composed with any of their plane forms is, and a cylinder composed
-/// with a ruling or a unit-speed turn, or a sphere along a parallel at
-/// unit longitude speed. The deviation of two such curves is
+/// with a ruling or a unit-speed turn, or other elementary surfaces along
+/// their eligible unit-speed chart sections. The deviation of two such curves is
 /// the same form in the coefficient differences, so a bound over a whole
 /// range needs no subdivision: the analytic identity the generic
 /// mean-value forms rediscover span by span (issue #155) is used directly.
@@ -1402,6 +1588,16 @@ struct PlaneTrigForm {
     return std::nullopt;
 }
 
+/// Rotate the coefficient vectors of K0 + U cos(theta) + V sin(theta)
+/// by the actual pcurve's phase and signed unit rate.
+[[nodiscard]] TrigForm UnitTurn(const IVec3& origin, const IVec3& u, const IVec3& v,
+                                const IntervalScalar& phase, const double sense)
+{
+    const IntervalScalar c = cos(phase);
+    const IntervalScalar s = sin(phase);
+    return {origin, c * u + s * v, IntervalScalar{sense} * (c * v - s * u), {}};
+}
+
 /// A sphere at constant latitude v0 along u = u0 + a t, a = +-1.
 /// Angle addition gives S(p(t)) = C + R sin(v0) A + Kc cos(t) + Ks sin(t),
 /// where Kc = R cos(v0) (cos(u0) X + sin(u0) Y) and
@@ -1424,6 +1620,86 @@ struct PlaneTrigForm {
         const IVec3 center = ToVector(s.Center) + (s.Radius * sin(v0)) * Axis(s);
         return TrigForm{center, radial, IntervalScalar{a} * turned, {}};
     }
+    if (a == 0.0 && (b == 1.0 || b == -1.0)) { // STEREON-LINT-ALLOW(epsilon): the exact form
+        const BasicSphere<IntervalScalar> s = Enclosed(sphere);
+        const IntervalScalar u0{line.Origin.X};
+        const IVec3 radial = s.Radius * (cos(u0) * s.XAxis + sin(u0) * s.YAxis);
+        return UnitTurn(ToVector(s.Center), radial, s.Radius * Axis(s),
+                        IntervalScalar{line.Origin.Y}, b);
+    }
+    return std::nullopt;
+}
+
+/// A cone at constant v is a parallel; at constant u its ruling is
+/// affine in v. The formula uses the cone's actual slant-height chart.
+[[nodiscard]] std::optional<TrigForm> OnCone(const Cone& cone, const Line2d& line)
+{
+    const double a = line.Direction.X;
+    const double b = line.Direction.Y;
+    const BasicCone<IntervalScalar> s = Enclosed(cone);
+    const IntervalScalar u0{line.Origin.X};
+    const IntervalScalar v0{line.Origin.Y};
+    const IntervalScalar sn = sin(s.SemiAngle);
+    const IntervalScalar cs = cos(s.SemiAngle);
+    const IVec3 axis = Axis(s);
+    const IntervalScalar radius = s.Radius + v0 * sn;
+    const IVec3 origin = ToVector(s.Origin) + (v0 * cs) * axis;
+    if ((a == 1.0 || a == -1.0) && b == 0.0) { // STEREON-LINT-ALLOW(epsilon): the exact form
+        return UnitTurn(origin, radius * s.XAxis, radius * s.YAxis, u0, a);
+    }
+    if (a == 0.0) { // STEREON-LINT-ALLOW(epsilon): the exact form
+        const IVec3 radial = cos(u0) * s.XAxis + sin(u0) * s.YAxis;
+        const IVec3 direction = IntervalScalar{b} * (sn * radial + cs * axis);
+        return TrigForm{origin + radius * radial, {}, {}, direction};
+    }
+    return std::nullopt;
+}
+
+/// A ring torus has parallel and meridian circles. Horn and spindle
+/// configurations retain the generic proof, including singular charts.
+[[nodiscard]] std::optional<TrigForm> OnTorus(const Torus& torus, const Line2d& line)
+{
+    if (torus.MajorRadius <= torus.MinorRadius) {
+        return std::nullopt;
+    }
+    const double a = line.Direction.X;
+    const double b = line.Direction.Y;
+    const BasicTorus<IntervalScalar> s = Enclosed(torus);
+    const IntervalScalar u0{line.Origin.X};
+    const IntervalScalar v0{line.Origin.Y};
+    const IVec3 axis = Axis(s);
+    if ((a == 1.0 || a == -1.0) && b == 0.0) { // STEREON-LINT-ALLOW(epsilon): the exact form
+        const IntervalScalar radius = s.MajorRadius + s.MinorRadius * cos(v0);
+        const IVec3 origin = ToVector(s.Center) + (s.MinorRadius * sin(v0)) * axis;
+        return UnitTurn(origin, radius * s.XAxis, radius * s.YAxis, u0, a);
+    }
+    if (a == 0.0 && (b == 1.0 || b == -1.0)) { // STEREON-LINT-ALLOW(epsilon): the exact form
+        const IVec3 radial = cos(u0) * s.XAxis + sin(u0) * s.YAxis;
+        return UnitTurn(ToVector(s.Center) + s.MajorRadius * radial, s.MinorRadius * radial,
+                        s.MinorRadius * axis, v0, b);
+    }
+    return std::nullopt;
+}
+
+/// Ellipsoid parallels and meridians are ellipses with their coefficient
+/// vectors determined by the fixed chart coordinate, not by projection.
+[[nodiscard]] std::optional<TrigForm> OnEllipsoid(const Ellipsoid& ellipsoid, const Line2d& line)
+{
+    const double a = line.Direction.X;
+    const double b = line.Direction.Y;
+    const BasicEllipsoid<IntervalScalar> s = Enclosed(ellipsoid);
+    const IntervalScalar u0{line.Origin.X};
+    const IntervalScalar v0{line.Origin.Y};
+    const IVec3 axis = s.C * Axis(s);
+    const IVec3 x = s.A * s.XAxis;
+    const IVec3 y = s.B * s.YAxis;
+    if ((a == 1.0 || a == -1.0) && b == 0.0) { // STEREON-LINT-ALLOW(epsilon): the exact form
+        const IntervalScalar latitude = cos(v0);
+        return UnitTurn(ToVector(s.Center) + sin(v0) * axis, latitude * x, latitude * y, u0, a);
+    }
+    if (a == 0.0 && (b == 1.0 || b == -1.0)) { // STEREON-LINT-ALLOW(epsilon): the exact form
+        return UnitTurn(ToVector(s.Center), cos(u0) * x + sin(u0) * y, axis, v0, b);
+    }
     return std::nullopt;
 }
 
@@ -1440,9 +1716,18 @@ struct PlaneTrigForm {
             return OnCylinder(*cylinder, *line);
         }
     }
-    if (const Sphere* sphere = surface.Target<Sphere>()) {
-        if (const Line2d* line = pcurve.Target<Line2d>()) {
+    if (const Line2d* line = pcurve.Target<Line2d>()) {
+        if (const Sphere* sphere = surface.Target<Sphere>()) {
             return OnSphere(*sphere, *line);
+        }
+        if (const Cone* cone = surface.Target<Cone>()) {
+            return OnCone(*cone, *line);
+        }
+        if (const Torus* torus = surface.Target<Torus>()) {
+            return OnTorus(*torus, *line);
+        }
+        if (const Ellipsoid* ellipsoid = surface.Target<Ellipsoid>()) {
+            return OnEllipsoid(*ellipsoid, *line);
         }
     }
     return std::nullopt;
@@ -1512,9 +1797,8 @@ Result<DeviationCertificate> CertifyDeviation(const Curve& curve, const Surface&
                     "B-splines on planes, cylinders, cones, spheres, tori, ellipsoids and "
                     "B-spline surfaces");
     }
-    // Analytic curves on a plane, on a cylinder along a ruling or a unit-speed
-    // turn, or on a sphere along a unit-speed parallel, have a bound over
-    // the whole range in one step; one
+    // Eligible analytic chart sections have a bound over the whole range
+    // in one step; one
     // that exceeds the target goes to the bisection, which can also find a
     // witness against it.
     if (const std::optional<double> bound = ClosedFormBound(curve, surface, pcurve, range);
@@ -1522,7 +1806,8 @@ Result<DeviationCertificate> CertifyDeviation(const Curve& curve, const Surface&
         STEREON_PROFILE_COUNTER("Deviation closed-form success", 1);
         return DeviationCertificate{*bound, 1};
     }
-    return Bisect(*c, *p, *s, range, target);
+    const auto oval = OvalResidualOf(curve, surface, pcurve);
+    return Bisect(*c, *p, *s, range, target, oval ? &*oval : nullptr);
 }
 
 namespace Detail {

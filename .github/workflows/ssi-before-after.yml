@@ -7,6 +7,9 @@ on:
   pull_request:
     paths:
       - 'src/surface/Certify.cpp'
+      - 'src/intersect/ElementaryPairs.cpp'
+      - 'src/intersect/OvalPcurve.hpp'
+      - 'src/intersect/Analytic.hpp'
       - '.github/workflows/ssi-before-after.yml'
 
 permissions:
