@@ -196,15 +196,20 @@ OvalInterpolant(const std::vector<OvalUv>& samples, const Interval& piece)
     return std::optional<Curve2d>{Curve2d(std::move(pcurve))};
 }
 
+/// A fitted pcurve and the certificate of that very curve over the fit range.
+struct CertifiedOvalFit {
+    Curve2d Pcurve;
+    DeviationCertificate Certificate;
+};
+
 /// The pcurve on the surface over a piece: samples doubled from 32 to 2^14
 /// until the interpolant is proved within half the Context's resolution of
 /// the surface along the conic. Past the budget, or at a sample on a pole,
 /// the conic passes within rounding of a pole of the chart, where its
 /// longitude turns by a half turn in no distance: IntersectionFailed.
-[[nodiscard]] inline Result<Curve2d> FittedOvalPcurve(const OvalChart& f, const Oval& o,
-                                                      const Curve& conic, const Surface& surface,
-                                                      const Interval& piece, const Context& ctx,
-                                                      const std::string_view handler)
+[[nodiscard]] inline Result<CertifiedOvalFit>
+FitCertifiedOvalPcurve(const OvalChart& f, const Oval& o, const Curve& conic, const Surface& surface,
+                       const Interval& piece, const Context& ctx, const std::string_view handler)
 {
     STEREON_PROFILE_SCOPE("SSI: fit and certify oval pcurve");
     const double target = 0.5 * ctx.GetResolution();
@@ -218,7 +223,7 @@ OvalInterpolant(const std::vector<OvalUv>& samples, const Interval& piece)
         const Result<DeviationCertificate> proved =
             CertifyDeviation(conic, surface, *pcurve, piece, target);
         if (proved) {
-            return *pcurve;
+            return CertifiedOvalFit{*pcurve, *proved};
         }
         if (proved.error().GetCode() != ErrorCode::CertificationFailed) {
             return std::unexpected(proved.error());
@@ -228,6 +233,17 @@ OvalInterpolant(const std::vector<OvalUv>& samples, const Interval& piece)
                 std::string(handler) +
                     ": the curve passes within rounding of a pole of the surface's chart, where "
                     "its pcurve has no longitude, and could not be certified (ADR-0009)");
+}
+
+/// Callers that do not carry a proof into branch construction keep the
+/// original curve-only interface and certify as before.
+[[nodiscard]] inline Result<Curve2d>
+FittedOvalPcurve(const OvalChart& f, const Oval& o, const Curve& conic, const Surface& surface,
+                 const Interval& piece, const Context& ctx, const std::string_view handler)
+{
+    STEREON_TRY(CertifiedOvalFit fit,
+                FitCertifiedOvalPcurve(f, o, conic, surface, piece, ctx, handler));
+    return std::move(fit.Pcurve);
 }
 
 } // namespace
