@@ -279,9 +279,9 @@ TEST_CASE("a circle through a pole of the tilted chart fails closed",
     CheckRefusedOrCertified(round, spheroid);
 }
 
-// A near-aligned but not exactly aligned sphere chart: the analytical
-// unit-turn candidate is within the existing half-resolution budget.
-// The visibly tilted control still requires the certified spline.
+/// A near-aligned but not exactly aligned sphere chart: the analytical
+/// unit-turn candidate is within the existing half-resolution budget.
+/// The visibly tilted control still requires the certified spline.
 TEST_CASE("regular nearly parallel sphere charts use a certified analytical pcurve",
           "[intersect][elementary][tilted-chart]")
 {
