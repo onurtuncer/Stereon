@@ -280,10 +280,16 @@ constexpr Interval Pi{0x1.921fb54442d18p+1, 0x1.921fb54442d19p+1};
 }
 
 /// Canonical longitude without crossing the positive-X seam.
-[[nodiscard]] std::optional<Interval> Longitude(const W& w)
+[[nodiscard]] std::optional<Interval> Longitude(const W& w, const OvalLongitudeChart chart)
 {
     const Interval x = w.X.Value;
     const Interval y = w.Y.Value;
+    if (chart == OvalLongitudeChart::SeamCentered) {
+        if (x.GetLower() > 0.0) {
+            return AtanRange(y / x);
+        }
+        return std::nullopt;
+    }
     if (y.GetLower() > 0.0) {
         return Pi / Interval{2.0} - AtanRange(x / y);
     }
@@ -315,9 +321,9 @@ constexpr Interval Pi{0x1.921fb54442d18p+1, 0x1.921fb54442d19p+1};
 
 /// Classify only when the entire interval image is proved inside or outside.
 [[nodiscard]] OvalClipKind Classify(const AnalyticOvalCoefficients& map, const Interval& range,
-                                    const Box2& box)
+                                    const Box2& box, const OvalLongitudeChart chart)
 {
-    const auto jet = EncloseAnalyticOval(map, range);
+    const auto jet = EncloseAnalyticOval(map, range, chart);
     if (!jet) {
         return OvalClipKind::Unresolved;
     }
@@ -364,7 +370,8 @@ std::optional<AnalyticOvalProof> ProveAnalyticOval(const Curve& curve, const Sur
 }
 
 std::optional<AnalyticOvalJet> EncloseAnalyticOval(const AnalyticOvalCoefficients& map,
-                                                   const Interval& range)
+                                                    const Interval& range,
+                                                    const OvalLongitudeChart chart)
 {
     constexpr double maxAngle = 16.0;
     if (!Safe(map.Constant) || !Safe(map.Cosine) || !Safe(map.Sine) || range.IsEmpty() ||
@@ -380,7 +387,7 @@ std::optional<AnalyticOvalJet> EncloseAnalyticOval(const AnalyticOvalCoefficient
     const W tangent = c * b - s * a;
     const Interval local = Norm2(Horizontal(w));
     const double lower = std::max(local.GetLower(), RadialLower(d, a, b));
-    const auto u = Longitude(w);
+    const auto u = Longitude(w, chart);
     if (!(lower > 0.0 && lower <= local.GetUpper()) || !u) {
         return std::nullopt;
     }
@@ -394,9 +401,30 @@ std::optional<AnalyticOvalJet> EncloseAnalyticOval(const AnalyticOvalCoefficient
     return ChartJet(w, tangent, *u, radial2, total);
 }
 
+std::optional<AnalyticOvalSample> EvaluateAnalyticOval(const AnalyticOvalCoefficients& map,
+                                                      const double parameter,
+                                                      const OvalLongitudeChart chart)
+{
+    if (!std::isfinite(parameter)) {
+        return std::nullopt;
+    }
+    const auto jet = EncloseAnalyticOval(map, Interval{parameter}, chart);
+    if (!jet || !jet->Value.X.IsBounded() || !jet->Value.Y.IsBounded() ||
+        !jet->AlongU.IsBounded() || !jet->AlongV.IsBounded()) {
+        return std::nullopt;
+    }
+    const Point2 value{Midpoint(jet->Value.X), Midpoint(jet->Value.Y)};
+    const Vec2 tangent{Midpoint(jet->AlongU), Midpoint(jet->AlongV)};
+    if (!Contains(jet->Value.X, value.X) || !Contains(jet->Value.Y, value.Y) ||
+        !Contains(jet->AlongU, tangent.X) || !Contains(jet->AlongV, tangent.Y)) {
+        return std::nullopt;
+    }
+    return AnalyticOvalSample{value, tangent, *jet};
+}
+
 OvalClipResult ClipAnalyticOval(const AnalyticOvalCoefficients& map, const Interval& range,
                                const Box2& box, const double parameterWidth,
-                               const std::size_t budget)
+                               const std::size_t budget, const OvalLongitudeChart chart)
 {
     OvalClipResult result{{}, true};
     if (range.IsEmpty()) {
@@ -411,7 +439,7 @@ OvalClipResult ClipAnalyticOval(const AnalyticOvalCoefficients& map, const Inter
         const Interval span = work.back();
         work.pop_back();
         const OvalClipKind kind =
-            visited < budget ? Classify(map, span, box) : OvalClipKind::Unresolved;
+            visited < budget ? Classify(map, span, box, chart) : OvalClipKind::Unresolved;
         const double mid = Midpoint(span);
         if (kind == OvalClipKind::Unresolved && visited < budget &&
             Width(span) > parameterWidth && span.GetLower() < mid && mid < span.GetUpper()) {

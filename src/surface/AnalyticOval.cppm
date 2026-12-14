@@ -60,10 +60,30 @@ struct AnalyticOvalJet {
     Interval AlongV;
 };
 
-/// Enclose the mathematical chart on a bounded parameter interval, in
-/// the canonical longitude chart. No result across an uncertain seam.
+/// Canonical longitude uses [0, 2*pi]. SeamCentered uses the signed local
+/// chart (-pi/2, pi/2), only when positive X is proved on the whole span.
+/// The latter is a lift, not a canonical parameter on a trimmed surface.
+enum class OvalLongitudeChart { Canonical, SeamCentered };
+
+/// Enclose the mathematical chart on a bounded parameter interval.
+/// Refuse if the selected chart's regularity cannot be proved.
 [[nodiscard]] std::optional<AnalyticOvalJet>
-EncloseAnalyticOval(const AnalyticOvalCoefficients& map, const Interval& range);
+EncloseAnalyticOval(const AnalyticOvalCoefficients& map, const Interval& range,
+                    OvalLongitudeChart chart = OvalLongitudeChart::Canonical);
+
+/// Reference binary64 evaluator. The enclosure accounts for the returned
+/// coordinates and derivatives; it is not yet a spatial fit certificate.
+struct AnalyticOvalSample {
+    Point2 Value;
+    Vec2 Tangent;
+    AnalyticOvalJet Enclosure;
+};
+
+/// Select finite representatives inside certified point-interval enclosures.
+/// No unchecked libm angle evaluation and no ambiguous chart switch.
+[[nodiscard]] std::optional<AnalyticOvalSample>
+EvaluateAnalyticOval(const AnalyticOvalCoefficients& map, double parameter,
+                     OvalLongitudeChart chart = OvalLongitudeChart::Canonical);
 
 enum class OvalClipKind { Inside, Outside, Unresolved };
 
@@ -84,6 +104,7 @@ struct OvalClipResult {
 /// robust clipping path. No partial partition is published as an SSI.
 [[nodiscard]] OvalClipResult ClipAnalyticOval(const AnalyticOvalCoefficients& map,
                                               const Interval& range, const Box2& box,
-                                              double parameterWidth, std::size_t budget);
+                                              double parameterWidth, std::size_t budget,
+                                              OvalLongitudeChart chart = OvalLongitudeChart::Canonical);
 
 } // namespace Stereon::Detail

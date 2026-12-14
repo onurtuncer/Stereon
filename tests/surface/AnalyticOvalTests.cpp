@@ -118,3 +118,33 @@ TEST_CASE("native oval clipping encloses box crossings with explicit fallback",
     REQUIRE(exhausted.Spans.size() == 1);
     CHECK(exhausted.Spans.front().Kind == OvalClipKind::Unresolved);
 }
+
+/// A signed local lift crosses the positive-X seam without claiming a
+/// continuous canonical longitude. The original canonical refusal remains.
+TEST_CASE("oval local seam chart and binary64 samples remain enclosed", "[surface][oval-proof]")
+{
+    const auto proof = ProveAnalyticOval(equator, target);
+    REQUIRE(proof.has_value());
+    constexpr auto chart = OvalLongitudeChart::SeamCentered;
+    const Interval range{-0.1, 0.1};
+    CHECK_FALSE(EncloseAnalyticOval(proof->Map, range).has_value());
+    const auto jet = EncloseAnalyticOval(proof->Map, range, chart);
+    REQUIRE(jet.has_value());
+    CHECK(Contains(jet->Value.X, range));
+    CHECK(Contains(jet->Value.Y, 0.0));
+    CHECK(Contains(jet->AlongU, 1.0));
+    for (int i = -10; i <= 10; ++i) {
+        const double parameter = static_cast<double>(i) / 100.0;
+        const auto sample = EvaluateAnalyticOval(proof->Map, parameter, chart);
+        REQUIRE(sample.has_value());
+        CHECK(Contains(sample->Enclosure.Value.X, parameter));
+        CHECK(Contains(sample->Enclosure.Value.X, sample->Value.X));
+        CHECK(Contains(sample->Enclosure.Value.Y, sample->Value.Y));
+        CHECK(Contains(sample->Enclosure.AlongU, sample->Tangent.X));
+        CHECK(Contains(sample->Enclosure.AlongV, sample->Tangent.Y));
+        CHECK(std::abs(sample->Value.X - parameter) < 1e-12);
+    }
+    const Box2 box{Interval{-0.2, 0.2}, Interval{-0.1, 0.1}};
+    CHECK(ClipAnalyticOval(proof->Map, range, box, 1e-5, 64, chart).Complete);
+    CHECK_FALSE(EncloseAnalyticOval(proof->Map, Interval{1.5, 1.7}, chart).has_value());
+}

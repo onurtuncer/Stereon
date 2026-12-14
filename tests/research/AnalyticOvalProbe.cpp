@@ -60,8 +60,7 @@ int main()
         if (!std::cin) {
             return 2;
         }
-        const auto proof =
-            ProveAnalyticOval(data, target, overrideMap != 0 ? &stored : nullptr);
+        const auto proof = ProveAnalyticOval(data, target, overrideMap != 0 ? &stored : nullptr);
         if (!proof) {
             std::cout << "fallback\n";
             continue;
