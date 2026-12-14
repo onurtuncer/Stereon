@@ -1345,8 +1345,8 @@ struct SpanBounds {
 /// A curve in space of the form K0 + Kc cos t + Ks sin t + Kt t, with each
 /// coefficient enclosed: what lines, circles and ellipses are, and what a
 /// plane composed with any of their plane forms is, and a cylinder composed
-/// with a ruling or a unit-speed turn, or a sphere along a parallel at
-/// unit longitude speed. The deviation of two such curves is
+/// with a ruling or a unit-speed turn, or other elementary surfaces along
+/// their eligible unit-speed chart sections. The deviation of two such curves is
 /// the same form in the coefficient differences, so a bound over a whole
 /// range needs no subdivision: the analytic identity the generic
 /// mean-value forms rediscover span by span (issue #155) is used directly.
@@ -1441,6 +1441,16 @@ struct PlaneTrigForm {
     return std::nullopt;
 }
 
+/// Rotate the coefficient vectors of K0 + U cos(theta) + V sin(theta)
+/// by the actual pcurve's phase and signed unit rate.
+[[nodiscard]] TrigForm UnitTurn(const IVec3& origin, const IVec3& u, const IVec3& v,
+                                const IntervalScalar& phase, const double sense)
+{
+    const IntervalScalar c = cos(phase);
+    const IntervalScalar s = sin(phase);
+    return {origin, c * u + s * v, IntervalScalar{sense} * (c * v - s * u), {}};
+}
+
 /// A sphere at constant latitude v0 along u = u0 + a t, a = +-1.
 /// Angle addition gives S(p(t)) = C + R sin(v0) A + Kc cos(t) + Ks sin(t),
 /// where Kc = R cos(v0) (cos(u0) X + sin(u0) Y) and
@@ -1463,6 +1473,86 @@ struct PlaneTrigForm {
         const IVec3 center = ToVector(s.Center) + (s.Radius * sin(v0)) * Axis(s);
         return TrigForm{center, radial, IntervalScalar{a} * turned, {}};
     }
+    if (a == 0.0 && (b == 1.0 || b == -1.0)) { // STEREON-LINT-ALLOW(epsilon): the exact form
+        const BasicSphere<IntervalScalar> s = Enclosed(sphere);
+        const IntervalScalar u0{line.Origin.X};
+        const IVec3 radial = s.Radius * (cos(u0) * s.XAxis + sin(u0) * s.YAxis);
+        return UnitTurn(ToVector(s.Center), radial, s.Radius * Axis(s),
+                        IntervalScalar{line.Origin.Y}, b);
+    }
+    return std::nullopt;
+}
+
+/// A cone at constant v is a parallel; at constant u its ruling is
+/// affine in v. The formula uses the cone's actual slant-height chart.
+[[nodiscard]] std::optional<TrigForm> OnCone(const Cone& cone, const Line2d& line)
+{
+    const double a = line.Direction.X;
+    const double b = line.Direction.Y;
+    const BasicCone<IntervalScalar> s = Enclosed(cone);
+    const IntervalScalar u0{line.Origin.X};
+    const IntervalScalar v0{line.Origin.Y};
+    const IntervalScalar sn = sin(s.SemiAngle);
+    const IntervalScalar cs = cos(s.SemiAngle);
+    const IVec3 axis = Axis(s);
+    const IntervalScalar radius = s.Radius + v0 * sn;
+    const IVec3 origin = ToVector(s.Origin) + (v0 * cs) * axis;
+    if ((a == 1.0 || a == -1.0) && b == 0.0) { // STEREON-LINT-ALLOW(epsilon): the exact form
+        return UnitTurn(origin, radius * s.XAxis, radius * s.YAxis, u0, a);
+    }
+    if (a == 0.0) { // STEREON-LINT-ALLOW(epsilon): the exact form
+        const IVec3 radial = cos(u0) * s.XAxis + sin(u0) * s.YAxis;
+        const IVec3 direction = IntervalScalar{b} * (sn * radial + cs * axis);
+        return TrigForm{origin + radius * radial, {}, {}, direction};
+    }
+    return std::nullopt;
+}
+
+/// A ring torus has parallel and meridian circles. Horn and spindle
+/// configurations retain the generic proof, including singular charts.
+[[nodiscard]] std::optional<TrigForm> OnTorus(const Torus& torus, const Line2d& line)
+{
+    if (torus.MajorRadius <= torus.MinorRadius) {
+        return std::nullopt;
+    }
+    const double a = line.Direction.X;
+    const double b = line.Direction.Y;
+    const BasicTorus<IntervalScalar> s = Enclosed(torus);
+    const IntervalScalar u0{line.Origin.X};
+    const IntervalScalar v0{line.Origin.Y};
+    const IVec3 axis = Axis(s);
+    if ((a == 1.0 || a == -1.0) && b == 0.0) { // STEREON-LINT-ALLOW(epsilon): the exact form
+        const IntervalScalar radius = s.MajorRadius + s.MinorRadius * cos(v0);
+        const IVec3 origin = ToVector(s.Center) + (s.MinorRadius * sin(v0)) * axis;
+        return UnitTurn(origin, radius * s.XAxis, radius * s.YAxis, u0, a);
+    }
+    if (a == 0.0 && (b == 1.0 || b == -1.0)) { // STEREON-LINT-ALLOW(epsilon): the exact form
+        const IVec3 radial = cos(u0) * s.XAxis + sin(u0) * s.YAxis;
+        return UnitTurn(ToVector(s.Center) + s.MajorRadius * radial, s.MinorRadius * radial,
+                        s.MinorRadius * axis, v0, b);
+    }
+    return std::nullopt;
+}
+
+/// Ellipsoid parallels and meridians are ellipses with their coefficient
+/// vectors determined by the fixed chart coordinate, not by projection.
+[[nodiscard]] std::optional<TrigForm> OnEllipsoid(const Ellipsoid& ellipsoid, const Line2d& line)
+{
+    const double a = line.Direction.X;
+    const double b = line.Direction.Y;
+    const BasicEllipsoid<IntervalScalar> s = Enclosed(ellipsoid);
+    const IntervalScalar u0{line.Origin.X};
+    const IntervalScalar v0{line.Origin.Y};
+    const IVec3 axis = s.C * Axis(s);
+    const IVec3 x = s.A * s.XAxis;
+    const IVec3 y = s.B * s.YAxis;
+    if ((a == 1.0 || a == -1.0) && b == 0.0) { // STEREON-LINT-ALLOW(epsilon): the exact form
+        const IntervalScalar latitude = cos(v0);
+        return UnitTurn(ToVector(s.Center) + sin(v0) * axis, latitude * x, latitude * y, u0, a);
+    }
+    if (a == 0.0 && (b == 1.0 || b == -1.0)) { // STEREON-LINT-ALLOW(epsilon): the exact form
+        return UnitTurn(ToVector(s.Center), cos(u0) * x + sin(u0) * y, axis, v0, b);
+    }
     return std::nullopt;
 }
 
@@ -1479,9 +1569,18 @@ struct PlaneTrigForm {
             return OnCylinder(*cylinder, *line);
         }
     }
-    if (const Sphere* sphere = surface.Target<Sphere>()) {
-        if (const Line2d* line = pcurve.Target<Line2d>()) {
+    if (const Line2d* line = pcurve.Target<Line2d>()) {
+        if (const Sphere* sphere = surface.Target<Sphere>()) {
             return OnSphere(*sphere, *line);
+        }
+        if (const Cone* cone = surface.Target<Cone>()) {
+            return OnCone(*cone, *line);
+        }
+        if (const Torus* torus = surface.Target<Torus>()) {
+            return OnTorus(*torus, *line);
+        }
+        if (const Ellipsoid* ellipsoid = surface.Target<Ellipsoid>()) {
+            return OnEllipsoid(*ellipsoid, *line);
         }
     }
     return std::nullopt;
@@ -1551,9 +1650,8 @@ Result<DeviationCertificate> CertifyDeviation(const Curve& curve, const Surface&
                     "B-splines on planes, cylinders, cones, spheres, tori, ellipsoids and "
                     "B-spline surfaces");
     }
-    // Analytic curves on a plane, on a cylinder along a ruling or a unit-speed
-    // turn, or on a sphere along a unit-speed parallel, have a bound over
-    // the whole range in one step; one
+    // Eligible analytic chart sections have a bound over the whole range
+    // in one step; one
     // that exceeds the target goes to the bisection, which can also find a
     // witness against it.
     if (const std::optional<double> bound = ClosedFormBound(curve, surface, pcurve, range);
