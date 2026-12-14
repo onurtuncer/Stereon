@@ -56,6 +56,21 @@ The native entry points have distinct proof obligations:
   and bisection; unproved spans remain explicitly unresolved at the
   width or work limit. Only a complete partition has no unresolved spans.
 
+Production analytical candidate
+-------------------------------
+
+For a fitted circle side covering a complete canonical sphere or ellipsoid
+chart, ``TryAnalyticParallel`` first attempts the normalized analytic oval
+proof and a regular midpoint. ``CanonicalParallel`` constructs a unit-turn
+``Line2d`` with a phase constrained by the existing seam piece. Both
+endpoints must be in the canonical longitude interval. The actual stored
+line is independently accepted by ``TryClosedFormDeviation`` at half the
+context resolution; its certificate is reused only for that immutable
+curve and subranges. The normalized-map bound alone cannot certify a line.
+If any guard or coefficient proof refuses, the original certified spline
+path runs. Trimmed charts, general nonlinear pcurves and pole crossings
+are not newly supported by this fast path.
+
 Implementation notes
 --------------------
 

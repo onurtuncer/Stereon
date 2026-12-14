@@ -1179,6 +1179,14 @@ private:
     if (!side.Fitted) {
         return CircleSideCurve{PieceCurve(side.Line, piece)};
     }
+    // Trimmed charts keep the original clipping representation. The
+    // analytical attempt is limited to a complete canonical chart.
+    if (Contains(side.Box->X, Interval{0.0, CirclePeriod}) &&
+        Contains(side.Box->Y, Interval{-SpherePoleLatitude, SpherePoleLatitude})) {
+        if (auto fit = TryAnalyticParallel(Curve(circle), *side.Erased, piece, ctx)) {
+            return CircleSideCurve{std::move(*fit), circle, *side.Erased, piece};
+        }
+    }
     STEREON_TRY(CertifiedOvalFit fit,
                 FitCertifiedOvalPcurve(OvalChartOf(*side.Geometry), OvalOf(circle), Curve(circle),
                                        *side.Erased, piece, ctx, "Intersect"));
