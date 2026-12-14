@@ -1148,7 +1148,8 @@ public:
     /// Reuse only for identical operands, a subset of the proved interval
     /// and an adequate bound. Otherwise run the original certifier.
     [[nodiscard]] Result<DeviationCertificate> Prove(const Circle& circle, const Surface& surface,
-                                                     const Interval& range, const double target) const
+                                                     const Interval& range,
+                                                     const double target) const
     {
         if (Proof_ && Proof_->Geometry == circle && Proof_->On == &surface &&
             Contains(Proof_->Range, range) && Proof_->Certificate.Bound <= target) {
