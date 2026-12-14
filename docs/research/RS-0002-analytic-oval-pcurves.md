@@ -140,3 +140,27 @@ the existing fitted pcurve representation.
 Open. No native prototype or speedup is claimed by this specification.
 PR #401 is a separate implementation of direct common-parameter residual
 certification of existing cubic pcurves; it does not eliminate fitting.
+
+## Prototype evidence, 2026-12-13
+
+`python3 tools/analytic_oval_certificate.py` passed nine local cases, with
+257 independent 90-digit Decimal normalized-chart samples for each of
+the seven cases with finite bounds. The committed source blob is
+`201e4ee42eed249514c0f86cd36cee17681f959c` (identical to the locally
+executed source). Equator and translated/reflected skew-frame fixtures
+have exact zero mathematical residual; the non-binary latitude and
+tilted-section bounds are approximately 3.85e-17 at target 1e-9.
+Displacement and deliberately altered phase/amplitude exceed the target;
+pole contact and singular frame fall back.
+
+Unlike an exact inverse alone, this oracle also verifies the rounded
+stored coefficients: it adds a bound on the mismatch between the conic
+and F w to the normalized-map residual. All arithmetic of the proof is
+rational, with integer square-root enclosures. Whole-turn radial
+positivity is conservative, and may refuse a safe subrange. The reference
+takes supplied frame and conic coefficient vectors as exact stored data;
+the C++ port must enclose coefficient construction from the original
+surface/curve fields, and account for rounded chart evaluation. No
+atan2/longitude-lift proof, clipping or public pcurve type is implemented.
+This is the first mathematical reference evidence, not a native GREEN
+or OCCT speed qualification. Decision remains Open.

@@ -22,9 +22,24 @@ Method references: :cite:p:`moore2009interval,snyder1992interval,piegl1997nurbs`
 
 Detailed treatment: :doc:`/intersection`.
 
+Experimental analytic chart proof (RS-0002)
+--------------------------------------------
+
+The exact-rational reference in ``tools/analytic_oval_certificate.py``
+computes the five coefficients of the squared norm of the stored chart
+map. It bounds the residual from normalization and separately bounds the
+difference between the stored chart coefficients and the original conic.
+A strictly positive radial lower bound is required. Exact rational
+arithmetic and integer square-root bounds make this a reference oracle,
+not a production performance measurement. The mathematical map is
+qualified separately from the rounded evaluator, seam lift, clipping
+and spline materialization; none of these latter contracts is proved by
+this prototype.
+
 Implementation notes
 --------------------
 
 .. algorithm-sources::
    src/surface/Certify.cpp
    src/surface/Certify.cppm
+   tools/analytic_oval_certificate.py
