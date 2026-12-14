@@ -1,0 +1,138 @@
+# SPDX-FileCopyrightText: 2026 Onur Tuncer and Stereon contributors
+# SPDX-License-Identifier: MPL-2.0
+#
+# Same-runner before/after diagnostic, independent of the release speed gate.
+name: SSI before-after evidence
+on:
+  pull_request:
+    paths:
+      - 'src/surface/Certify.cpp'
+      - '.github/workflows/ssi-before-after.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CMAKE_BUILD_PARALLEL_LEVEL: "4"
+
+jobs:
+  paired:
+    runs-on: ubuntu-24.04
+    container: gcc:16.2
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install tools
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends cmake ninja-build git python3
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Build baseline and candidate
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git worktree add --detach "$RUNNER_TEMP/ssi-base" "$BASE_SHA"
+          for tree in "$RUNNER_TEMP/ssi-base" "$GITHUB_WORKSPACE"; do
+            (cd "$tree" && cmake --preset bench -DSTEREON_WARNINGS_AS_ERRORS=ON -DSTEREON_ENABLE_PROFILING=OFF && cmake --build --preset bench --target stereon_bench)
+          done
+          mkdir -p build/ssi-comparison
+          {
+            echo "baseline=$BASE_SHA"
+            echo "candidate=$(git rev-parse HEAD)"
+            echo "compiler=$(g++ --version | head -1)"
+            echo "cpu=$(sed -n 's/^model name[[:space:]]*: //p' /proc/cpuinfo | head -1)"
+            echo "preset=bench; profiling disabled"
+          } | tee build/ssi-comparison/machine.txt
+      - name: Measure each fixture in both orders
+        run: |
+          set -euo pipefail
+          baseline="$RUNNER_TEMP/ssi-base/build/bench/bench/stereon_bench"
+          candidate="$GITHUB_WORKSPACE/build/bench/bench/stereon_bench"
+          for pass in 1 2; do
+            if [[ "$pass" = 1 ]]; then order=(baseline candidate); else order=(candidate baseline); fi
+            for pair in sphere-sphere cylinder-sphere; do
+              for revision in "${order[@]}"; do
+                STEREON_ATTRIBUTE_ANALYTIC_PAIR="$pair" "${!revision}" \
+                  --benchmark_filter='^Attribution/' --benchmark_min_time=0.01s \
+                  --benchmark_repetitions=3 --benchmark_out_format=json \
+                  --benchmark_out="build/ssi-comparison/$revision-$pair-$pass.json"
+              done
+            done
+          done
+      - name: Compare correctness and per-fixture medians
+        run: |
+          python3 - <<'PY'
+          import csv
+          import json
+          import math
+          import statistics
+          from pathlib import Path
+
+          root = Path("build/ssi-comparison")
+          units = {"ns": 1, "us": 1000, "ms": 1000000, "s": 1000000000}
+          counters = ("cases", "expected", "missed", "spurious", "inexact", "unresolved")
+          failures = counters[2:]
+          def load(revision, pair):
+              result = {}
+              for run in (1, 2):
+                  data = json.loads((root / f"{revision}-{pair}-{run}.json").read_text())
+                  seen = set()
+                  for row in data["benchmarks"]:
+                      if row.get("error_occurred"):
+                          raise RuntimeError(row)
+                      if row.get("aggregate_name") != "median":
+                          continue
+                      name = row["run_name"]
+                      if name in seen:
+                          raise RuntimeError(f"duplicate fixture: {name}")
+                      seen.add(name)
+                      counts = tuple(row[k] for k in counters)
+                      if any(row[k] != 0 for k in failures):
+                          raise RuntimeError(f"correctness counter failed: {name} {counts}")
+                      cpu_ns = row["cpu_time"] * units[row["time_unit"]]
+                      if not math.isfinite(cpu_ns) or cpu_ns <= 0:
+                          raise RuntimeError(f"invalid CPU time: {name}")
+                      result.setdefault(name, []).append((cpu_ns, counts))
+                  if not seen:
+                      raise RuntimeError(f"no fixture medians for {revision}/{pair}/{run}")
+              if any(len(v) != 2 or v[0][1] != v[1][1] for v in result.values()):
+                  raise RuntimeError(f"unstable fixture inventory or counts: {revision}/{pair}")
+              return {k: (statistics.median(x[0] for x in v), v[0][1]) for k, v in result.items()}
+
+          with (root / "comparison.csv").open("w", newline="") as f:
+              writer = csv.writer(f)
+              writer.writerow(["pair", "fixture", "baseline_cpu_ns", "candidate_cpu_ns", "speedup"])
+              for pair in ("sphere-sphere", "cylinder-sphere"):
+                  before, after = load("baseline", pair), load("candidate", pair)
+                  if before.keys() != after.keys():
+                      raise RuntimeError(f"fixture inventory changed: {pair}")
+                  rows = []
+                  for name, (old, counts) in before.items():
+                      new, new_counts = after[name]
+                      if counts != new_counts:
+                          raise RuntimeError(f"correctness counts changed: {name}")
+                      rows.append((old / new, name, old, new))
+                  rows.sort()
+                  for speedup, name, old, new in rows:
+                      writer.writerow([pair, name, old, new, speedup])
+                  print(f"{pair}: {len(rows)} fixtures, median speedup {statistics.median(r[0] for r in rows):.3f}x")
+                  print("Slowest candidate fixtures:")
+                  for speedup, name, old, new in sorted(rows, key=lambda r: r[3], reverse=True)[:5]:
+                      print(f"  {name}: {old:.1f} -> {new:.1f} ns ({speedup:.3f}x)")
+          PY
+      - name: Upload paired evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ssi-before-after-${{ github.sha }}
+          path: build/ssi-comparison/
+          if-no-files-found: warn

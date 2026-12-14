@@ -8,6 +8,7 @@
 module;
 
 // The contract anchor (docs/toolchain/gcc16-feature-probe.md).
+#include "Profiling.hpp"
 #include <Stereon/Core/Contracts.hpp>
 
 #include <cmath>
@@ -149,6 +150,7 @@ Result<SurfaceSurfaceIntersection> Intersect(const Surface& a, const Box2& domai
                                              const Surface& b, const Box2& domainB,
                                              const double tolerance, const Context& ctx)
 {
+    STEREON_PROFILE_SCOPE("SSI: dispatch and solve");
     if (a.IsEmpty() || b.IsEmpty()) {
         return Fail(ErrorCode::InvalidInput, "cannot intersect an empty surface");
     }

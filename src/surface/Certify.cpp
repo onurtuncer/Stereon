@@ -8,6 +8,7 @@
 module;
 
 // The contract anchor (docs/toolchain/gcc16-feature-probe.md).
+#include "Profiling.hpp"
 #include <Stereon/Core/Contracts.hpp>
 
 #include <algorithm>
@@ -1245,18 +1246,21 @@ struct SpanBounds {
                                                   const SurfaceTrace& s, const Interval& range,
                                                   const double target)
 {
+    STEREON_PROFILE_SCOPE("Deviation: subdivide");
     constexpr std::size_t SpanBudget = std::size_t{1} << 18;
     // The starting pieces, pushed last first so that the first is checked
     // first, as when the range was one piece.
     std::vector<double> cuts = BreaksWithin(c, p, range);
     cuts.insert(cuts.begin(), range.GetLower());
     cuts.push_back(range.GetUpper());
+    STEREON_PROFILE_COUNTER("Deviation starting spans", cuts.size() - 1);
     std::vector<Interval> work;
     for (std::size_t k = cuts.size() - 1; k > 0; --k) {
         work.emplace_back(cuts[k - 1], cuts[k]);
     }
     DeviationCertificate certificate;
-    for (std::size_t spans = 0; !work.empty(); ++spans) {
+    std::size_t spans = 0;
+    for (; !work.empty(); ++spans) {
         const Interval span = work.back();
         work.pop_back();
         const SpanBounds local = BoundsOver(c, p, s, span, target);
@@ -1267,12 +1271,20 @@ struct SpanBounds {
         }
         const double m = 0.5 * (span.GetLower() + span.GetUpper());
         if (local.Witness > target) {
+            STEREON_PROFILE_COUNTER("Deviation visited spans", spans + 1);
+            STEREON_PROFILE_COUNTER("Deviation accepted spans", certificate.Spans);
+            STEREON_PROFILE_COUNTER("Deviation split spans", spans - certificate.Spans);
+            STEREON_PROFILE_COUNTER("Deviation outcome", 1); // witnessed violation
             return Fail(ErrorCode::CertificationFailed,
                         "CertifyDeviation: at t = " + Number(m) + " the deviation is at least " +
                             Number(local.Witness) + " mm, above the target " + Number(target) +
                             " mm");
         }
         if (spans >= SpanBudget || !(span.GetLower() < m && m < span.GetUpper())) {
+            STEREON_PROFILE_COUNTER("Deviation visited spans", spans + 1);
+            STEREON_PROFILE_COUNTER("Deviation accepted spans", certificate.Spans);
+            STEREON_PROFILE_COUNTER("Deviation split spans", spans - certificate.Spans);
+            STEREON_PROFILE_COUNTER("Deviation outcome", spans >= SpanBudget ? 2 : 3);
             return Fail(ErrorCode::CertificationFailed,
                         "CertifyDeviation: over [" + Number(span.GetLower()) + ", " +
                             Number(span.GetUpper()) + "] the deviation is bounded by " +
@@ -1282,6 +1294,10 @@ struct SpanBounds {
         work.emplace_back(m, span.GetUpper());
         work.emplace_back(span.GetLower(), m);
     }
+    STEREON_PROFILE_COUNTER("Deviation visited spans", spans);
+    STEREON_PROFILE_COUNTER("Deviation accepted spans", certificate.Spans);
+    STEREON_PROFILE_COUNTER("Deviation split spans", spans - certificate.Spans);
+    STEREON_PROFILE_COUNTER("Deviation outcome", 0); // success
     return certificate;
 }
 
@@ -1290,7 +1306,8 @@ struct SpanBounds {
 /// A curve in space of the form K0 + Kc cos t + Ks sin t + Kt t, with each
 /// coefficient enclosed: what lines, circles and ellipses are, and what a
 /// plane composed with any of their plane forms is, and a cylinder composed
-/// with a ruling or a unit-speed turn. The deviation of two such curves is
+/// with a ruling or a unit-speed turn, or a sphere along a parallel at
+/// unit longitude speed. The deviation of two such curves is
 /// the same form in the coefficient differences, so a bound over a whole
 /// range needs no subdivision: the analytic identity the generic
 /// mean-value forms rediscover span by span (issue #155) is used directly.
@@ -1385,6 +1402,31 @@ struct PlaneTrigForm {
     return std::nullopt;
 }
 
+/// A sphere at constant latitude v0 along u = u0 + a t, a = +-1.
+/// Angle addition gives S(p(t)) = C + R sin(v0) A + Kc cos(t) + Ks sin(t),
+/// where Kc = R cos(v0) (cos(u0) X + sin(u0) Y) and
+/// Ks = a R cos(v0) (cos(u0) Y - sin(u0) X). Enclose the coefficients
+/// of the supplied pcurve, not the closest point of the implicit sphere.
+/// Other parameter rates or nonconstant latitude keep the generic proof.
+[[nodiscard]] std::optional<TrigForm> OnSphere(const Sphere& sphere, const Line2d& line)
+{
+    const double a = line.Direction.X;
+    const double b = line.Direction.Y;
+    if ((a == 1.0 || a == -1.0) && b == 0.0) { // STEREON-LINT-ALLOW(epsilon): the exact form
+        const BasicSphere<IntervalScalar> s = Enclosed(sphere);
+        const IntervalScalar u0{line.Origin.X};
+        const IntervalScalar v0{line.Origin.Y};
+        const IntervalScalar c = cos(u0);
+        const IntervalScalar n = sin(u0);
+        const IntervalScalar radius = s.Radius * cos(v0);
+        const IVec3 radial = radius * (c * s.XAxis + n * s.YAxis);
+        const IVec3 turned = radius * (c * s.YAxis - n * s.XAxis);
+        const IVec3 center = ToVector(s.Center) + (s.Radius * sin(v0)) * Axis(s);
+        return TrigForm{center, radial, IntervalScalar{a} * turned, {}};
+    }
+    return std::nullopt;
+}
+
 [[nodiscard]] std::optional<TrigForm> TrigFormOf(const Surface& surface, const Curve2d& pcurve)
 {
     if (const Plane* plane = surface.Target<Plane>()) {
@@ -1396,6 +1438,11 @@ struct PlaneTrigForm {
     if (const Cylinder* cylinder = surface.Target<Cylinder>()) {
         if (const Line2d* line = pcurve.Target<Line2d>()) {
             return OnCylinder(*cylinder, *line);
+        }
+    }
+    if (const Sphere* sphere = surface.Target<Sphere>()) {
+        if (const Line2d* line = pcurve.Target<Line2d>()) {
+            return OnSphere(*sphere, *line);
         }
     }
     return std::nullopt;
@@ -1444,6 +1491,7 @@ Result<DeviationCertificate> CertifyDeviation(const Curve& curve, const Surface&
                                               const Curve2d& pcurve, const Interval& range,
                                               const double target)
 {
+    STEREON_PROFILE_SCOPE("Deviation: full certificate");
     if (range.IsEmpty() || !range.IsBounded()) {
         return Fail(ErrorCode::InvalidInput, "CertifyDeviation: the range must be bounded");
     }
@@ -1464,12 +1512,14 @@ Result<DeviationCertificate> CertifyDeviation(const Curve& curve, const Surface&
                     "B-splines on planes, cylinders, cones, spheres, tori, ellipsoids and "
                     "B-spline surfaces");
     }
-    // Analytic curves on a plane, or on a cylinder along a ruling or a
-    // unit-speed turn, have a bound over the whole range in one step; one
+    // Analytic curves on a plane, on a cylinder along a ruling or a unit-speed
+    // turn, or on a sphere along a unit-speed parallel, have a bound over
+    // the whole range in one step; one
     // that exceeds the target goes to the bisection, which can also find a
     // witness against it.
     if (const std::optional<double> bound = ClosedFormBound(curve, surface, pcurve, range);
         bound && *bound <= target) {
+        STEREON_PROFILE_COUNTER("Deviation closed-form success", 1);
         return DeviationCertificate{*bound, 1};
     }
     return Bisect(*c, *p, *s, range, target);

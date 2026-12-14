@@ -32,6 +32,7 @@ on:
       - bench/convergence/**
       - bench/TopoBench.cpp
       - bench/IntersectBench.cpp
+      - src/surface/Certify.cpp
       - bench/IntersectCases.hpp
       - bench/BooleanBench.cpp
       - bench/Memory.*
