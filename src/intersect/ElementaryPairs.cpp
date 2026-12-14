@@ -1148,8 +1148,7 @@ public:
     /// Reuse only for identical operands, a subset of the proved interval
     /// and an adequate bound. Otherwise run the original certifier.
     [[nodiscard]] Result<DeviationCertificate> Prove(const Circle& circle, const Surface& surface,
-                                                      const Interval& range,
-                                                      const double target) const
+                                                     const Interval& range, const double target) const
     {
         if (Proof_ && Proof_->Geometry == circle && Proof_->On == &surface &&
             Contains(Proof_->Range, range) && Proof_->Certificate.Bound <= target) {
@@ -1188,19 +1187,18 @@ private:
 /// Assemble a clipped circle from the same pcurves that were proved during
 /// fitting. Exact or ineligible sides are certified normally. Publish only
 /// after both proofs succeed, preserving the branch's tolerance cause.
-[[nodiscard]] Result<void>
-KeepProvedCircle(SurfaceSurfaceIntersection& result, const Pair& p, const Circle& circle,
-                 const Meet& m, const CircleSideCurve& a, const CircleSideCurve& b,
-                 const Interval& span, const Context& ctx)
+[[nodiscard]] Result<void> KeepProvedCircle(SurfaceSurfaceIntersection& result, const Pair& p,
+                                            const Circle& circle, const Meet& m,
+                                            const CircleSideCurve& a, const CircleSideCurve& b,
+                                            const Interval& span, const Context& ctx)
 {
     STEREON_PROFILE_SCOPE("SSI: construct and certify branch");
     const double declared = m.Tangent ? p.Tolerance : 0.0;
     const double target = std::max(ctx.GetResolution(), declared);
     STEREON_TRY(const DeviationCertificate onA, a.Prove(circle, p.ErasedA, span, target));
     STEREON_TRY(const DeviationCertificate onB, b.Prove(circle, p.ErasedB, span, target));
-    IntersectionBranch branch =
-        m.Tangent ? Tangency(Curve(circle), a.Pcurve(), b.Pcurve(), span)
-                  : Crossing(Curve(circle), a.Pcurve(), b.Pcurve(), span);
+    IntersectionBranch branch = m.Tangent ? Tangency(Curve(circle), a.Pcurve(), b.Pcurve(), span)
+                                          : Crossing(Curve(circle), a.Pcurve(), b.Pcurve(), span);
     SetCertifiedBound(branch, onA, onB, ctx, declared);
     result.Branches.push_back(std::move(branch));
     return {};

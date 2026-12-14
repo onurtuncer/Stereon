@@ -1242,8 +1242,7 @@ struct OvalTrigSeries {
 };
 
 /// Enclose the sine and cosine Taylor series by the univariate recurrence.
-[[nodiscard]] OvalTrigSeries OvalTrig(const std::array<IntervalScalar, 4>& q,
-                                      const std::size_t top)
+[[nodiscard]] OvalTrigSeries OvalTrig(const std::array<IntervalScalar, 4>& q, const std::size_t top)
 {
     OvalTrigSeries r{};
     r.Sin[0] = sin(q[0]);
@@ -1285,8 +1284,8 @@ struct OvalTrigSeries {
     const IntervalScalar half{0.5};
     OvalVectorSeries g{};
     for (std::size_t k = 0; k <= top; ++k) {
-        g[k] = (half * (a.Cos[k] + b.Cos[k])) * f.X +
-               (half * (a.Sin[k] + b.Sin[k])) * f.Y + v.Sin[k] * f.Z;
+        g[k] = (half * (a.Cos[k] + b.Cos[k])) * f.X + (half * (a.Sin[k] + b.Sin[k])) * f.Y +
+               v.Sin[k] * f.Z;
     }
     g[0] = g[0] + f.Center;
     return g;
@@ -1307,9 +1306,8 @@ struct OvalTrigSeries {
     const auto coefficient = [&](const IVec3& derivative, const std::size_t k) {
         return derivative * (IntervalScalar{1.0} / IntervalScalar{factorial[k]});
     };
-    const std::array<IVec3, OvalOrder> derivatives{
-        c.AtMidpoint[0], c.AtMidpoint[1], c.AtMidpoint[2], c.AtMidpoint[3],
-        -c.AtMidpoint[2], -c.AtMidpoint[3]};
+    const std::array<IVec3, OvalOrder> derivatives{c.AtMidpoint[0], c.AtMidpoint[1], c.AtMidpoint[2],
+                                                 c.AtMidpoint[3], -c.AtMidpoint[2], -c.AtMidpoint[3]};
     const IntervalScalar s{offset};
     IVec3 residual = coefficient(-c.Over[4], OvalOrder) - over[OvalOrder];
     for (std::size_t k = OvalOrder; k-- > 0;) {

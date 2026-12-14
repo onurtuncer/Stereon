@@ -444,8 +444,8 @@ TEST_CASE("fitted ellipsoid chart residual encloses sampled deviation", "[surfac
         const Point3 center{12.0, -8.0, 4.0};
         const Surface ellipsoid{Stereon::Ellipsoid{center, 4.0, 3.0, 2.0, x, y, rightHanded}};
         const Vec3 minor{0.0, 3.0 * cs, sign * 2.0 * sn};
-        const Curve ellipse{Stereon::Ellipse{center, 4.0, Stereon::Length(minor), x,
-                                             Stereon::Normalized(minor)}};
+        const Curve ellipse{
+            Stereon::Ellipse{center, 4.0, Stereon::Length(minor), x, Stereon::Normalized(minor)}};
         std::vector<Point2> samples;
         for (int k = 0; k <= 64; ++k) {
             const double t = static_cast<double>(k) / 64.0;
