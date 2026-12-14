@@ -3,8 +3,11 @@
 
 module;
 
-#include <array>
+// GCC 16 requires a contract anchor in importing module implementation units.
+#include <Stereon/Core/Contracts.hpp>
+
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <optional>
@@ -68,8 +71,8 @@ using S = IntervalScalar;
     const Interval bb = Norm2(b);
     const Interval half{0.5};
     const Interval two{2.0};
-    return {Norm2(d) + half * (aa + bb), two * Dot(d, a).Value,
-            two * Dot(d, b).Value, half * (aa - bb), Dot(a, b).Value};
+    return {Norm2(d) + half * (aa + bb), two * Dot(d, a).Value, two * Dot(d, b).Value,
+            half * (aa - bb), Dot(a, b).Value};
 }
 
 /// Outward square root of a sum known mathematically nonnegative.
@@ -99,14 +102,13 @@ using S = IntervalScalar;
 }
 
 /// Three interval Cramer's-rule solves, then stored binary64 coefficients.
-[[nodiscard]] std::optional<AnalyticOvalCoefficients>
-ConstructMap(const std::array<W, 3>& f, const std::array<W, 3>& delta)
+[[nodiscard]] std::optional<AnalyticOvalCoefficients> ConstructMap(const std::array<W, 3>& f,
+                                                                 const std::array<W, 3>& delta)
 {
     const std::array rows{Cross(f[1], f[2]), Cross(f[2], f[0]), Cross(f[0], f[1])};
     const S det = Dot(f[0], rows[0]);
     constexpr double determinantFloor = 0x1p-100;
-    if (!(det.Value.GetLower() > determinantFloor ||
-          det.Value.GetUpper() < -determinantFloor)) {
+    if (!(det.Value.GetLower() > determinantFloor || det.Value.GetUpper() < -determinantFloor)) {
         return std::nullopt;
     }
     std::array<Vec3, 3> stored{};
@@ -122,9 +124,10 @@ ConstructMap(const std::array<W, 3>& f, const std::array<W, 3>& delta)
 }
 
 /// Prove both normalization residual and mismatch of rounded coefficients.
-[[nodiscard]] std::optional<AnalyticOvalProof>
-ProveMap(const std::array<W, 3>& f, const std::array<W, 3>& delta,
-         const AnalyticOvalCoefficients& map, const double target)
+[[nodiscard]] std::optional<AnalyticOvalProof> ProveMap(const std::array<W, 3>& f,
+                                                       const std::array<W, 3>& delta,
+                                                       const AnalyticOvalCoefficients& map,
+                                                       const double target)
 {
     if (!Safe(map.Constant) || !Safe(map.Cosine) || !Safe(map.Sine)) {
         return std::nullopt;
@@ -145,8 +148,7 @@ ProveMap(const std::array<W, 3>& f, const std::array<W, 3>& delta,
     const Interval normal = (Interval{abs0} + osc) / (Interval{1.0} + radius);
     const Interval frobenius = Sqrt(Norm2(f[0]) + Norm2(f[1]) + Norm2(f[2]));
     const Interval mismatch = Norm(delta[0] - ApplyFrame(f, d)) +
-                              Norm(delta[1] - ApplyFrame(f, a)) +
-                              Norm(delta[2] - ApplyFrame(f, b));
+                              Norm(delta[1] - ApplyFrame(f, a)) + Norm(delta[2] - ApplyFrame(f, b));
     const double bound = (mismatch + frobenius * normal).GetUpper();
     if (!std::isfinite(bound) || bound > target) {
         return std::nullopt;
@@ -155,9 +157,10 @@ ProveMap(const std::array<W, 3>& f, const std::array<W, 3>& delta,
 }
 
 /// Construct and prove a map from enclosed frame and curve coefficients.
-[[nodiscard]] std::optional<AnalyticOvalProof>
-ProveData(const std::array<W, 3>& frame, const std::array<W, 3>& delta, const double target,
-          const AnalyticOvalCoefficients* stored)
+[[nodiscard]] std::optional<AnalyticOvalProof> ProveData(const std::array<W, 3>& frame,
+                                                        const std::array<W, 3>& delta,
+                                                        const double target,
+                                                        const AnalyticOvalCoefficients* stored)
 {
     if (!(std::isfinite(target) && target > 0.0)) {
         return std::nullopt;
@@ -187,8 +190,8 @@ FrameOf(const Point3& center, const Vec3& x, const Vec3& y, const Vec3& radii,
     const W wx = WideVector(x);
     const W wy = WideVector(y);
     const W z = rightHanded ? Cross(wx, wy) : -Cross(wx, wy);
-    return FrameData{WideVector(ToVec(center)),
-                     {S{radii.X} * wx, S{radii.Y} * wy, S{radii.Z} * z}};
+    return FrameData{WideVector(ToVec(center)), {S{radii.X} * wx, S{radii.Y} * wy,
+                                                S{radii.Z} * z}};
 }
 
 /// The actual stored sphere or ellipsoid chart.
@@ -205,9 +208,10 @@ FrameOf(const Point3& center, const Vec3& x, const Vec3& y, const Vec3& radii,
 }
 
 /// Enclose the actual conic products, never their prematurely rounded values.
-[[nodiscard]] std::optional<AnalyticOvalProof>
-ProveConic(const FrameData& f, const Point3& center, const Vec3& x, const Vec3& y,
-           const double major, const double minor, const double target)
+[[nodiscard]] std::optional<AnalyticOvalProof> ProveConic(const FrameData& f, const Point3& center,
+                                                         const Vec3& x, const Vec3& y,
+                                                         const double major, const double minor,
+                                                         const double target)
 {
     if (!Safe(ToVec(center)) || !Safe(x) || !Safe(y) || !Safe(Vec3{major, minor, 0.0}) ||
         !(major > 0.0 && minor > 0.0)) {
@@ -260,10 +264,9 @@ constexpr Interval Pi{0x1.921fb54442d18p+1, 0x1.921fb54442d19p+1};
 [[nodiscard]] Interval AtanPoint(const double x)
 {
     const double magnitude = std::abs(x);
-    const Interval positive = magnitude <= 1.0
-                                  ? AtanUnit(Interval{magnitude})
-                                  : Pi / Interval{2.0} - AtanUnit(Interval{1.0} /
-                                                                  Interval{magnitude});
+    const Interval positive = magnitude <= 1.0 ? AtanUnit(Interval{magnitude})
+                                               : Pi / Interval{2.0} -
+                                                     AtanUnit(Interval{1.0} / Interval{magnitude});
     return x < 0.0 ? -positive : positive;
 }
 
@@ -361,7 +364,7 @@ std::optional<AnalyticOvalProof> ProveAnalyticOval(const Curve& curve, const Sur
 }
 
 std::optional<AnalyticOvalJet> EncloseAnalyticOval(const AnalyticOvalCoefficients& map,
-                                                    const Interval& range)
+                                                   const Interval& range)
 {
     constexpr double maxAngle = 16.0;
     if (!Safe(map.Constant) || !Safe(map.Cosine) || !Safe(map.Sine) || range.IsEmpty() ||
@@ -407,8 +410,8 @@ OvalClipResult ClipAnalyticOval(const AnalyticOvalCoefficients& map, const Inter
     while (!work.empty()) {
         const Interval span = work.back();
         work.pop_back();
-        const OvalClipKind kind = visited < budget ? Classify(map, span, box)
-                                                    : OvalClipKind::Unresolved;
+        const OvalClipKind kind =
+            visited < budget ? Classify(map, span, box) : OvalClipKind::Unresolved;
         const double mid = Midpoint(span);
         if (kind == OvalClipKind::Unresolved && visited < budget &&
             Width(span) > parameterWidth && span.GetLower() < mid && mid < span.GetUpper()) {
