@@ -222,7 +222,7 @@ struct CertifiedOvalFit {
     const Interval longitude{0.0, CirclePeriod};
     if (!Contains(longitude, Eval(line, piece.GetLower()).X) ||
         !Contains(longitude, Eval(line, piece.GetUpper()).X) ||
-        std::abs(mid.Value.Y) >= Pi / 2.0) {
+        std::abs(mid.Value.Y) >= SpherePoleLatitude) {
         return std::nullopt;
     }
     return Curve2d{line};
