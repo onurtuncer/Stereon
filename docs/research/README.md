@@ -15,3 +15,4 @@ This directory holds Stereon's research questions: open problems where the right
 | RS | Title | Related ADRs | Status |
 | --- | --- | --- | --- |
 | [0001](RS-0001-tolerant-analytic-intersection.md) | Tolerance-aware intersection and topology for analytic surfaces | 0001, 0009, 0010, 0013 | Open |
+| [0002](RS-0002-analytic-oval-pcurves.md) | Analytic chart pcurves for elementary oval intersections | 0003, 0009, 0010, 0029, 0043, 0050 | Open |
