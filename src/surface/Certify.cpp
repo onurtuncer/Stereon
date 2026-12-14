@@ -1306,8 +1306,9 @@ struct OvalTrigSeries {
     const auto coefficient = [&](const IVec3& derivative, const std::size_t k) {
         return derivative * (IntervalScalar{1.0} / IntervalScalar{factorial[k]});
     };
-    const std::array<IVec3, OvalOrder> derivatives{c.AtMidpoint[0], c.AtMidpoint[1], c.AtMidpoint[2],
-                                                 c.AtMidpoint[3], -c.AtMidpoint[2], -c.AtMidpoint[3]};
+    const std::array<IVec3, OvalOrder> derivatives{c.AtMidpoint[0], c.AtMidpoint[1],
+                                                   c.AtMidpoint[2], c.AtMidpoint[3],
+                                                   -c.AtMidpoint[2], -c.AtMidpoint[3]};
     const IntervalScalar s{offset};
     IVec3 residual = coefficient(-c.Over[4], OvalOrder) - over[OvalOrder];
     for (std::size_t k = OvalOrder; k-- > 0;) {

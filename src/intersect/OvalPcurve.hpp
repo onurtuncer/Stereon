@@ -207,9 +207,10 @@ struct CertifiedOvalFit {
 /// the surface along the conic. Past the budget, or at a sample on a pole,
 /// the conic passes within rounding of a pole of the chart, where its
 /// longitude turns by a half turn in no distance: IntersectionFailed.
-[[nodiscard]] inline Result<CertifiedOvalFit> FitCertifiedOvalPcurve(
-    const OvalChart& f, const Oval& o, const Curve& conic, const Surface& surface,
-    const Interval& piece, const Context& ctx, const std::string_view handler)
+[[nodiscard]] inline Result<CertifiedOvalFit>
+FitCertifiedOvalPcurve(const OvalChart& f, const Oval& o, const Curve& conic,
+                       const Surface& surface, const Interval& piece, const Context& ctx,
+                       const std::string_view handler)
 {
     STEREON_PROFILE_SCOPE("SSI: fit and certify oval pcurve");
     const double target = 0.5 * ctx.GetResolution();
@@ -238,9 +239,9 @@ struct CertifiedOvalFit {
 /// Callers that do not carry a proof into branch construction keep the
 /// original curve-only interface and certify as before.
 [[nodiscard]] inline Result<Curve2d> FittedOvalPcurve(const OvalChart& f, const Oval& o,
-                                                     const Curve& conic, const Surface& surface,
-                                                     const Interval& piece, const Context& ctx,
-                                                     const std::string_view handler)
+                                                      const Curve& conic, const Surface& surface,
+                                                      const Interval& piece, const Context& ctx,
+                                                      const std::string_view handler)
 {
     STEREON_TRY(CertifiedOvalFit fit,
                 FitCertifiedOvalPcurve(f, o, conic, surface, piece, ctx, handler));
