@@ -1811,6 +1811,9 @@ Result<DeviationCertificate> CertifyDeviation(const Curve& curve, const Surface&
 
 namespace Detail {
 
+/// Enclose the residual using only the closed-form trigonometric coefficients.
+/// Refuse invalid ranges, nonpositive targets, unsupported operands or bounds
+/// above target; unlike CertifyDeviation, this probe never subdivides.
 std::optional<DeviationCertificate> TryClosedFormDeviation(const Curve& curve,
                                                             const Surface& surface,
                                                             const Curve2d& pcurve,
