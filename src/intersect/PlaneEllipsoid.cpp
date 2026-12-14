@@ -334,6 +334,13 @@ struct UvJet {
     return Curve2d(std::move(pcurve));
 }
 
+/// Require a finite, nonzero longitude rate and latitude away from the poles.
+[[nodiscard]] bool RegularParallelJet(const UvJet& mid)
+{
+    return std::isfinite(mid.Rate.X) && mid.Rate.X != 0.0 && std::isfinite(mid.At.Y) &&
+           std::abs(mid.At.Y) < Pi / 2.0;
+}
+
 /// Only a plane exactly parallel to the ellipsoid's equatorial plane is
 /// eligible. The midpoint chooses a candidate sense and latitude, not a
 /// certificate. The existing seam partition supplies the base-turn lift.
@@ -346,8 +353,7 @@ struct UvJet {
         return std::nullopt;
     }
     const UvJet mid = UvAt(FrameOf(s.E), s.E, section, Midpoint(piece));
-    if (!std::isfinite(mid.Rate.X) || mid.Rate.X == 0.0 || !std::isfinite(mid.At.Y) ||
-        std::abs(mid.At.Y) >= Pi / 2.0) {
+    if (!RegularParallelJet(mid)) {
         return std::nullopt;
     }
     const double sense = mid.Rate.X > 0.0 ? 1.0 : -1.0;
