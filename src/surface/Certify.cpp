@@ -1306,8 +1306,8 @@ struct OvalTrigSeries {
     const auto coefficient = [&](const IVec3& derivative, const std::size_t k) {
         return derivative * (IntervalScalar{1.0} / IntervalScalar{factorial[k]});
     };
-    const std::array<IVec3, OvalOrder> derivatives{c.AtMidpoint[0], c.AtMidpoint[1],
-                                                   c.AtMidpoint[2], c.AtMidpoint[3],
+    const std::array<IVec3, OvalOrder> derivatives{c.AtMidpoint[0],  c.AtMidpoint[1],
+                                                   c.AtMidpoint[2],  c.AtMidpoint[3],
                                                    -c.AtMidpoint[2], -c.AtMidpoint[3]};
     const IntervalScalar s{offset};
     IVec3 residual = coefficient(-c.Over[4], OvalOrder) - over[OvalOrder];
@@ -1815,11 +1815,9 @@ namespace Detail {
 /// Enclose the residual using only the closed-form trigonometric coefficients.
 /// Refuse invalid ranges, nonpositive targets, unsupported operands or bounds
 /// above target; unlike CertifyDeviation, this probe never subdivides.
-std::optional<DeviationCertificate> TryClosedFormDeviation(const Curve& curve,
-                                                            const Surface& surface,
-                                                            const Curve2d& pcurve,
-                                                            const Interval& range,
-                                                            const double target)
+std::optional<DeviationCertificate>
+TryClosedFormDeviation(const Curve& curve, const Surface& surface, const Curve2d& pcurve,
+                       const Interval& range, const double target)
 {
     if (range.IsEmpty() || !range.IsBounded() || !(std::isfinite(target) && target > 0.0)) {
         return std::nullopt;
