@@ -1123,16 +1123,87 @@ void AddSeamCuts(const CircleSide& side, const Circle& circle, std::vector<doubl
     }
 }
 
+/// A circle side's immutable parameter curve and optional fit proof.
+/// The proof is bound to the exact circle, the same erased surface object
+/// and its fit interval. Restriction of a proved supremum to a subset
+/// preserves the bound; no proof may be transferred to a modified pcurve.
+/// This object lives only within KeepFittedPieces, while the surface lives.
+class CircleSideCurve {
+public:
+    /// An analytic pcurve has no pre-existing fit proof.
+    explicit CircleSideCurve(Curve2d pcurve)
+        : Pcurve_(std::move(pcurve))
+    {}
+
+    /// Bind a successful fit and its proof to the circle and surface used.
+    CircleSideCurve(CertifiedOvalFit fit, const Circle& circle, const Surface& surface,
+                    const Interval& range)
+        : Pcurve_(std::move(fit.Pcurve))
+        , Proof_(FitProof{circle, &surface, range, fit.Certificate})
+    {}
+
+    /// Clipping and branch construction see the same immutable pcurve.
+    [[nodiscard]] const Curve2d& Pcurve() const { return Pcurve_; }
+
+    /// Reuse only for identical operands, a subset of the proved interval
+    /// and an adequate bound. Otherwise run the original certifier.
+    [[nodiscard]] Result<DeviationCertificate> Prove(const Circle& circle, const Surface& surface,
+                                                      const Interval& range,
+                                                      const double target) const
+    {
+        if (Proof_ && Proof_->Geometry == circle && Proof_->On == &surface &&
+            Contains(Proof_->Range, range) && Proof_->Certificate.Bound <= target) {
+            return Proof_->Certificate;
+        }
+        return CertifyDeviation(Curve(circle), surface, Pcurve_, range, target);
+    }
+
+private:
+    /// The proof's exact source operands, range and certified upper bound.
+    struct FitProof {
+        Circle Geometry;
+        const Surface* On;
+        Interval Range;
+        DeviationCertificate Certificate;
+    };
+
+    Curve2d Pcurve_;
+    std::optional<FitProof> Proof_;
+};
+
 /// The side's pcurve over a piece crossing no seam of either chart.
-[[nodiscard]] Result<Curve2d> SideCurve(const CircleSide& side, const Circle& circle,
-                                        const Interval& piece, const Context& ctx)
+[[nodiscard]] Result<CircleSideCurve> SideCurve(const CircleSide& side, const Circle& circle,
+                                                const Interval& piece, const Context& ctx)
 {
     STEREON_PROFILE_SCOPE("SSI: construct pcurve");
     if (!side.Fitted) {
-        return PieceCurve(side.Line, piece);
+        return CircleSideCurve{PieceCurve(side.Line, piece)};
     }
-    return FittedOvalPcurve(OvalChartOf(*side.Geometry), OvalOf(circle), Curve(circle),
-                            *side.Erased, piece, ctx, "Intersect");
+    STEREON_TRY(CertifiedOvalFit fit,
+                FitCertifiedOvalPcurve(OvalChartOf(*side.Geometry), OvalOf(circle), Curve(circle),
+                                       *side.Erased, piece, ctx, "Intersect"));
+    return CircleSideCurve{std::move(fit), circle, *side.Erased, piece};
+}
+
+/// Assemble a clipped circle from the same pcurves that were proved during
+/// fitting. Exact or ineligible sides are certified normally. Publish only
+/// after both proofs succeed, preserving the branch's tolerance cause.
+[[nodiscard]] Result<void>
+KeepProvedCircle(SurfaceSurfaceIntersection& result, const Pair& p, const Circle& circle,
+                 const Meet& m, const CircleSideCurve& a, const CircleSideCurve& b,
+                 const Interval& span, const Context& ctx)
+{
+    STEREON_PROFILE_SCOPE("SSI: construct and certify branch");
+    const double declared = m.Tangent ? p.Tolerance : 0.0;
+    const double target = std::max(ctx.GetResolution(), declared);
+    STEREON_TRY(const DeviationCertificate onA, a.Prove(circle, p.ErasedA, span, target));
+    STEREON_TRY(const DeviationCertificate onB, b.Prove(circle, p.ErasedB, span, target));
+    IntersectionBranch branch =
+        m.Tangent ? Tangency(Curve(circle), a.Pcurve(), b.Pcurve(), span)
+                  : Crossing(Curve(circle), a.Pcurve(), b.Pcurve(), span);
+    SetCertifiedBound(branch, onA, onB, ctx, declared);
+    result.Branches.push_back(std::move(branch));
+    return {};
 }
 
 /// The stretches of a span inside the side's box.
@@ -1178,19 +1249,19 @@ void AddSeamCuts(const CircleSide& side, const Circle& circle, std::vector<doubl
 {
     STEREON_PROFILE_SCOPE("SSI: fitted circle pieces");
     for (const Interval& piece : FittedPieces(a, b, circle, splitAtAntipode)) {
-        STEREON_TRY(const Curve2d curveA, ([&] {
+        STEREON_TRY(const CircleSideCurve curveA, ([&] {
                         STEREON_PROFILE_SCOPE("SSI: pcurve A");
                         return SideCurve(a, circle, piece, ctx);
                     })());
-        STEREON_TRY(const Curve2d curveB, ([&] {
+        STEREON_TRY(const CircleSideCurve curveB, ([&] {
                         STEREON_PROFILE_SCOPE("SSI: pcurve B");
                         return SideCurve(b, circle, piece, ctx);
                     })());
-        STEREON_TRY(const std::vector<Interval> onA, SideSpans(a, curveA, piece, ctx));
+        STEREON_TRY(const std::vector<Interval> onA, SideSpans(a, curveA.Pcurve(), piece, ctx));
         for (const Interval& spanA : onA) {
-            STEREON_TRY(const std::vector<Interval> onB, SideSpans(b, curveB, spanA, ctx));
+            STEREON_TRY(const std::vector<Interval> onB, SideSpans(b, curveB.Pcurve(), spanA, ctx));
             for (const Interval& span : onB) {
-                STEREON_TRY_VOID(KeepCircle(result, p, circle, m, curveA, curveB, span, ctx));
+                STEREON_TRY_VOID(KeepProvedCircle(result, p, circle, m, curveA, curveB, span, ctx));
             }
         }
     }

@@ -145,3 +145,41 @@ TEST_CASE("each knot span of a fitted branch is certified whole", "[intersect][c
     REQUIRE(cert.has_value());
     REQUIRE(cert->Spans <= knots.size() - 1);
 }
+
+/// A tilted plane cuts a spherical chart along a fitted circle. The
+/// clipped branch must retain a valid bound on both operands, in either
+/// order, and stay inside the requested chart.
+TEST_CASE("clipped fitted spherical circles preserve certified bounds", "[intersect][certify]")
+{
+    const Surface sphere{
+        Stereon::Sphere{Point3{}, 5.0, Vec3{1.0, 0.0, 0.0}, Vec3{0.0, 1.0, 0.0}, true}};
+    const Stereon::Box2 full = Domain(sphere);
+    const Stereon::Box2 clip{Interval{0.3, 1.1}, full.Y};
+    for (const bool swapped : {false, true}) {
+        const Surface& a = swapped ? sphere : tilted;
+        const Surface& b = swapped ? tilted : sphere;
+        const auto boxA = swapped ? clip : Domain(tilted);
+        const auto boxB = swapped ? Domain(tilted) : clip;
+        const auto result = Intersect(a, boxA, b, boxB, ctx);
+        REQUIRE(result.has_value());
+        REQUIRE_FALSE(result->Branches.empty());
+        for (const auto& branch : result->Branches) {
+            REQUIRE(branch.Range.IsBounded());
+            CHECK(Width(branch.Range) < Stereon::CirclePeriod);
+            const Curve2d& spherical = swapped ? branch.OnA : branch.OnB;
+            REQUIRE(spherical.Target<BSplineCurve2d>() != nullptr);
+            for (const auto& [surface, pcurve] :
+                 {std::pair{&a, &branch.OnA}, std::pair{&b, &branch.OnB}}) {
+                const auto independent = CertifyDeviation(branch.Curve3d, *surface, *pcurve,
+                                                          branch.Range, ctx.GetResolution());
+                REQUIRE(independent.has_value());
+                CHECK(branch.Bound >= Sampled(branch, *surface, *pcurve, 2000));
+                CHECK(branch.Bound <= ctx.GetResolution());
+            }
+            // Check a point strictly inside the clipped branch rather than
+            // relying on a rounded endpoint of the chart's clipping box.
+            const double mid = 0.5 * (branch.Range.GetLower() + branch.Range.GetUpper());
+            CHECK(Contains(clip.X, Eval(spherical, mid).X));
+        }
+    }
+}

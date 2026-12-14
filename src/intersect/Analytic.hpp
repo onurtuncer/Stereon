@@ -153,6 +153,18 @@ struct LineQuadratic {
     return branch;
 }
 
+/// Record the two already-proved bounds, retaining the tolerance cause of a
+/// declared tolerant contact (ADR-0050). No proof is created here.
+inline void SetCertifiedBound(IntersectionBranch& branch, const DeviationCertificate& onA,
+                              const DeviationCertificate& onB, const Context& ctx,
+                              const double declared)
+{
+    branch.Bound = std::max(onA.Bound, onB.Bound);
+    if (declared > 0.0 && branch.Bound > ctx.GetResolution()) {
+        branch.BoundCause = ToleranceCause::TolerantCoincidence;
+    }
+}
+
 /// The branch certified against both surfaces (ADR-0009 section 4): its
 /// Bound is the larger of the two deviations, each proved within the
 /// Context's resolution over the whole range, or within `declared` when a
@@ -173,12 +185,7 @@ struct LineQuadratic {
                 CertifyDeviation(branch.Curve3d, a, branch.OnA, branch.Range, target));
     STEREON_TRY(const DeviationCertificate onB,
                 CertifyDeviation(branch.Curve3d, b, branch.OnB, branch.Range, target));
-    branch.Bound = std::max(onA.Bound, onB.Bound);
-    // A bound past the resolution is the declaration's gap, not the fit's
-    // (ADR-0050): the edge made from it grows for a tolerant coincidence.
-    if (declared > 0.0 && branch.Bound > ctx.GetResolution()) {
-        branch.BoundCause = ToleranceCause::TolerantCoincidence;
-    }
+    SetCertifiedBound(branch, onA, onB, ctx, declared);
     return {};
 }
 
