@@ -21,6 +21,7 @@
 // tools/occt/build_occt.sh and configure with -DSTEREON_WITH_OCCT=ON.
 
 #include "Json.hpp"
+#include <ElCLib.hxx>
 #include <Extrema_LocateExtCC.hxx>
 #include <Extrema_POnCurv.hxx>
 #include <GeomAPI_IntCS.hxx>
@@ -978,4 +979,82 @@ TEST_CASE("lines against B-spline surfaces agree with GeomAPI_IntCS",
         const Vec3 across{std::cos(0.7 * k), std::sin(0.7 * k), 0.3 * std::cos(1.1 * k)};
         RequireAgreesWithIntCS(Line{Point3{1.0, -2.0, 0.5 + 0.2 * k - 2.0}, across}, *rational);
     }
+}
+
+/// Compare directly with OCCT's independent 3D plane/sphere intersection,
+/// at the OCCT circle's own parameter; also verify the clipped intervals
+/// against its points. This is differential evidence, not a certificate.
+TEST_CASE("analytic oval chart prototype agrees with OCCT 3D sections", "[occt][oval-proof]")
+{
+    using namespace Stereon;
+    using namespace Stereon::Detail;
+    const Vec3 x{1.0, 0.0, 0.0};
+    const Vec3 y{0.0, 1.0, 0.0};
+    const Sphere sphere{Point3{}, 2.0, x, y, true};
+    const Plane plane{Point3{}, x, Vec3{0.0, 0.8, 0.6}};
+    const IntAna_QuadQuadGeo occt(ToOcct(plane), ToOcct(sphere));
+    REQUIRE(occt.IsDone());
+    REQUIRE(occt.TypeInter() == IntAna_Circle);
+    REQUIRE(occt.NbSolutions() == 1);
+    const gp_Circ section = occt.Circle(1);
+    const gp_Pnt center = section.Location();
+    const gp_Dir cx = section.Position().XDirection();
+    const gp_Dir cy = section.Position().YDirection();
+    const Circle geometry{Point3{center.X(), center.Y(), center.Z()}, section.Radius(),
+                          Vec3{cx.X(), cx.Y(), cx.Z()}, Vec3{cy.X(), cy.Y(), cy.Z()}};
+    const auto proof = ProveAnalyticOval(Curve{geometry}, Surface{sphere}, 1e-9);
+    REQUIRE(proof.has_value());
+    std::size_t checked = 0;
+    for (int i = 1; i < 128; ++i) {
+        const double t = CirclePeriod * static_cast<double>(i) / 128.0;
+        const auto jet = EncloseAnalyticOval(proof->Map, Interval{t});
+        if (!jet) {
+            continue; // Explicit seam fallback, never an unqualified result.
+        }
+        const Point2 uv{Midpoint(jet->Value.X), Midpoint(jet->Value.Y)};
+        const gp_Pnt expected = ElCLib::Value(t, section);
+        const Point3 actual = Eval(sphere, uv);
+        CHECK(expected.Distance(ToOcct(actual)) <= 1e-9);
+        ++checked;
+    }
+    CHECK(checked >= 125);
+
+    // Independently construct the intersection in Stereon and use the
+    // native chart proof on its actual 3D curves, not OCCT's coefficients.
+    const auto ours = Intersect(Surface{plane}, Surface{sphere}, ctx);
+    REQUIRE(ours.has_value());
+    REQUIRE_FALSE(ours->Branches.empty());
+    RequireOnOcct(*ours, occt, 1e-9);
+    std::size_t nativeSamples = 0;
+    for (const auto& b : ours->Branches) {
+        const auto native = ProveAnalyticOval(b.Curve3d, Surface{sphere}, 1e-9);
+        REQUIRE(native.has_value());
+        for (int j = 1; j < 32; ++j) {
+            const double t = b.Range.GetLower() + Width(b.Range) * static_cast<double>(j) / 32.0;
+            const auto jet = EncloseAnalyticOval(native->Map, Interval{t});
+            if (!jet) {
+                continue;
+            }
+            const Point2 uv{Midpoint(jet->Value.X), Midpoint(jet->Value.Y)};
+            CHECK(DistanceToResult(occt, Eval(sphere, uv)) <= 1e-9);
+            ++nativeSamples;
+        }
+    }
+    CHECK(nativeSamples > 0);
+    const Box2 box{Interval{0.4, 0.6}, Interval{-0.7, 0.7}};
+    const auto clip = ClipAnalyticOval(proof->Map, Interval{0.0, CirclePeriod}, box, 1e-5, 4096);
+    REQUIRE_FALSE(clip.Spans.empty());
+    std::size_t classified = 0;
+    for (const auto& span : clip.Spans) {
+        if (span.Kind == OvalClipKind::Unresolved) {
+            continue;
+        }
+        const gp_Pnt p = ElCLib::Value(Midpoint(span.Range), section);
+        const double u = WrappedAngle(p.Y(), p.X());
+        const double v = std::atan2(p.Z(), std::hypot(p.X(), p.Y()));
+        const bool inside = Contains(box.X, u) && Contains(box.Y, v);
+        CHECK(inside == (span.Kind == OvalClipKind::Inside));
+        ++classified;
+    }
+    CHECK(classified > 0);
 }

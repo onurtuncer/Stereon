@@ -123,6 +123,9 @@ TEST_CASE("a horizontal plane cuts an ellipsoid in a scaled copy of its equator"
         REQUIRE(Distance(section.Center, Point3{0.0, 0.0, z}) <= 1e-14);
         // The pcurve on the ellipsoid keeps the latitude asin(z).
         const IntersectionBranch& branch = result->Branches.front();
+        if (z == 0.0) {
+            REQUIRE(branch.OnB.Target<Stereon::Line2d>() != nullptr);
+        }
         for (const double t : IntersectTest::SamplesOf(branch.Range, 16)) {
             const Point2 uv = Eval(branch.OnB, t);
             REQUIRE(std::abs(uv.Y - std::asin(z)) <= 1e-9);
@@ -174,6 +177,9 @@ TEST_CASE("an oblique plane through an ellipsoid is cut at the chart's seam",
     INFO(IntersectTest::ErrorText(result));
     REQUIRE(result.has_value());
     REQUIRE_FALSE(result->Branches.empty());
+    for (const auto& branch : result->Branches) {
+        CHECK(branch.OnB.Target<Stereon::BSplineCurve2d>() != nullptr);
+    }
     const double covered =
         RequireSections(*result, Surface{tilted}, Surface{stretched}, stretched, tilted);
     REQUIRE(std::abs(covered - 2.0 * pi) <= 1e-12);
