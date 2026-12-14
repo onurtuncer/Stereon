@@ -102,9 +102,9 @@ struct OvalClipResult {
 
 /// Experimental interval clipping; unresolved spans require the original
 /// robust clipping path. No partial partition is published as an SSI.
-[[nodiscard]] OvalClipResult ClipAnalyticOval(const AnalyticOvalCoefficients& map,
-                                              const Interval& range, const Box2& box,
-                                              double parameterWidth, std::size_t budget,
-                                              OvalLongitudeChart chart = OvalLongitudeChart::Canonical);
+[[nodiscard]] OvalClipResult
+ClipAnalyticOval(const AnalyticOvalCoefficients& map, const Interval& range, const Box2& box,
+                 double parameterWidth, std::size_t budget,
+                 OvalLongitudeChart chart = OvalLongitudeChart::Canonical);
 
 } // namespace Stereon::Detail

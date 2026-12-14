@@ -103,7 +103,7 @@ using S = IntervalScalar;
 
 /// Three interval Cramer's-rule solves, then stored binary64 coefficients.
 [[nodiscard]] std::optional<AnalyticOvalCoefficients> ConstructMap(const std::array<W, 3>& f,
-                                                                 const std::array<W, 3>& delta)
+                                                                   const std::array<W, 3>& delta)
 {
     const std::array rows{Cross(f[1], f[2]), Cross(f[2], f[0]), Cross(f[0], f[1])};
     const S det = Dot(f[0], rows[0]);
@@ -125,9 +125,9 @@ using S = IntervalScalar;
 
 /// Prove both normalization residual and mismatch of rounded coefficients.
 [[nodiscard]] std::optional<AnalyticOvalProof> ProveMap(const std::array<W, 3>& f,
-                                                       const std::array<W, 3>& delta,
-                                                       const AnalyticOvalCoefficients& map,
-                                                       const double target)
+                                                        const std::array<W, 3>& delta,
+                                                        const AnalyticOvalCoefficients& map,
+                                                        const double target)
 {
     if (!Safe(map.Constant) || !Safe(map.Cosine) || !Safe(map.Sine)) {
         return std::nullopt;
@@ -158,9 +158,9 @@ using S = IntervalScalar;
 
 /// Construct and prove a map from enclosed frame and curve coefficients.
 [[nodiscard]] std::optional<AnalyticOvalProof> ProveData(const std::array<W, 3>& frame,
-                                                        const std::array<W, 3>& delta,
-                                                        const double target,
-                                                        const AnalyticOvalCoefficients* stored)
+                                                         const std::array<W, 3>& delta,
+                                                         const double target,
+                                                         const AnalyticOvalCoefficients* stored)
 {
     if (!(std::isfinite(target) && target > 0.0)) {
         return std::nullopt;
@@ -179,9 +179,8 @@ struct FrameData {
 };
 
 /// Construct a frame only for safe positive radii and finite stored axes.
-[[nodiscard]] std::optional<FrameData>
-FrameOf(const Point3& center, const Vec3& x, const Vec3& y, const Vec3& radii,
-        const bool rightHanded)
+[[nodiscard]] std::optional<FrameData> FrameOf(const Point3& center, const Vec3& x, const Vec3& y,
+                                               const Vec3& radii, const bool rightHanded)
 {
     if (!Safe(ToVec(center)) || !Safe(x) || !Safe(y) || !Safe(radii) ||
         !(radii.X > 0.0 && radii.Y > 0.0 && radii.Z > 0.0)) {
@@ -190,8 +189,7 @@ FrameOf(const Point3& center, const Vec3& x, const Vec3& y, const Vec3& radii,
     const W wx = WideVector(x);
     const W wy = WideVector(y);
     const W z = rightHanded ? Cross(wx, wy) : -Cross(wx, wy);
-    return FrameData{WideVector(ToVec(center)), {S{radii.X} * wx, S{radii.Y} * wy,
-                                                S{radii.Z} * z}};
+    return FrameData{WideVector(ToVec(center)), {S{radii.X} * wx, S{radii.Y} * wy, S{radii.Z} * z}};
 }
 
 /// The actual stored sphere or ellipsoid chart.
@@ -209,9 +207,9 @@ FrameOf(const Point3& center, const Vec3& x, const Vec3& y, const Vec3& radii,
 
 /// Enclose the actual conic products, never their prematurely rounded values.
 [[nodiscard]] std::optional<AnalyticOvalProof> ProveConic(const FrameData& f, const Point3& center,
-                                                         const Vec3& x, const Vec3& y,
-                                                         const double major, const double minor,
-                                                         const double target)
+                                                          const Vec3& x, const Vec3& y,
+                                                          const double major, const double minor,
+                                                          const double target)
 {
     if (!Safe(ToVec(center)) || !Safe(x) || !Safe(y) || !Safe(Vec3{major, minor, 0.0}) ||
         !(major > 0.0 && minor > 0.0)) {
@@ -264,9 +262,9 @@ constexpr Interval Pi{0x1.921fb54442d18p+1, 0x1.921fb54442d19p+1};
 [[nodiscard]] Interval AtanPoint(const double x)
 {
     const double magnitude = std::abs(x);
-    const Interval positive = magnitude <= 1.0 ? AtanUnit(Interval{magnitude})
-                                               : Pi / Interval{2.0} -
-                                                     AtanUnit(Interval{1.0} / Interval{magnitude});
+    const Interval positive =
+        magnitude <= 1.0 ? AtanUnit(Interval{magnitude})
+                         : Pi / Interval{2.0} - AtanUnit(Interval{1.0} / Interval{magnitude});
     return x < 0.0 ? -positive : positive;
 }
 
@@ -364,14 +362,15 @@ std::optional<AnalyticOvalProof> ProveAnalyticOval(const Curve& curve, const Sur
         return ProveConic(*f, c->Center, c->XAxis, c->YAxis, c->Radius, c->Radius, target);
     }
     if (const auto* e = curve.Target<Ellipse>()) {
-        return ProveConic(*f, e->Center, e->XAxis, e->YAxis, e->MajorRadius, e->MinorRadius, target);
+        return ProveConic(*f, e->Center, e->XAxis, e->YAxis, e->MajorRadius, e->MinorRadius,
+                          target);
     }
     return std::nullopt;
 }
 
 std::optional<AnalyticOvalJet> EncloseAnalyticOval(const AnalyticOvalCoefficients& map,
-                                                    const Interval& range,
-                                                    const OvalLongitudeChart chart)
+                                                   const Interval& range,
+                                                   const OvalLongitudeChart chart)
 {
     constexpr double maxAngle = 16.0;
     if (!Safe(map.Constant) || !Safe(map.Cosine) || !Safe(map.Sine) || range.IsEmpty() ||
@@ -402,8 +401,8 @@ std::optional<AnalyticOvalJet> EncloseAnalyticOval(const AnalyticOvalCoefficient
 }
 
 std::optional<AnalyticOvalSample> EvaluateAnalyticOval(const AnalyticOvalCoefficients& map,
-                                                      const double parameter,
-                                                      const OvalLongitudeChart chart)
+                                                       const double parameter,
+                                                       const OvalLongitudeChart chart)
 {
     if (!std::isfinite(parameter)) {
         return std::nullopt;
@@ -423,8 +422,8 @@ std::optional<AnalyticOvalSample> EvaluateAnalyticOval(const AnalyticOvalCoeffic
 }
 
 OvalClipResult ClipAnalyticOval(const AnalyticOvalCoefficients& map, const Interval& range,
-                               const Box2& box, const double parameterWidth,
-                               const std::size_t budget, const OvalLongitudeChart chart)
+                                const Box2& box, const double parameterWidth,
+                                const std::size_t budget, const OvalLongitudeChart chart)
 {
     OvalClipResult result{{}, true};
     if (range.IsEmpty()) {
@@ -441,8 +440,8 @@ OvalClipResult ClipAnalyticOval(const AnalyticOvalCoefficients& map, const Inter
         const OvalClipKind kind =
             visited < budget ? Classify(map, span, box, chart) : OvalClipKind::Unresolved;
         const double mid = Midpoint(span);
-        if (kind == OvalClipKind::Unresolved && visited < budget &&
-            Width(span) > parameterWidth && span.GetLower() < mid && mid < span.GetUpper()) {
+        if (kind == OvalClipKind::Unresolved && visited < budget && Width(span) > parameterWidth &&
+            span.GetLower() < mid && mid < span.GetUpper()) {
             work.emplace_back(mid, span.GetUpper());
             work.emplace_back(span.GetLower(), mid);
         } else {
