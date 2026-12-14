@@ -334,6 +334,37 @@ struct UvJet {
     return Curve2d(std::move(pcurve));
 }
 
+/// Only a plane exactly parallel to the ellipsoid's equatorial plane is
+/// eligible. The midpoint chooses a candidate sense and latitude, not a
+/// certificate. The existing seam partition supplies the base-turn lift.
+/// No sampling or subdivision is used to accept this candidate.
+[[nodiscard]] std::optional<Curve2d> ParallelPcurve(const Sides& s, const Ellipse& section,
+                                                    const Interval& piece, const double target)
+{
+    if (SignOfFormula([&](auto f) { return AlongFrame(f, s)[0]; }) != Sign::Zero ||
+        SignOfFormula([&](auto f) { return AlongFrame(f, s)[1]; }) != Sign::Zero) {
+        return std::nullopt;
+    }
+    const UvJet mid = UvAt(FrameOf(s.E), s.E, section, Midpoint(piece));
+    if (!std::isfinite(mid.Rate.X) || mid.Rate.X == 0.0 || !std::isfinite(mid.At.Y) ||
+        std::abs(mid.At.Y) >= Pi / 2.0) {
+        return std::nullopt;
+    }
+    const double sense = mid.Rate.X > 0.0 ? 1.0 : -1.0;
+    const double origin = sense > 0.0 ? -piece.GetLower() : piece.GetUpper();
+    const Line2d line{Point2{origin, mid.At.Y}, Vec2{sense, 0.0}};
+    const Interval longitude{0.0, CirclePeriod};
+    if (!Contains(longitude, Eval(line, piece.GetLower()).X) ||
+        !Contains(longitude, Eval(line, piece.GetUpper()).X)) {
+        return std::nullopt;
+    }
+    const Curve2d candidate{line};
+    if (!TryClosedFormDeviation(Curve(section), s.B, candidate, piece, target)) {
+        return std::nullopt;
+    }
+    return candidate;
+}
+
 /// The pcurve on the ellipsoid over a piece: samples doubled until the
 /// interpolant is proved within half the Context's resolution of the
 /// ellipsoid along the section. Past the budget the section passes within
@@ -344,10 +375,16 @@ struct UvJet {
 /// in the last place, which no exact test on the rounded plane can tell
 /// from a plane through it.
 [[nodiscard]] Result<Curve2d> FittedPcurve(const Sides& s, const Ellipse& section,
-                                           const Interval& piece, const Context& ctx)
+                                           const Interval& piece, const Context& ctx,
+                                           const bool allowParallel)
 {
     const Frame3 f = FrameOf(s.E);
     const double target = 0.5 * ctx.GetResolution();
+    if (allowParallel) {
+        if (const auto line = ParallelPcurve(s, section, piece, target)) {
+            return *line;
+        }
+    }
     for (std::size_t n = FirstSamples; n <= SampleBudget; n *= 2) {
         STEREON_TRY(Curve2d pcurve, InterpolantOf(SamplesOf(f, s.E, section, piece, n), piece));
         const Result<DeviationCertificate> proved =
@@ -440,7 +477,8 @@ StretchesOf(const Curve2d& onPlane, const Box2& planeBox, const Curve2d& onEllip
     }
     const Frame3 f = FrameOf(s.E);
     for (const Interval& piece : PiecesOf(SeamCrossings(f, s.E, section))) {
-        STEREON_TRY(const Curve2d onEllipsoid, FittedPcurve(s, section, piece, ctx));
+        STEREON_TRY(const Curve2d onEllipsoid,
+                    FittedPcurve(s, section, piece, ctx, WholeChart(boxB)));
         STEREON_TRY(const std::vector<Interval> stretches,
                     StretchesOf(Curve2d(onPlane), planeBox, onEllipsoid, piece, boxA, boxB, ctx));
         for (const Interval& stretch : stretches) {

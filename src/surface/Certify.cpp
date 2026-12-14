@@ -1811,6 +1811,22 @@ Result<DeviationCertificate> CertifyDeviation(const Curve& curve, const Surface&
 
 namespace Detail {
 
+std::optional<DeviationCertificate> TryClosedFormDeviation(const Curve& curve,
+                                                            const Surface& surface,
+                                                            const Curve2d& pcurve,
+                                                            const Interval& range,
+                                                            const double target)
+{
+    if (range.IsEmpty() || !range.IsBounded() || !(std::isfinite(target) && target > 0.0)) {
+        return std::nullopt;
+    }
+    const auto bound = ClosedFormBound(curve, surface, pcurve, range);
+    if (bound && std::isfinite(*bound) && *bound <= target) {
+        return DeviationCertificate{*bound, 1};
+    }
+    return std::nullopt;
+}
+
 std::optional<EnclosedHomogeneousJet> HomogeneousJetAt(const Surface& surface, const double u,
                                                        const double v)
 {

@@ -122,6 +122,12 @@ struct DeviationCertificate {
 
 export namespace Stereon::Detail {
 
+/// Attempt only the one-span coefficient proof, with no subdivision.
+/// Empty means the caller must use its existing certified fallback.
+[[nodiscard]] std::optional<DeviationCertificate>
+TryClosedFormDeviation(const Curve& curve, const Surface& surface, const Curve2d& pcurve,
+                       const Interval& range, double target);
+
 /// A B-spline surface's homogeneous value (w x, w y, w z, w) and its first
 /// partials at one parameter, each as the certificate encloses it there:
 /// the sum over the active poles, widened by the rounding margin.
