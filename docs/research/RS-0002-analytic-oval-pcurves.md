@@ -164,3 +164,36 @@ surface/curve fields, and account for rounded chart evaluation. No
 atan2/longitude-lift proof, clipping or public pcurve type is implemented.
 This is the first mathematical reference evidence, not a native GREEN
 or OCCT speed qualification. Decision remains Open.
+
+## P0.3–P0.5 publication review (2026-12-14)
+
+Reviewed main `2b7847c2427adc24921869d2f8aad84605d0c581`. The native
+prototype now provides finite binary64 representatives of point
+intervals and a positive-X signed local lift. It still refuses an
+uncertain canonical seam; a signed local lift is not a canonical pcurve.
+Point enclosures do not by themselves prove a uniform spatial error of
+the rounded evaluator or isolate every boundary root. No public
+representation is qualified.
+
+| Consumer / exact source | Observed contract | Required evidence / disposition |
+| --- | --- | --- |
+| `src/curve/Concepts.cppm`, `Erased.cppm` | Eval, Deriv for arbitrary positive order, Domain, BoundingBox, closest Project, Reversed; erased calls do not return optional | Prototype has only point and first derivative enclosures. Define total bounded-domain evaluation and all derivative orders; prove global projection or materialize. Test reversal and endpoint identities. **Blocked.** |
+| `src/curve/Visit.cppm`, `src/intersect/Dispatch.cppm`, `BoxClip.hpp` | Six built-in 2D types; non-built-ins return NotSupported; clipping requires complete planar edge intersections including singleton contacts | Do not add an erased user type to public branches. Implement all planar pair dispatch and completeness, or materialize a certified existing type before clipping. Test transverse, tangent, coincident edge and corner contact. **Blocked.** |
+| `src/curve/Trimmed.cpp` | InSpace lifts known built-ins; Project uses trimmed basis or its lifted projector | Qualify trims, reversed parameter mappings and global projection on the restricted range, not just local Newton. **Blocked.** |
+| `src/surface/Certify.cpp`, `src/topo/ValidateGeometry.cpp` | Fixed shared parameter residual; validator checks domain coverage, sampled chart membership and endpoints | Prove actual rounded evaluation plus geometry construction mismatch, chart lift and bounds on every span. Preserve bound cause and subset lineage. **Blocked.** |
+| `src/io/GeometryArchive.cpp`, `Records.cppm`, `tests/io/GeometryArchiveTests.cpp` | Archive accepts built-in or specific composite records, otherwise NotSupported | No new type may escape to archive; either version a record with read/write and migration tests or materialize before publication. **Blocked.** |
+| `src/intersect/Linearization.cpp`, `tests/intersect/BranchLinearizationTests.cpp` | Evaluates pcurve coordinates and surface tangent derivatives; statuses explicit | Compare chart coordinates, branch regularity, derivatives and event statuses, including seam and reversal. **Unqualified.** |
+| `python/StereonModule.cpp`, ADR-0020; future STEP/IGES | Public binding/SDK and exchange contracts must not silently lose geometry | Audit bindings and record representation before any new type is exported; test round trips once exchange exists. **Unqualified; no new advertised exchange support.** |
+
+### Safe first production slice
+
+Use an existing built-in Line2d for genuinely affine chart sections,
+with a certificate of the actual curve and parameter range. Initially
+restrict publication to the whole-chart plane/ellipsoid parallel case;
+trimmed charts and inconclusive certificates use the original fitted path.
+Keep this production slice separate from the experimental inverse-chart
+type. This is narrower than the intended nonlinear analytic fast path,
+but avoids changing any Curve2d consumer. A direct nonlinear representation
+is **no-go** until the rows above have independent GREEN evidence and a
+reviewed uniform spatial bound on actual evaluation. No performance
+claim until same-runner results and full corpus qualification.
