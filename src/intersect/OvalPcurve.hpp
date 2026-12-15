@@ -213,7 +213,8 @@ struct CertifiedOvalFit {
     }
     const double sense = mid.Tangent.X > 0.0 ? 1.0 : -1.0;
     const double lo = sense > 0.0 ? -piece.GetLower() : piece.GetUpper();
-    const double hi = sense > 0.0 ? CirclePeriod - piece.GetUpper() : CirclePeriod + piece.GetLower();
+    const double hi =
+        sense > 0.0 ? CirclePeriod - piece.GetUpper() : CirclePeriod + piece.GetLower();
     if (lo > hi) {
         return std::nullopt;
     }
@@ -233,9 +234,10 @@ struct CertifiedOvalFit {
 /// only proposes a line. Independently certify the actual stored Line2d
 /// using the coefficient proof, never transferring the normalized-map
 /// bound to a different parameter curve. Refusal preserves spline fitting.
-[[nodiscard]] inline std::optional<CertifiedOvalFit>
-TryAnalyticParallel(const Curve& conic, const Surface& surface, const Interval& piece,
-                    const Context& ctx)
+[[nodiscard]] inline std::optional<CertifiedOvalFit> TryAnalyticParallel(const Curve& conic,
+                                                                         const Surface& surface,
+                                                                         const Interval& piece,
+                                                                         const Context& ctx)
 {
     const double target = 0.5 * ctx.GetResolution();
     const auto proof = ProveAnalyticOval(conic, surface, target);
