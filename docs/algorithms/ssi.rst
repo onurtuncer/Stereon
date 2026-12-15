@@ -10,6 +10,22 @@ Surface–surface intersections and branch assembly
 
 Plane and elementary-pair handlers exploit closed forms or profile intersections. Skew cylinders are parameterised by angle on one cylinder; the quadratic in axial height has two sheets, which merge where the discriminant vanishes. A parametric–implicit pair traces the zero set of F(S(u,v)). Search the requested charts, including their seams, before joining arcs.
 
+For the exact inner-radius plane section of a ring torus, RS-0003
+factorizes the radial root into a signed half-angle expression. The four
+pieces in `TorusNode.hpp` have no singular denominator at the node.
+The initial handler requires exact signed Cartesian frames, positive stored
+X radial direction, whole canonical charts and :math:`R-r\\ge r>0`.
+A dyadic cubic Hermite composite has a uniform fourth-derivative error
+bound relative to the analytic space curve, plus interval-enclosed
+rounding of its control poles. Control-polygon ordering proves strict
+transverse progress and separates the two halves of each lobe.
+The planar and torus pcurves use the same parameter and are independently
+certified against the actual stored 3D curve at the unchanged model
+resolution. The actual spline endpoints must form the four-edge graph
+with one degree-four node and two distinct seam vertices. The complete
+operation refuses if any proof fails. Rounded critical sections and
+trimmed charts retain the previous solver.
+
 For two spline surfaces, bound pairs of Bézier patches and prove separation or a transverse direction. If a branch advances monotonically along that direction it must reach the patch boundary. Isolate the boundary roots, connect compatible endpoints, march in three dimensions and certify the resulting space curve and pcurves. Nodes require their own local proof. An undecided patch pair can prevent publication of the whole result, because publishing only the discovered branches would lose completeness. The procedures below include the edge, node, seam and chart-specific arguments used in the implementation.
 
 For a quadratic Bézier strip linear along its rulings, the two spans incident
@@ -54,3 +70,4 @@ Implementation notes
    src/intersect/TangentPieces.hpp
    src/intersect/NodeOnCut.hpp
    src/intersect/TouchPoint.hpp
+   src/intersect/TorusNode.hpp

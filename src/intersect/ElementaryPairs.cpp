@@ -43,6 +43,7 @@ import Stereon.Robust;
 #include "Exact.hpp"
 #include "Implicit.hpp"
 #include "OvalPcurve.hpp"
+#include "TorusNode.hpp"
 
 /// The pairs of planes, cylinders, cones, spheres and tori that
 /// PlanePlane.cpp, PlaneCylinder.cpp and the cylinder handlers do not take
@@ -1785,6 +1786,35 @@ struct PrincipalAxis {
     return {};
 }
 
+/// The exact inner-radius section of a ring torus, restricted to full
+/// canonical charts. Rounded critical sections retain the implicit trace.
+[[nodiscard]] Result<std::optional<SurfaceSurfaceIntersection>> PlaneTorusNode(const Pair& p,
+                                                                                const Context& ctx)
+{
+    const bool planeFirst = IsPlane(p.A);
+    const auto* plane = std::get_if<Plane>(planeFirst ? &p.A : &p.B);
+    const auto* torus = std::get_if<Torus>(planeFirst ? &p.B : &p.A);
+    if (!plane || !torus) {
+        return std::optional<SurfaceSurfaceIntersection>{};
+    }
+    const Box2& flat = planeFirst ? p.BoxA : p.BoxB;
+    const Box2& tube = planeFirst ? p.BoxB : p.BoxA;
+    const Box2 chart = Domain(*torus);
+    if (flat.X != Interval::Everything() || flat.Y != Interval::Everything() ||
+        !Contains(tube.X, chart.X) || !Contains(tube.Y, chart.Y)) {
+        return std::optional<SurfaceSurfaceIntersection>{};
+    }
+    const auto node = ExactTorusNode(*plane, *torus);
+    if (!node) {
+        return std::optional<SurfaceSurfaceIntersection>{};
+    }
+    STEREON_TRY(SurfaceSurfaceIntersection result,
+                BuildTorusNode(*node, planeFirst ? p.ErasedA : p.ErasedB,
+                               planeFirst ? p.ErasedB : p.ErasedA, ctx));
+    return std::optional<SurfaceSurfaceIntersection>{planeFirst ? std::move(result)
+                                                               : Swapped(std::move(result))};
+}
+
 /// The plane and the torus when the plane contains the torus's axis,
 /// decided exactly; nothing otherwise.
 [[nodiscard]] Result<std::optional<SurfaceSurfaceIntersection>> PlaneThroughAxis(const Pair& p,
@@ -1848,7 +1878,8 @@ Result<SurfaceSurfaceIntersection> ElementaryPair(const Surface& a, const Box2& 
     }
     using Closed =
         Result<std::optional<SurfaceSurfaceIntersection>> (*)(const Pair&, const Context&);
-    for (const Closed closed : {&Coaxial, &SphereTouch, &PlaneThroughApex, &PlaneThroughAxis}) {
+    for (const Closed closed :
+         {&Coaxial, &SphereTouch, &PlaneThroughApex, &PlaneThroughAxis, &PlaneTorusNode}) {
         STEREON_TRY(std::optional<SurfaceSurfaceIntersection> result, closed(p, ctx));
         if (result) {
             return std::move(*result);
