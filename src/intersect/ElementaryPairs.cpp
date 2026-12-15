@@ -1833,7 +1833,7 @@ struct PrincipalAxis {
 /// This is a declared contact of the rounded geometry, not a claim of
 /// exact tangency when the stored doubles have a nonzero support gap.
 [[nodiscard]] Result<std::optional<SurfaceSurfaceIntersection>> PlaneTorusSupport(
-    const Pair& p, const Context& ctx)
+                                                                                  const Pair& p, const Context& ctx)
 {
     const bool planeFirst = IsPlane(p.A);
     const auto* plane = std::get_if<Plane>(planeFirst ? &p.A : &p.B);
@@ -1896,7 +1896,7 @@ OrderedTorusNode(const Pair& p, const Context& ctx)
 
 /// The same complete four-piece graph in either operand order.
 [[nodiscard]] Result<std::optional<SurfaceSurfaceIntersection>> PlaneTorusNode(const Pair& p,
-                                                                                const Context& ctx)
+                                                                               const Context& ctx)
 {
     if (IsPlane(p.A)) {
         return OrderedTorusNode(p, ctx);

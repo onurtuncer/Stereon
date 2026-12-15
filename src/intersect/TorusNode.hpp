@@ -104,15 +104,14 @@ struct NodeJet {
     const I sign{second ? -1.0 : 1.0};
     const I sinFull = I{2.0} * sinHalf * cosHalf;
     const I cosFull = cosHalf * cosHalf - sinHalf * sinHalf;
-    return {scale * c * root, sign * r * sinFull,
-            scale * dc * (d + I{2.0} * r * c * c) / root, sign * r * pi * cosFull};
+    const I dy = scale * dc * (d + I{2.0} * r * c * c) / root;
+    return {scale * c * root, sign * r * sinFull, dy, sign * r * pi * cosFull};
 }
 
 /// The space curve is constructed in its exact section frame.
 [[nodiscard]] inline IPoint3 NodePosition(const TorusNodeSection& n, const NodeJet& j)
 {
-    return WidePoint(n.Node) + j.Y * WideVec(n.Ring.YAxis) +
-           j.Z * WideVec(Axis(n.Ring));
+    return WidePoint(n.Node) + j.Y * WideVec(n.Ring.YAxis) + j.Z * WideVec(Axis(n.Ring));
 }
 
 /// Enclose the reference tangent with respect to the normalized parameter.
@@ -136,9 +135,10 @@ struct NodeJet {
         const Interval delta = x - Interval{value};
         return std::max(std::abs(delta.GetLower()), std::abs(delta.GetUpper()));
     };
-    return (Interval{error(ideal.X.Value, stored.X)} +
-            Interval{error(ideal.Y.Value, stored.Y)} +
-            Interval{error(ideal.Z.Value, stored.Z)}).GetUpper();
+    const Interval x{error(ideal.X.Value, stored.X)};
+    const Interval y{error(ideal.Y.Value, stored.Y)};
+    const Interval z{error(ideal.Z.Value, stored.Z)};
+    return (x + y + z).GetUpper();
 }
 
 /// Fourth derivative bound in the tube angle: for f(c)=c sqrt(1+q c^2),
@@ -166,7 +166,7 @@ struct NodeLongitude {
 
 /// Compute longitude and its first derivative for a candidate pcurve.
 [[nodiscard]] inline NodeLongitude NodeU(const TorusNodeSection& n, const NodeJet& j,
-                                          const double side)
+                                         const double side)
 {
     const double y = Midpoint(j.Y.Value);
     const double dy = Midpoint(j.DY.Value);
@@ -180,11 +180,50 @@ struct NodeSpan {
     double PoleError;
 };
 
+/// Copy one exact Cartesian coordinate; the other two are unchanged.
+inline void NodeCoordinate(Point3& p, const Vec3& axis, const Point3& anchor)
+{
+    if (axis.X != 0.0) {
+        p.X = anchor.X;
+    } else if (axis.Y != 0.0) {
+        p.Y = anchor.Y;
+    } else {
+        p.Z = anchor.Z;
+    }
+}
+
+/// Anchor the plane coordinate and shared endpoints exactly. At the outer
+/// seam the transverse derivative is zero, so the adjacent Hermite pole
+/// has the same transverse coordinate as the seam. Impose this identity
+/// before checking rounding error, rather than comparing independently
+/// rounded, mathematically equal coordinates in the monotonicity proof.
+inline void AnchorNodePoles(NodeSpan& span, const TorusNodeSection& n, const bool second,
+                            const double side, const double lo, const double hi)
+{
+    for (Point3& pole : span.Space) {
+        NodeCoordinate(pole, n.Ring.XAxis, n.Node);
+    }
+    const double transverse = side * 2.0 * Sqrt(n.Ring.MinorRadius * n.Ring.MajorRadius);
+    const Point3 seam = n.Node + transverse * n.Ring.YAxis;
+    if (lo == 0.0) {
+        span.Space.front() = second ? n.Node : seam;
+        if (!second) {
+            NodeCoordinate(span.Space[1], n.Ring.YAxis, seam);
+        }
+    }
+    if (hi == 1.0) {
+        span.Space.back() = second ? seam : n.Node;
+        if (second) {
+            NodeCoordinate(span.Space[2], n.Ring.YAxis, seam);
+        }
+    }
+}
+
 /// A cubic Hermite span on the common parameter, with exact dyadic knots.
 /// Use rounded midpoint poles of the independent interval reference;
 /// the two pcurves are certified later on the actual stored spline.
 [[nodiscard]] inline NodeSpan MakeNodeSpan(const TorusNodeSection& n, const bool second,
-                                            const double side, const double lo, const double hi)
+                                           const double side, const double lo, const double hi)
 {
     const NodeJet a = TorusNodeJet(n, second, side, lo);
     const NodeJet b = TorusNodeJet(n, second, side, hi);
@@ -197,22 +236,20 @@ struct NodeSpan {
     NodeSpan span{};
     for (std::size_t k = 0; k < ideal.size(); ++k) {
         span.Space[k] = NodeMidpoint(ideal[k]);
+    }
+    AnchorNodePoles(span, n, second, side, lo, hi);
+    for (std::size_t k = 0; k < ideal.size(); ++k) {
         span.PoleError = std::max(span.PoleError, NodePoleError(ideal[k], span.Space[k]));
     }
-    // Use identical anchors for every incident piece, and enclose their
-    // rounding error against the ideal poles rather than guessing a join.
-    const Point3 seam = n.Node + (side * 2.0 * Sqrt(n.Ring.MinorRadius * n.Ring.MajorRadius)) *
-                                    n.Ring.YAxis;
-    if (lo == 0.0) {
-        span.Space.front() = second ? n.Node : seam;
-        span.PoleError = std::max(span.PoleError, NodePoleError(ideal.front(), span.Space.front()));
+    NodeLongitude u0 = NodeU(n, a, side);
+    NodeLongitude u1 = NodeU(n, b, side);
+    const double seamU = side > 0.0 ? 0.0 : CirclePeriod;
+    if (lo == 0.0 && second) {
+        u0.U = seamU;
     }
-    if (hi == 1.0) {
-        span.Space.back() = second ? seam : n.Node;
-        span.PoleError = std::max(span.PoleError, NodePoleError(ideal.back(), span.Space.back()));
+    if (hi == 1.0 && !second) {
+        u1.U = seamU;
     }
-    const NodeLongitude u0 = NodeU(n, a, side);
-    const NodeLongitude u1 = NodeU(n, b, side);
     const double half = second ? 1.0 : 0.0;
     const double v0 = std::numbers::pi * (half + lo);
     const double v1 = std::numbers::pi * (half + hi);
@@ -226,37 +263,36 @@ struct NodeSpan {
 /// The sign of the transverse coordinate identifies the lobe. The
 /// nonnegative control polygon stays on that side of the node.
 [[nodiscard]] inline double NodeTransverse(const TorusNodeSection& n, const Point3& p,
-                                            const double side)
+                                           const double side)
 {
     return side * Dot(p - n.Node, n.Ring.YAxis);
 }
 
 /// The sign of the axial coordinate identifies the half of the lobe.
 [[nodiscard]] inline double NodeHeight(const TorusNodeSection& n, const Point3& p,
-                                        const bool second)
+                                       const bool second)
 {
     return (second ? -1.0 : 1.0) * Dot(p - n.Node, Axis(n.Ring));
 }
 
 /// All control points stay in the correct half-plane and chart.
 [[nodiscard]] inline bool NodeSpanInside(const TorusNodeSection& n, const NodeSpan& span,
-                                          const bool second, const double side)
+                                         const bool second, const double side)
 {
     for (std::size_t k = 0; k < span.Space.size(); ++k) {
-        if (NodeTransverse(n, span.Space[k], side) < 0.0 ||
-            NodeHeight(n, span.Space[k], second) < 0.0 ||
-            !Contains(Domain(n.Ring), span.Tube[k])) {
+        const bool wrongSide = NodeTransverse(n, span.Space[k], side) < 0.0 ||
+                               NodeHeight(n, span.Space[k], second) < 0.0;
+        if (wrongSide || !Contains(Domain(n.Ring), span.Tube[k])) {
             return false;
         }
     }
-    return NodeHeight(n, span.Space[1], second) > 0.0 ||
-           NodeHeight(n, span.Space[2], second) > 0.0;
+    return NodeHeight(n, span.Space[1], second) > 0.0 || NodeHeight(n, span.Space[2], second) > 0.0;
 }
 
 /// Control-polygon ordering and different end coordinates imply strict
 /// transverse progress throughout every open cubic span.
 [[nodiscard]] inline bool NodeSpanTopology(const TorusNodeSection& n, const NodeSpan& span,
-                                            const bool second, const double side)
+                                           const bool second, const double side)
 {
     const auto y = [&](const Point3& p) { return NodeTransverse(n, p, side); };
     const auto before = [second](double a, double b) { return second ? a <= b : a >= b; };
@@ -283,7 +319,7 @@ struct NodeSplineData {
 /// A cubic composite Bezier spline: four end knots, three at each
 /// interior join. Shared end poles must match; never silently bridge a gap.
 [[nodiscard]] inline bool AppendNodeSpan(NodeSplineData& data, const TorusNodeSection& n,
-                                          const NodeSpan& span, const double lo)
+                                         const NodeSpan& span, const double lo)
 {
     const bool initial = data.Space.empty();
     if (!initial &&
@@ -400,7 +436,7 @@ CertifiedNodePiece(const TorusNodeSection& n, const Surface& flat, const Surface
 /// Verify the actual clamped spline endpoints form the planned graph:
 /// both lobes close at their respective seam and share only the node.
 [[nodiscard]] inline bool NodeConnected(const SurfaceSurfaceIntersection& result,
-                                         const Point3& node, const double resolution)
+                                        const Point3& node, const double resolution)
 {
     const auto at = [&](std::size_t branch, double s) {
         return Eval(result.Branches[branch].Curve3d, s);
