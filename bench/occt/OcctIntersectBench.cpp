@@ -428,6 +428,195 @@ void OcctSurfaceSurface(benchmark::State& state, const std::string& name)
     B2::Report(state, score);
 }
 
+// --- ADR-0060 M0: native pcurve materialization --------------------------------
+
+/// Keep native curve handles, not sampled substitutes, in the timed answer.
+struct NativeBranch {
+    occ::handle<Geom_Curve> Curve;
+    occ::handle<Geom2d_Curve> A;
+    occ::handle<Geom2d_Curve> B;
+};
+
+struct NativePoint {
+    gp_Pnt Position;
+    gp_Pnt2d A;
+    gp_Pnt2d B;
+};
+
+struct NativeAnswer {
+    bool Done = false;
+    int Boundaries = 0;
+    std::vector<NativeBranch> Branches;
+    std::vector<NativePoint> Points;
+};
+
+/// Attempt native construction when IntSS omitted a pcurve. Leave an
+/// unsupported or unbounded range visible in the diagnostics.
+void BuildMissingPcurve(occ::handle<Geom2d_Curve>& pcurve, const occ::handle<Geom_Curve>& curve,
+                        const occ::handle<Geom_Surface>& surface)
+{
+    if (!pcurve.IsNull() || curve.IsNull()) {
+        return;
+    }
+    const double first = curve->FirstParameter();
+    const double last = curve->LastParameter();
+    if (std::abs(first) >= B2::Unbounded || std::abs(last) >= B2::Unbounded) {
+        return;
+    }
+    double achieved = B2::Ctx().GetResolution();
+    GeomInt_IntSS::BuildPCurves(first, last, achieved, surface, curve, pcurve);
+}
+
+/// Extract both native pcurves, constructing missing ones at model resolution.
+NativeBranch NativeBranchOf(const GeomInt_IntSS& solver, const SurfacePair& pair, const int i)
+{
+    NativeBranch branch{solver.Line(i), {}, {}};
+    if (solver.HasLineOnS1(i)) {
+        branch.A = solver.LineOnS1(i);
+    }
+    if (solver.HasLineOnS2(i)) {
+        branch.B = solver.LineOnS2(i);
+    }
+    BuildMissingPcurve(branch.A, branch.Curve, pair.A);
+    BuildMissingPcurve(branch.B, branch.Curve, pair.B);
+    return branch;
+}
+
+/// Request 3D and both 2D curves from pinned OCCT 8.0.1. Time extraction
+/// and native reconstruction too. Failure never masquerades as empty success.
+NativeAnswer SolveNative(const SurfacePair& pair)
+{
+    try {
+        const GeomInt_IntSS solver(pair.A, pair.B, pair.Tolerance, true, true, true);
+        if (!solver.IsDone()) {
+            return {};
+        }
+        NativeAnswer answer;
+        answer.Boundaries = solver.NbBoundaries();
+        for (int i = 1; i <= solver.NbLines(); ++i) {
+            answer.Branches.push_back(NativeBranchOf(solver, pair, i));
+        }
+        for (int i = 1; i <= solver.NbPoints(); ++i) {
+            answer.Points.push_back({solver.Point(i), solver.Pnt2d(i, true), solver.Pnt2d(i, false)});
+        }
+        answer.Done = true;
+        return answer;
+    } catch (const std::exception&) {
+        return {};
+    }
+}
+
+/// Reject missing pcurves and ranges that do not cover the 3D parameter.
+bool NativeCovers(const occ::handle<Geom2d_Curve>& curve, const double first, const double last)
+{
+    return !curve.IsNull() && curve->FirstParameter() <= first && curve->LastParameter() >= last;
+}
+
+/// Compare in the original Stereon chart, not merely OCCT's projected 3D
+/// locus. No parameter correspondence is inferred from proximity.
+void ObserveNativePoint(const B2::SsiCase& c, const gp_Pnt& xyz, const gp_Pnt2d& a,
+                        const gp_Pnt2d& b, B2::NativePcurveScore& score)
+{
+    const Point3 p = PointOf(xyz);
+    B2::ObserveNativeResidual(score, Distance(p, Eval(c.A, Point2{a.X(), a.Y()})));
+    B2::ObserveNativeResidual(score, Distance(p, Eval(c.B, Point2{b.X(), b.Y()})));
+}
+
+/// Diagnostic only: a sampled fixed-parameter residual, not a uniform proof.
+void ScoreNativeBranch(const B2::SsiCase& c, const NativeBranch& branch,
+                       B2::NativePcurveScore& score)
+{
+    score.Branches += 1.0;
+    if (branch.Curve.IsNull() || branch.A.IsNull() || branch.B.IsNull()) {
+        score.Missing += 1.0;
+        return;
+    }
+    const double first = branch.Curve->FirstParameter();
+    const double last = branch.Curve->LastParameter();
+    if (std::abs(first) >= B2::Unbounded || std::abs(last) >= B2::Unbounded ||
+        !NativeCovers(branch.A, first, last) || !NativeCovers(branch.B, first, last)) {
+        score.RangeFailures += 1.0;
+        return;
+    }
+    B2::NativeSamples(first, last, [&](const double t) {
+        ObserveNativePoint(c, branch.Curve->Value(t), branch.A->Value(t), branch.B->Value(t),
+                           score);
+    });
+}
+
+/// Reduce the actual native answer to the existing corpus shape oracle,
+/// alongside the separate pcurve diagnostics. Unrepresented boundaries or
+/// overlap candidates remain unresolved, not empty successes.
+B2::Found ScoreNativeAnswer(const B2::SsiCase& c, const NativeAnswer& answer,
+                            B2::NativePcurveScore& score)
+{
+    const bool overlap = B2::NativeOverlapCandidate(c);
+    score.OverlapCandidates += overlap ? 1.0 : 0.0;
+    score.Boundaries += static_cast<double>(answer.Boundaries);
+    if (!answer.Done) {
+        return {};
+    }
+    try {
+        B2::Found found;
+        for (const auto& branch : answer.Branches) {
+            ScoreNativeBranch(c, branch, score);
+            if (branch.Curve.IsNull()) {
+                return {};
+            }
+            const auto [first, last] = SampledRange(branch.Curve, c.Anchor, c.Scale);
+            found.Curves.push_back(
+                Sampled(first, last, [&](const double t) { return branch.Curve->Value(t); }));
+        }
+        for (const auto& point : answer.Points) {
+            ObserveNativePoint(c, point.Position, point.A, point.B, score);
+            found.Points.push_back(PointOf(point.Position));
+        }
+        found.Resolved = !overlap && answer.Boundaries == 0;
+        return found;
+    } catch (const std::exception&) {
+        return {};
+    }
+}
+
+struct NativeRow {
+    std::vector<SurfacePair> Pairs;
+    B2::Score ShapeScore;
+    B2::NativePcurveScore PcurveScore;
+};
+
+/// Convert inputs once and score each complete manifest outside the timer.
+const NativeRow& NativeRowOf(const std::string& pair)
+{
+    static std::map<std::string, NativeRow> rows;
+    if (const auto found = rows.find(pair); found != rows.end()) {
+        return found->second;
+    }
+    const auto cases = B2::PairCases(pair);
+    NativeRow row;
+    std::vector<B2::Found> answers;
+    for (const auto& c : cases) {
+        row.Pairs.push_back({SurfaceOf(c.A, c.BoxA), SurfaceOf(c.B, c.BoxB), c.Tolerance});
+        answers.push_back(ScoreNativeAnswer(c, SolveNative(row.Pairs.back()), row.PcurveScore));
+    }
+    row.ShapeScore = B2::ScoreSsi(cases, answers);
+    return rows.emplace(pair, std::move(row)).first->second;
+}
+
+/// Native OCCT timings include pcurve construction and result destruction.
+void OcctNativePcurves(benchmark::State& state, const std::string& pair)
+{
+    const auto& row = NativeRowOf(pair);
+    for (auto _ : state) {
+        for (const auto& input : row.Pairs) {
+            auto result = SolveNative(input);
+            benchmark::DoNotOptimize(result);
+        }
+    }
+    state.SetItemsProcessed(state.iterations() * static_cast<std::int64_t>(row.Pairs.size()));
+    B2::Report(state, row.ShapeScore);
+    B2::ReportNativePcurves(state, row.PcurveScore);
+}
+
 // --- B2.3: IntAna_QuadQuadGeo ---------------------------------------------------
 
 /// A pair of planes, spheres and cylinders as OCCT's elementary surfaces.
@@ -580,6 +769,9 @@ void Register(const std::string& name, void (*row)(benchmark::State&, const std:
     }
     for (const std::string& family : B2::CurvedFamilies) {
         Register("B2.2/SSI/curved-" + family + "/OCCT", OcctSurfaceSurface, "curved/" + family);
+    }
+    for (const std::string& pair : B2::NativePcurvePairs) {
+        Register("M0/NativePcurves/" + pair + "/OCCT", OcctNativePcurves, pair);
     }
     for (const std::string& pair : B2::AnalyticPairs) {
         Register("B2.3/AnalyticSSI/" + pair + "/OCCT", OcctAnalyticSurfaces, pair);

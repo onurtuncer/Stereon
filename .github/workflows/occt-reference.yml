@@ -151,6 +151,16 @@ jobs:
           --benchmark_display_aggregates_only=true
           --benchmark_filter="${FILTER:-^(B0\.2|B1\.|B2\.)}"
           --benchmark_out=build/reference/results.json --benchmark_out_format=json
+      # ADR-0060 M0 is a diagnostic, never a substitute for the existing
+      # B2 rows. Keep its raw data separate from the release gate inputs.
+      - name: Native pcurve materialization diagnostic (ADR-0060 M0)
+        run: >
+          ./build/bench/bench/stereon_occt_bench
+          --benchmark_repetitions=5
+          --benchmark_enable_random_interleaving=true
+          --benchmark_display_aggregates_only=true
+          --benchmark_filter='^M0/NativePcurves/'
+          --benchmark_out=build/reference/native-pcurves.json --benchmark_out_format=json
       - name: Run the topology benchmarks (B0.3–B0.5, ADR-0004, ADR-0005)
         env:
           REPETITIONS: ${{ inputs.topology_repetitions || 5 }}

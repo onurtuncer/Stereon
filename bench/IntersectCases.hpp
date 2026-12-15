@@ -777,6 +777,64 @@ void Report(State& state, const Score& score)
     state.counters["max_deviation"] = score.MaxDeviation;
 }
 
+/// ADR-0060 M0: native materialization diagnostics, not an equivalent-output gate.
+struct NativePcurveScore {
+    double Branches = 0.0;
+    double Missing = 0.0;
+    double RangeFailures = 0.0;
+    double SampleMismatch = 0.0;
+    double WorstResidual = 0.0;
+    double OverlapCandidates = 0.0;
+    double Boundaries = 0.0;
+};
+
+/// Nonfinite residuals are failures; sampled success is not a certificate.
+inline void ObserveNativeResidual(NativePcurveScore& score, const double residual)
+{
+    if (!std::isfinite(residual)) {
+        score.SampleMismatch += 1.0;
+        return;
+    }
+    score.WorstResidual = std::max(score.WorstResidual, residual);
+    if (residual > Ctx().GetResolution()) {
+        score.SampleMismatch += 1.0;
+    }
+}
+
+/// Uniform diagnostic samples, including endpoints, on a common parameter.
+template <typename Observe>
+void NativeSamples(const double first, const double last, const Observe& observe)
+{
+    constexpr int intervals = 64;
+    for (int k = 0; k <= intervals; ++k) {
+        observe(k == intervals ? last : first + (last - first) * k / intervals);
+    }
+}
+
+/// The same overlap candidates are counted on both sides. The M0 adapter
+/// does not claim to reconstruct an OCCT overlap correspondence.
+inline bool NativeOverlapCandidate(const SsiCase& c)
+{
+    return std::ranges::any_of(c.Readings, &Shape::Overlap);
+}
+
+/// Report diagnostics independently of the historical B2 release gates.
+template <typename State>
+void ReportNativePcurves(State& state, const NativePcurveScore& score)
+{
+    state.counters["branches"] = score.Branches;
+    state.counters["missing_pcurves"] = score.Missing;
+    state.counters["range_failures"] = score.RangeFailures;
+    state.counters["sample_mismatch"] = score.SampleMismatch;
+    state.counters["max_pcurve_residual"] = score.WorstResidual;
+    state.counters["overlap_candidates"] = score.OverlapCandidates;
+    state.counters["boundary_curves"] = score.Boundaries;
+}
+
+/// First diagnostic families: the unchanged complete B2.3 Tier A manifests.
+inline const std::vector<std::string> NativePcurvePairs{"plane-sphere", "sphere-sphere",
+                                                       "cylinder-sphere"};
+
 /// The families of the B2.2 rows, and the pairs of the B2.3 rows.
 inline const std::vector<std::string> NurbsFamilies{"bump-plane",     "cylinder-cylinder",
                                                     "cylinder-plane", "plane-plane",
