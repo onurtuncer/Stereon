@@ -215,6 +215,7 @@ Implementation notes
    tools/check_literals.py
    tools/check_metamorphic.py
    tools/check_tolerance_writes.py
+   tools/check_torus_node_oracle.py
    tools/generate_corpus.py
    tools/generate_curve_corpus.py
    tools/generate_curve_surface_corpus.py
