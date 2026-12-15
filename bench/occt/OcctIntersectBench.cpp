@@ -497,7 +497,8 @@ NativeAnswer SolveNative(const SurfacePair& pair)
             answer.Branches.push_back(NativeBranchOf(solver, pair, i));
         }
         for (int i = 1; i <= solver.NbPoints(); ++i) {
-            answer.Points.push_back({solver.Point(i), solver.Pnt2d(i, true), solver.Pnt2d(i, false)});
+            answer.Points.push_back(
+                {solver.Point(i), solver.Pnt2d(i, true), solver.Pnt2d(i, false)});
         }
         answer.Done = true;
         return answer;

@@ -833,7 +833,7 @@ void ReportNativePcurves(State& state, const NativePcurveScore& score)
 
 /// First diagnostic families: the unchanged complete B2.3 Tier A manifests.
 inline const std::vector<std::string> NativePcurvePairs{"plane-sphere", "sphere-sphere",
-                                                       "cylinder-sphere"};
+                                                        "cylinder-sphere"};
 
 /// The families of the B2.2 rows, and the pairs of the B2.3 rows.
 inline const std::vector<std::string> NurbsFamilies{"bump-plane",     "cylinder-cylinder",

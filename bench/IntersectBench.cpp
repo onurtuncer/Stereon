@@ -200,10 +200,11 @@ const B2::NativePcurveScore& NativeScores(const std::string& pair)
         return found->second;
     }
     B2::NativePcurveScore score;
-    for (const auto& item : SsiRow("analytic/" + pair).Items) {
+    const std::string name = "analytic/" + pair;
+    for (const auto& item : SsiRow(name).Items) {
         score.OverlapCandidates += B2::NativeOverlapCandidate(item) ? 1.0 : 0.0;
-        const auto result = Intersect(item.A, item.BoxA, item.B, item.BoxB, item.Tolerance,
-                                      B2::Ctx());
+        const auto result =
+            Intersect(item.A, item.BoxA, item.B, item.BoxB, item.Tolerance, B2::Ctx());
         if (!result) {
             continue;
         }
@@ -221,11 +222,13 @@ const B2::NativePcurveScore& NativeScores(const std::string& pair)
 /// Time the unchanged public operation, including its native certificate.
 void NativePcurveSurface(benchmark::State& state, const std::string& pair)
 {
-    const auto& row = SsiRow("analytic/" + pair);
+    const std::string name = "analytic/" + pair;
+    const auto& row = SsiRow(name);
     const auto& score = NativeScores(pair);
     for (auto _ : state) {
         for (const auto& item : row.Items) {
-            auto result = Intersect(item.A, item.BoxA, item.B, item.BoxB, item.Tolerance, B2::Ctx());
+            auto result =
+                Intersect(item.A, item.BoxA, item.B, item.BoxB, item.Tolerance, B2::Ctx());
             benchmark::DoNotOptimize(result);
         }
     }

@@ -202,6 +202,64 @@ struct CertifiedOvalFit {
     DeviationCertificate Certificate;
 };
 
+/// Try a unit-speed parallel in the canonical longitude chart. The
+/// analytical midpoint supplies the phase, and the existing seam piece
+/// determines the admissible lift. A clipped phase is only a candidate.
+[[nodiscard]] inline std::optional<Curve2d> CanonicalParallel(const AnalyticOvalSample& mid,
+                                                              const Interval& piece)
+{
+    if (mid.Tangent.X == 0.0) {
+        return std::nullopt;
+    }
+    const double sense = mid.Tangent.X > 0.0 ? 1.0 : -1.0;
+    const double lo = sense > 0.0 ? -piece.GetLower() : piece.GetUpper();
+    const double hi =
+        sense > 0.0 ? CirclePeriod - piece.GetUpper() : CirclePeriod + piece.GetLower();
+    if (lo > hi) {
+        return std::nullopt;
+    }
+    const double origin = std::clamp(mid.Value.X - sense * Midpoint(piece), lo, hi);
+    const Line2d line{Point2{origin, mid.Value.Y}, Vec2{sense, 0.0}};
+    const Interval longitude{0.0, CirclePeriod};
+    if (!Contains(longitude, Eval(line, piece.GetLower()).X) ||
+        !Contains(longitude, Eval(line, piece.GetUpper()).X) ||
+        std::abs(mid.Value.Y) >= SpherePoleLatitude) {
+        return std::nullopt;
+    }
+    return Curve2d{line};
+}
+
+/// A bounded production attempt for regular, nearly parallel oval charts.
+/// The normalized-map proof establishes radial regularity; its midpoint
+/// only proposes a line. Independently certify the actual stored Line2d
+/// using the coefficient proof, never transferring the normalized-map
+/// bound to a different parameter curve. Refusal preserves spline fitting.
+[[nodiscard]] inline std::optional<CertifiedOvalFit> TryAnalyticParallel(const Curve& conic,
+                                                                         const Surface& surface,
+                                                                         const Interval& piece,
+                                                                         const Context& ctx)
+{
+    const double target = 0.5 * ctx.GetResolution();
+    const auto proof = ProveAnalyticOval(conic, surface, target);
+    if (!proof) {
+        return std::nullopt;
+    }
+    const auto mid = EvaluateAnalyticOval(proof->Map, Midpoint(piece));
+    if (!mid) {
+        return std::nullopt;
+    }
+    auto line = CanonicalParallel(*mid, piece);
+    if (!line) {
+        return std::nullopt;
+    }
+    const auto certificate = TryClosedFormDeviation(conic, surface, *line, piece, target);
+    if (!certificate) {
+        return std::nullopt;
+    }
+    STEREON_PROFILE_COUNTER("SSI analytical parallel success", 1);
+    return CertifiedOvalFit{std::move(*line), *certificate};
+}
+
 /// The pcurve on the surface over a piece: samples doubled from 32 to 2^14
 /// until the interpolant is proved within half the Context's resolution of
 /// the surface along the conic. Past the budget, or at a sample on a pole,
