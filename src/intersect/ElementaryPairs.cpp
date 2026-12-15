@@ -1797,8 +1797,8 @@ struct PrincipalAxis {
     const Interval y = ExactDot(normal, Exactly(torus.YAxis)).Hull;
     const Interval z = ExactDot(normal, Exactly(Axis(torus))).Hull;
     const Interval radialSquared = Squared(x) + Squared(y);
-    const Interval q = Sqrt(Interval{std::max(0.0, radialSquared.GetLower()),
-                                     radialSquared.GetUpper()});
+    const Interval q =
+        Sqrt(Interval{std::max(0.0, radialSquared.GetLower()), radialSquared.GetUpper()});
     // Keep this first slice away from the axial tangent circle.
     if (q.GetLower() <= std::max(std::abs(z.GetLower()), std::abs(z.GetUpper()))) {
         return std::nullopt;
@@ -1826,42 +1826,80 @@ struct PrincipalAxis {
     return {WrappedAngle(y, x), WrappedAngle(Dot(n, Axis(torus)), std::hypot(x, y))};
 }
 
-/// A whole-chart, radially dominated ring-torus support contact.
-/// Accept only an interval-enclosed rounding-sized support gap, inside
-/// the existing geometric slack; wider secants and gaps go to the trace.
-/// This is a declared contact of the rounded geometry, not a claim of
-/// exact tangency when the stored doubles have a nonzero support gap.
-[[nodiscard]] Result<std::optional<SurfaceSurfaceIntersection>> PlaneTorusSupport(
-    const Pair& p, const Context& ctx)
+/// A plane and a ring torus, in whichever order the pair holds them.
+struct PlaneAndRing {
+    Plane Flat;
+    Torus Ring;
+    bool PlaneFirst;
+};
+
+/// Whether a box is the whole chart of a plane, with no trim on either axis.
+[[nodiscard]] bool WholePlane(const Box2& box)
+{
+    return box.X == Interval::Everything() && box.Y == Interval::Everything();
+}
+
+/// The operands of PlaneTorusSupport: a plane and a ring torus, each over
+/// its whole chart; nothing for any other pair or a trimmed input.
+[[nodiscard]] std::optional<PlaneAndRing> WholePlaneAndRing(const Pair& p)
 {
     const bool planeFirst = IsPlane(p.A);
     const auto* plane = std::get_if<Plane>(planeFirst ? &p.A : &p.B);
     const auto* torus = std::get_if<Torus>(planeFirst ? &p.B : &p.A);
     if (plane == nullptr || torus == nullptr || torus->MajorRadius <= torus->MinorRadius) {
-        return std::optional<SurfaceSurfaceIntersection>{};
+        return std::nullopt;
     }
     const Box2& planeBox = planeFirst ? p.BoxA : p.BoxB;
     const Box2& torusBox = planeFirst ? p.BoxB : p.BoxA;
-    if (!WholeChart(Elementary{*torus}, torusBox) || planeBox.X != Interval::Everything() ||
-        planeBox.Y != Interval::Everything()) {
-        return std::optional<SurfaceSurfaceIntersection>{};
+    if (!WholeChart(Elementary{*torus}, torusBox) || !WholePlane(planeBox)) {
+        return std::nullopt;
     }
-    const auto gap = TorusSupportGap(*plane, *torus);
-    const double band = std::min(p.Slack, 0x1p-40 * (torus->MajorRadius + torus->MinorRadius));
+    return PlaneAndRing{*plane, *torus, planeFirst};
+}
+
+/// The support contact, OnA on the plane and OnB on the torus, when the
+/// enclosed gap is rounding-sized and inside the slack and the evaluated
+/// point agrees with the plane within the slack; nothing otherwise.
+[[nodiscard]] std::optional<IntersectionPoint>
+TorusSupportContact(const Plane& plane, const Torus& torus, const double slack)
+{
+    const auto gap = TorusSupportGap(plane, torus);
+    const double band = std::min(slack, 0x1p-40 * (torus.MajorRadius + torus.MinorRadius));
     if (!gap || !Contains(Interval{-band, band}, *gap)) {
+        return std::nullopt;
+    }
+    const Point2 onTorus = TorusSupportParameters(plane, torus);
+    const Point3 at = Eval(torus, onTorus);
+    const Point2 onPlane = Project(plane, at);
+    if (!(Distance(at, Eval(plane, onPlane)) <= slack)) {
+        return std::nullopt;
+    }
+    return IntersectionPoint{at, onPlane, onTorus};
+}
+
+/// A whole-chart, radially dominated ring-torus support contact.
+/// Accept only an interval-enclosed rounding-sized support gap, inside
+/// the existing geometric slack; wider secants and gaps go to the trace.
+/// This is a declared contact of the rounded geometry, not a claim of
+/// exact tangency when the stored doubles have a nonzero support gap.
+[[nodiscard]] Result<std::optional<SurfaceSurfaceIntersection>>
+PlaneTorusSupport(const Pair& p, const Context& ctx)
+{
+    const std::optional<PlaneAndRing> pair = WholePlaneAndRing(p);
+    if (!pair) {
         return std::optional<SurfaceSurfaceIntersection>{};
     }
-    const Point2 onTorus = TorusSupportParameters(*plane, *torus);
-    const Point3 at = Eval(*torus, onTorus);
-    const Point2 onPlane = Project(*plane, at);
-    if (!(Distance(at, Eval(*plane, onPlane)) <= p.Slack)) {
+    std::optional<IntersectionPoint> contact = TorusSupportContact(pair->Flat, pair->Ring, p.Slack);
+    if (!contact) {
         return std::optional<SurfaceSurfaceIntersection>{};
     }
     ctx.Log(LogLevel::Info, "Intersect: ring torus support within geometric slack: "
                             "declared isolated contact (ADR-0029)");
+    if (!pair->PlaneFirst) {
+        std::swap(contact->OnA, contact->OnB);
+    }
     SurfaceSurfaceIntersection result;
-    result.Points.push_back(planeFirst ? IntersectionPoint{at, onPlane, onTorus}
-                                       : IntersectionPoint{at, onTorus, onPlane});
+    result.Points.push_back(*contact);
     return std::optional<SurfaceSurfaceIntersection>{std::move(result)};
 }
 
