@@ -268,6 +268,78 @@ TEST_CASE("a sphere at a principal radius of a triaxial ellipsoid resolves in bo
     CHECK(count == 18);
 }
 
+/// The outer support plane of a ring torus has exactly one contact:
+/// at u=0, v=0 in the original frame. The corpus supplies the independent
+/// transformed witnesses at two scales and three placements, in both orders.
+TEST_CASE("a ring torus outer support plane has exactly one contact",
+          "[intersect][surface-surface][corpus][torus-support]")
+{
+    std::size_t count = 0;
+    for (const auto& file : CaseFiles("curved-ssi/plane-torus")) {
+        if (!file.stem().string().starts_with("touching-")) {
+            continue;
+        }
+        const auto c = StereonTest::ReadJsonFile(file);
+        INFO(c["id"].AsString());
+        const auto& input = c["inputs"];
+        const auto& surfaces = input["surfaces"];
+        const double tolerance = input["tolerance"].AsNumber();
+        for (const bool swapped : {false, true}) {
+            CAPTURE(swapped);
+            const auto& first = surfaces[swapped ? 1 : 0];
+            const auto& second = surfaces[swapped ? 0 : 1];
+            const auto a = SurfaceOf(first);
+            const auto b = SurfaceOf(second);
+            const auto result =
+                Intersect(a, BoxOf(first), b, BoxOf(second), tolerance, IntersectTest::ctx);
+            REQUIRE(result.has_value());
+            REQUIRE(result->Points.size() == 1);
+            REQUIRE(result->Branches.empty());
+            REQUIRE(result->Overlaps.empty());
+            const auto& point = result->Points.front();
+            CHECK(Distance(Eval(a, point.OnA), point.Position) <= tolerance);
+            CHECK(Distance(Eval(b, point.OnB), point.Position) <= tolerance);
+            CheckResult(*result, c["expected"], a, b, tolerance, input["scale"].AsNumber());
+        }
+        ++count;
+    }
+    REQUIRE(count == 6);
+}
+
+/// Do not collapse a resolved inward section or an outward gap to one point.
+/// The older general trace may still refuse; any success must have the
+/// independent expected topology.
+TEST_CASE("a plane offset from the torus support is not an isolated contact",
+          "[intersect][surface-surface][torus-support]")
+{
+    const Surface torus{Stereon::Torus{Point3{0, 0, 0}, 3, 1, Vec3{1, 0, 0}, Vec3{0, 1, 0},
+                                       true}};
+    const double tolerance = 1e-5;
+    for (const double offset : {-0.001, 0.001}) {
+        const Surface plane{Stereon::Plane{Point3{4.0 + offset, 0, 0}, Vec3{0, 1, 0},
+                                           Vec3{0, 0, 1}}};
+        for (const bool swapped : {false, true}) {
+            CAPTURE(offset, swapped);
+            const auto& a = swapped ? torus : plane;
+            const auto& b = swapped ? plane : torus;
+            const auto result =
+                Intersect(a, Box2::Everything(), b, Box2::Everything(), tolerance,
+                          IntersectTest::ctx);
+            if (!result) {
+                CHECK(FailsClosed(result.error().GetCode()));
+                continue;
+            }
+            CHECK(result->Points.empty());
+            CHECK(result->Overlaps.empty());
+            if (offset > 0) {
+                CHECK(result->Branches.empty());
+            } else {
+                CHECK(IntersectTest::ConnectivityOf(*result, 2 * tolerance).Curves == 1);
+            }
+        }
+    }
+}
+
 /// Check all six placements and scales against the tangent-line witnesses in both operand orders.
 TEST_CASE("the closed cylinder seam gives one tangent ruling in both operand orders",
           "[intersect][surface-surface][nurbs][ruled-seam]")
