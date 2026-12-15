@@ -33,6 +33,7 @@ Assign **one task owner and an isolated branch/worktree for every implementation
 | `stereon-v02-curves` (C) | 2D/3D curve pairs, curve-surface degeneracies, overlap and knot-boundary cases | Generic SSI implementation and AD |
 | `stereon-v02-sensitivities` (D) | Intersection derivatives, JVP/VJP, `ClosestApproach` as a separate product | Altering primal intersection semantics to make differentiation convenient |
 | `stereon-v02-verification` (E) | Metamorphic backfill, independent oracles, OCCT benchmarks, reproducible qualification | Duplicating another agent's production fixes |
+| `stereon-v02-performance` (H) | The B2 speed gate (ledger item 8, #155): profiling, closed-form fast paths, cheaper certificates | Tolerances, certification, completeness, the corpus and gate thresholds; B's tangency and node work in the shared `src/intersect/` files |
 
 You (F) own **integration, conflict resolution, contract review, release qualification, and audit trail**. You do not take implementation files while their designated agent is active.
 
