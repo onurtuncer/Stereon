@@ -16,20 +16,24 @@ from pathlib import Path
 
 
 def cross(a, b):
+    """Return the cross product a x b, exact when the components are Fractions."""
     return (a[1] * b[2] - a[2] * b[1],
             a[2] * b[0] - a[0] * b[2],
             a[0] * b[1] - a[1] * b[0])
 
 
 def dot(a, b):
+    """Return the dot product; vectors of unequal length are an error."""
     return sum(x * y for x, y in zip(a, b, strict=True))
 
 
 def exact(v):
+    """Return the stored doubles of a vector as Fractions, without rounding."""
     return tuple(Fraction(x) for x in v)
 
 
 def decimal(x):
+    """Return a Fraction as a Decimal rounded to the current context, for diagnostics only."""
     return Decimal(x.numerator) / Decimal(x.denominator)
 
 
@@ -62,6 +66,7 @@ def critical_gap(plane, torus, rounded_axis):
 
 
 def main():
+    """Check the critical-height sign of the six node fixtures and three signed controls."""
     root = Path(__file__).resolve().parents[1]
     fixtures = sorted((root / "corpus/curved-ssi/plane-torus").glob("node-*.json"))
     assert len(fixtures) == 6
