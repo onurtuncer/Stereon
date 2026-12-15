@@ -62,6 +62,10 @@ struct TorusNodeSection {
         return std::nullopt;
     }
     const Point3 node = torus.Center + d * torus.XAxis;
+    const auto nodeHeight = ExactDot(ExactOffset(node, torus.Center), Exactly(torus.XAxis));
+    if (!Difference(nodeHeight.Value(), radius.Value()).IsZero()) {
+        return std::nullopt;
+    }
     return TorusNodeSection{plane, torus, d, node};
 }
 
@@ -111,11 +115,13 @@ struct NodeJet {
            j.Z * WideVec(Axis(n.Ring));
 }
 
+/// Enclose the reference tangent with respect to the normalized parameter.
 [[nodiscard]] inline IVec3 NodeVelocity(const TorusNodeSection& n, const NodeJet& j)
 {
     return j.DY * WideVec(n.Ring.YAxis) + j.DZ * WideVec(Axis(n.Ring));
 }
 
+/// Choose a stored representative of the enclosed exact pole.
 [[nodiscard]] inline Point3 NodeMidpoint(const IPoint3& p)
 {
     return {Midpoint(p.X.Value), Midpoint(p.Y.Value), Midpoint(p.Z.Value)};
@@ -158,6 +164,7 @@ struct NodeLongitude {
     double DU;
 };
 
+/// Compute longitude and its first derivative for a candidate pcurve.
 [[nodiscard]] inline NodeLongitude NodeU(const TorusNodeSection& n, const NodeJet& j,
                                           const double side)
 {
@@ -270,6 +277,7 @@ struct NodeSplineData {
     std::vector<Point3> Space;
     std::vector<Point2> Flat;
     std::vector<Point2> Tube;
+    double Bound = 0.0;
 };
 
 /// A cubic composite Bezier spline: four end knots, three at each
@@ -292,59 +300,101 @@ struct NodeSplineData {
     return true;
 }
 
-/// Construct all the spans of one piece with a uniform reference bound.
-/// Return no candidate on an inconclusive polygon or interpolation bound.
-[[nodiscard]] inline std::optional<NodeSplineData>
-NodeSpline(const TorusNodeSection& n, const bool second, const double side,
-           const std::size_t count, const double target)
+/// Extract the exact cubic polynomial of the final composite at this
+/// interval. The composite has degree three and interior multiplicity
+/// three: its four active poles are precisely these, and its local
+/// basis is the Bernstein basis on the same dyadic interval. Certifying
+/// each polynomial avoids treating a merely C0 stored spline as globally
+/// smooth, and gives the bound for the union of the closed intervals.
+[[nodiscard]] inline Result<double> CertifyNodeSpan(const TorusNodeSection& n,
+                                                    const NodeSpan& span, const Surface& flat,
+                                                    const Surface& tube, const Interval& range,
+                                                    const Context& ctx)
+{
+    constexpr int degree = 3;
+    const double lo = range.GetLower();
+    const double hi = range.GetUpper();
+    const std::vector<double> knots{lo, lo, lo, lo, hi, hi, hi, hi};
+    std::vector<Point2> uv;
+    for (const Point3& p : span.Space) {
+        uv.push_back(Project(n.Flat, p));
+    }
+    const std::vector<Point3> xyz(span.Space.begin(), span.Space.end());
+    const std::vector<Point2> chart(span.Tube.begin(), span.Tube.end());
+    STEREON_TRY(BSplineCurve space, MakeBSplineCurve(degree, knots, xyz));
+    STEREON_TRY(BSplineCurve2d onFlat, MakeBSplineCurve(degree, knots, std::move(uv)));
+    STEREON_TRY(BSplineCurve2d onTube, MakeBSplineCurve(degree, knots, chart));
+    auto branch = Crossing(Curve(std::move(space)), Curve2d(std::move(onFlat)),
+                           Curve2d(std::move(onTube)), range);
+    STEREON_TRY_VOID(Certify(branch, flat, tube, ctx));
+    return branch.Bound;
+}
+
+/// Construct and certify all spans of one piece. Each rejection retains
+/// its actual stage and span, for a reproducible failure diagnostic.
+[[nodiscard]] inline Result<NodeSplineData>
+NodeSpline(const TorusNodeSection& n, const Surface& flat, const Surface& tube,
+           const bool second, const double side, const std::size_t count, const Context& ctx)
 {
     NodeSplineData data;
     const double h = 1.0 / static_cast<double>(count);
     const double remainder = NodeHermiteError(n, h);
+    const double target = 0.5 * ctx.GetResolution();
     for (std::size_t k = 0; k < count; ++k) {
         const double lo = static_cast<double>(k) * h;
         const double hi = static_cast<double>(k + 1) * h;
         const NodeSpan span = MakeNodeSpan(n, second, side, lo, hi);
-        if ((Interval{remainder} + Interval{span.PoleError}).GetUpper() > target ||
-            !NodeSpanTopology(n, span, second, side) || !AppendNodeSpan(data, n, span, lo)) {
-            return std::nullopt;
+        if ((Interval{remainder} + Interval{span.PoleError}).GetUpper() > target) {
+            return Fail(ErrorCode::CertificationFailed,
+                        "Intersect: torus node reference error at " + Number(lo));
         }
+        if (!NodeSpanTopology(n, span, second, side)) {
+            return Fail(ErrorCode::CertificationFailed,
+                        "Intersect: torus node control polygon at " + Number(lo));
+        }
+        if (!AppendNodeSpan(data, n, span, lo)) {
+            return Fail(ErrorCode::CertificationFailed,
+                        "Intersect: torus node span join at " + Number(lo));
+        }
+        STEREON_TRY(const double bound, CertifyNodeSpan(n, span, flat, tube, {lo, hi}, ctx));
+        data.Bound = std::max(data.Bound, bound);
     }
     constexpr std::size_t endMultiplicity = 4;
     data.Knots.insert(data.Knots.end(), endMultiplicity, 1.0);
     return data;
 }
 
-/// Fit one of the four pieces with existing built-in polynomial splines.
+/// Publish exactly the poles and dyadic knots of the certified spans.
+[[nodiscard]] inline Result<IntersectionBranch> PublishNodePiece(NodeSplineData data)
+{
+    constexpr int degree = 3;
+    STEREON_TRY(BSplineCurve space, MakeBSplineCurve(degree, data.Knots, std::move(data.Space)));
+    STEREON_TRY(BSplineCurve2d planar, MakeBSplineCurve(degree, data.Knots, std::move(data.Flat)));
+    STEREON_TRY(BSplineCurve2d torus,
+                MakeBSplineCurve(degree, std::move(data.Knots), std::move(data.Tube)));
+    auto branch = Crossing(Curve(std::move(space)), Curve2d(std::move(planar)),
+                           Curve2d(std::move(torus)), Interval{0.0, 1.0});
+    branch.Bound = data.Bound;
+    return branch;
+}
+
 /// Retry on insufficient coverage/certification; any other error is fatal.
+/// Preserve the final failure instead of replacing it with a generic budget error.
 [[nodiscard]] inline Result<IntersectionBranch>
 CertifiedNodePiece(const TorusNodeSection& n, const Surface& flat, const Surface& tube,
                    const bool second, const double side, const Context& ctx)
 {
     constexpr std::size_t initial = 16;
     constexpr std::size_t budget = 512;
-    const double target = 0.5 * ctx.GetResolution();
-    for (std::size_t count = initial; count <= budget; count *= 2) {
-        auto data = NodeSpline(n, second, side, count, target);
-        if (!data) {
-            continue;
+    for (std::size_t count = initial;; count *= 2) {
+        auto data = NodeSpline(n, flat, tube, second, side, count, ctx);
+        if (data) {
+            return PublishNodePiece(std::move(*data));
         }
-        STEREON_TRY(BSplineCurve space, MakeBSplineCurve(3, data->Knots, std::move(data->Space)));
-        STEREON_TRY(BSplineCurve2d planar, MakeBSplineCurve(3, data->Knots, std::move(data->Flat)));
-        STEREON_TRY(BSplineCurve2d torus, MakeBSplineCurve(3, std::move(data->Knots),
-                                                        std::move(data->Tube)));
-        IntersectionBranch branch = Crossing(Curve(std::move(space)), Curve2d(std::move(planar)),
-                                              Curve2d(std::move(torus)), Interval{0.0, 1.0});
-        const auto proof = Certify(branch, flat, tube, ctx);
-        if (proof) {
-            return branch;
-        }
-        if (proof.error().GetCode() != ErrorCode::CertificationFailed) {
-            return std::unexpected(proof.error());
+        if (count >= budget || data.error().GetCode() != ErrorCode::CertificationFailed) {
+            return std::unexpected(data.error());
         }
     }
-    return Fail(ErrorCode::CertificationFailed,
-                "Intersect: inner torus node piece exceeded its coverage/certificate budget");
 }
 
 /// Verify the actual clamped spline endpoints form the planned graph:
@@ -357,10 +407,11 @@ CertifiedNodePiece(const TorusNodeSection& n, const Surface& flat, const Surface
     };
     const Point3 positive = at(0, 0.0);
     const Point3 negative = at(2, 0.0);
-    return at(0, 1.0) == node && at(1, 0.0) == node && at(2, 1.0) == node &&
-           at(3, 0.0) == node && at(1, 1.0) == positive && at(3, 1.0) == negative &&
-           Distance(positive, node) > resolution && Distance(negative, node) > resolution &&
-           Distance(positive, negative) > resolution;
+    const bool joins = at(0, 1.0) == node && at(1, 0.0) == node &&
+                       at(2, 1.0) == node && at(3, 0.0) == node &&
+                       at(1, 1.0) == positive && at(3, 1.0) == negative;
+    return joins && Distance(positive, node) > resolution &&
+           Distance(negative, node) > resolution && Distance(positive, negative) > resolution;
 }
 
 /// Four pieces or a typed failure; no partial successful graph.

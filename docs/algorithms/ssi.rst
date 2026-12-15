@@ -10,6 +10,20 @@ Surface–surface intersections and branch assembly
 
 Plane and elementary-pair handlers exploit closed forms or profile intersections. Skew cylinders are parameterised by angle on one cylinder; the quadratic in axial height has two sheets, which merge where the discriminant vanishes. A parametric–implicit pair traces the zero set of F(S(u,v)). Search the requested charts, including their seams, before joining arcs.
 
+A ring torus has support height along a plane normal :math:`n`
+given by :math:`R q + r\\sqrt{q^2+z^2}`, where
+:math:`q=\\sqrt{(n\\cdot X)^2+(n\\cdot Y)^2}` and :math:`z=n\\cdot A`.
+Since :math:`R>r`, the maximizing longitude and tube angle are unique
+when :math:`q>0`. `TorusSupportGap` encloses the signed support gap
+using the stored frame and outward interval arithmetic. The initial
+`PlaneTorusSupport` path requires whole charts, a radially dominated
+normal and an enclosure wholly inside both a rounding-sized band and
+the existing geometric slack. The actual evaluated contact must also
+agree with the plane within slack. Nonzero rounded gaps are declared
+contacts, not exact nominal topology claims; wider cuts and gaps,
+axial tangent circles, horn tori and trimmed inputs retain the existing
+handlers. The restricted exact inner-radius nodal section is handled below.
+
 For the exact inner-radius plane section of a ring torus, RS-0003
 factorizes the radial root into a signed half-angle expression. The four
 pieces in `TorusNode.hpp` have no singular denominator at the node.
@@ -20,8 +34,11 @@ bound relative to the analytic space curve, plus interval-enclosed
 rounding of its control poles. Control-polygon ordering proves strict
 transverse progress and separates the two halves of each lobe.
 The planar and torus pcurves use the same parameter and are independently
-certified against the actual stored 3D curve at the unchanged model
-resolution. The actual spline endpoints must form the four-edge graph
+certified span by span against the actual stored 3D polynomial at the
+unchanged model resolution. Interior knots have multiplicity three, so
+each extracted cubic is exactly the corresponding polynomial of the
+published composite; no global smoothness is assumed. The largest of
+all span bounds is the published bound. The actual spline endpoints must form the four-edge graph
 with one degree-four node and two distinct seam vertices. The complete
 operation refuses if any proof fails. Rounded critical sections and
 trimmed charts retain the previous solver.

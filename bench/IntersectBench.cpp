@@ -176,6 +176,67 @@ void SurfaceSurface(benchmark::State& state, const std::string& name)
     B2::Report(state, row.Score);
 }
 
+/// Sample the actual fixed-parameter pcurves, not a nearest-point projection.
+void ScoreNativeBranch(const B2::SsiCase& item, const Stereon::IntersectionBranch& branch,
+                       B2::NativePcurveScore& score)
+{
+    score.Branches += 1.0;
+    if (!branch.Range.IsBounded() || branch.Range.IsEmpty()) {
+        score.RangeFailures += 1.0;
+        return;
+    }
+    B2::NativeSamples(branch.Range.GetLower(), branch.Range.GetUpper(), [&](const double t) {
+        const auto xyz = Eval(branch.Curve3d, t);
+        B2::ObserveNativeResidual(score, Distance(xyz, Eval(item.A, Eval(branch.OnA, t))));
+        B2::ObserveNativeResidual(score, Distance(xyz, Eval(item.B, Eval(branch.OnB, t))));
+    });
+}
+
+/// Compute the native diagnostic scores once per family.
+const B2::NativePcurveScore& NativeScores(const std::string& pair)
+{
+    static std::map<std::string, B2::NativePcurveScore> scores;
+    if (const auto found = scores.find(pair); found != scores.end()) {
+        return found->second;
+    }
+    B2::NativePcurveScore score;
+    const std::string name = "analytic/" + pair;
+    for (const auto& item : SsiRow(name).Items) {
+        score.OverlapCandidates += B2::NativeOverlapCandidate(item) ? 1.0 : 0.0;
+        const auto result =
+            Intersect(item.A, item.BoxA, item.B, item.BoxB, item.Tolerance, B2::Ctx());
+        if (!result) {
+            continue;
+        }
+        for (const auto& branch : result->Branches) {
+            ScoreNativeBranch(item, branch, score);
+        }
+        for (const auto& point : result->Points) {
+            B2::ObserveNativeResidual(score, Distance(point.Position, Eval(item.A, point.OnA)));
+            B2::ObserveNativeResidual(score, Distance(point.Position, Eval(item.B, point.OnB)));
+        }
+    }
+    return scores.emplace(pair, score).first->second;
+}
+
+/// Time the unchanged public operation, including its native certificate.
+void NativePcurveSurface(benchmark::State& state, const std::string& pair)
+{
+    const std::string name = "analytic/" + pair;
+    const auto& row = SsiRow(name);
+    const auto& score = NativeScores(pair);
+    for (auto _ : state) {
+        for (const auto& item : row.Items) {
+            auto result =
+                Intersect(item.A, item.BoxA, item.B, item.BoxB, item.Tolerance, B2::Ctx());
+            benchmark::DoNotOptimize(result);
+        }
+    }
+    state.SetItemsProcessed(state.iterations() * static_cast<std::int64_t>(row.Items.size()));
+    B2::Report(state, row.Score);
+    B2::ReportNativePcurves(state, score);
+}
+
 /// Benchmark one analytic SSI fixture; score correctness before the timed loop.
 /// Time the full Intersect call and result destruction, including certification.
 void SurfaceFixture(benchmark::State& state, const B2::SsiCase& item)
@@ -227,6 +288,10 @@ void Register(const std::string& name, const std::string& cases)
     }
     for (const std::string& pair : B2::AnalyticPairs) {
         Register("B2.3/AnalyticSSI/" + pair + "/Stereon", "analytic/" + pair);
+    }
+    for (const std::string& pair : B2::NativePcurvePairs) {
+        benchmark::RegisterBenchmark(("M0/NativePcurves/" + pair + "/Stereon").c_str(),
+                                     NativePcurveSurface, pair);
     }
     RegisterAttribution();
     return true;
