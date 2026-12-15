@@ -10,6 +10,20 @@ Surface–surface intersections and branch assembly
 
 Plane and elementary-pair handlers exploit closed forms or profile intersections. Skew cylinders are parameterised by angle on one cylinder; the quadratic in axial height has two sheets, which merge where the discriminant vanishes. A parametric–implicit pair traces the zero set of F(S(u,v)). Search the requested charts, including their seams, before joining arcs.
 
+A ring torus has support height along a plane normal :math:`n`
+given by :math:`R q + r\\sqrt{q^2+z^2}`, where
+:math:`q=\\sqrt{(n\\cdot X)^2+(n\\cdot Y)^2}` and :math:`z=n\\cdot A`.
+Since :math:`R>r`, the maximizing longitude and tube angle are unique
+when :math:`q>0`. `TorusSupportGap` encloses the signed support gap
+using the stored frame and outward interval arithmetic. The initial
+`PlaneTorusSupport` path requires whole charts, a radially dominated
+normal and an enclosure wholly inside both a rounding-sized band and
+the existing geometric slack. The actual evaluated contact must also
+agree with the plane within slack. Nonzero rounded gaps are declared
+contacts, not exact nominal topology claims; wider cuts and gaps,
+axial tangent circles, horn tori and trimmed inputs retain the existing
+handlers. Inner-radius nodal sections are not covered.
+
 For two spline surfaces, bound pairs of Bézier patches and prove separation or a transverse direction. If a branch advances monotonically along that direction it must reach the patch boundary. Isolate the boundary roots, connect compatible endpoints, march in three dimensions and certify the resulting space curve and pcurves. Nodes require their own local proof. An undecided patch pair can prevent publication of the whole result, because publishing only the discovered branches would lose completeness. The procedures below include the edge, node, seam and chart-specific arguments used in the implementation.
 
 For a quadratic Bézier strip linear along its rulings, the two spans incident

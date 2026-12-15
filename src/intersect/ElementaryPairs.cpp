@@ -1785,6 +1785,86 @@ struct PrincipalAxis {
     return {};
 }
 
+/// Enclose the support height of the stored ring-torus chart along the
+/// exact plane normal n. With x=n.XAxis, y=n.YAxis and z=n.Axis, the
+/// maximum is R*q+r*sqrt(q*q+z*z), q=hypot(x,y): R+r*cos(v)>0
+/// makes the maximizing longitude unique when q>0. The tube maximum is
+/// unique too. Use the rounded axis that Eval(torus) actually uses.
+[[nodiscard]] std::optional<Interval> TorusSupportGap(const Plane& plane, const Torus& torus)
+{
+    const auto normal = ExactAxisOf(plane);
+    const Interval x = ExactDot(normal, Exactly(torus.XAxis)).Hull;
+    const Interval y = ExactDot(normal, Exactly(torus.YAxis)).Hull;
+    const Interval z = ExactDot(normal, Exactly(Axis(torus))).Hull;
+    const Interval radialSquared = Squared(x) + Squared(y);
+    const Interval q = Sqrt(Interval{std::max(0.0, radialSquared.GetLower()),
+                                     radialSquared.GetUpper()});
+    // Keep this first slice away from the axial tangent circle.
+    if (q.GetLower() <= std::max(std::abs(z.GetLower()), std::abs(z.GetUpper()))) {
+        return std::nullopt;
+    }
+    const Interval reach = Interval{torus.MajorRadius} * q +
+                           Interval{torus.MinorRadius} * Sqrt(radialSquared + Squared(z));
+    const Interval height = ExactDot(ExactOffset(plane.Origin, torus.Center), normal).Hull;
+    const Interval distance = height.GetLower() > 0.0 ? height : -height;
+    const Interval norm = Sqrt(ExactDot(normal, normal).Hull);
+    if (distance.GetLower() <= 0.0 || norm.GetLower() <= 0.0) {
+        return std::nullopt;
+    }
+    return (distance - reach) / norm;
+}
+
+/// The unique support parameters, with the normal oriented toward the plane.
+[[nodiscard]] Point2 TorusSupportParameters(const Plane& plane, const Torus& torus)
+{
+    Vec3 n = Cross(plane.XAxis, plane.YAxis);
+    if (Dot(plane.Origin - torus.Center, n) < 0.0) {
+        n = -n;
+    }
+    const double x = Dot(n, torus.XAxis);
+    const double y = Dot(n, torus.YAxis);
+    return {WrappedAngle(y, x), WrappedAngle(Dot(n, Axis(torus)), std::hypot(x, y))};
+}
+
+/// A whole-chart, radially dominated ring-torus support contact.
+/// Accept only an interval-enclosed rounding-sized support gap, inside
+/// the existing geometric slack; wider secants and gaps go to the trace.
+/// This is a declared contact of the rounded geometry, not a claim of
+/// exact tangency when the stored doubles have a nonzero support gap.
+[[nodiscard]] Result<std::optional<SurfaceSurfaceIntersection>> PlaneTorusSupport(
+    const Pair& p, const Context& ctx)
+{
+    const bool planeFirst = IsPlane(p.A);
+    const auto* plane = std::get_if<Plane>(planeFirst ? &p.A : &p.B);
+    const auto* torus = std::get_if<Torus>(planeFirst ? &p.B : &p.A);
+    if (plane == nullptr || torus == nullptr || torus->MajorRadius <= torus->MinorRadius) {
+        return std::optional<SurfaceSurfaceIntersection>{};
+    }
+    const Box2& planeBox = planeFirst ? p.BoxA : p.BoxB;
+    const Box2& torusBox = planeFirst ? p.BoxB : p.BoxA;
+    if (!WholeChart(Elementary{*torus}, torusBox) || planeBox.X != Interval::Everything() ||
+        planeBox.Y != Interval::Everything()) {
+        return std::optional<SurfaceSurfaceIntersection>{};
+    }
+    const auto gap = TorusSupportGap(*plane, *torus);
+    const double band = std::min(p.Slack, 0x1p-40 * (torus->MajorRadius + torus->MinorRadius));
+    if (!gap || !Contains(Interval{-band, band}, *gap)) {
+        return std::optional<SurfaceSurfaceIntersection>{};
+    }
+    const Point2 onTorus = TorusSupportParameters(*plane, *torus);
+    const Point3 at = Eval(*torus, onTorus);
+    const Point2 onPlane = Project(*plane, at);
+    if (!(Distance(at, Eval(*plane, onPlane)) <= p.Slack)) {
+        return std::optional<SurfaceSurfaceIntersection>{};
+    }
+    ctx.Log(LogLevel::Info, "Intersect: ring torus support within geometric slack: "
+                            "declared isolated contact (ADR-0029)");
+    SurfaceSurfaceIntersection result;
+    result.Points.push_back(planeFirst ? IntersectionPoint{at, onPlane, onTorus}
+                                       : IntersectionPoint{at, onTorus, onPlane});
+    return std::optional<SurfaceSurfaceIntersection>{std::move(result)};
+}
+
 /// The plane and the torus when the plane contains the torus's axis,
 /// decided exactly; nothing otherwise.
 [[nodiscard]] Result<std::optional<SurfaceSurfaceIntersection>> PlaneThroughAxis(const Pair& p,
@@ -1848,7 +1928,8 @@ Result<SurfaceSurfaceIntersection> ElementaryPair(const Surface& a, const Box2& 
     }
     using Closed =
         Result<std::optional<SurfaceSurfaceIntersection>> (*)(const Pair&, const Context&);
-    for (const Closed closed : {&Coaxial, &SphereTouch, &PlaneThroughApex, &PlaneThroughAxis}) {
+    for (const Closed closed :
+         {&Coaxial, &SphereTouch, &PlaneThroughApex, &PlaneThroughAxis, &PlaneTorusSupport}) {
         STEREON_TRY(std::optional<SurfaceSurfaceIntersection> result, closed(p, ctx));
         if (result) {
             return std::move(*result);
