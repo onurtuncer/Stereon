@@ -1833,7 +1833,7 @@ struct PrincipalAxis {
 /// This is a declared contact of the rounded geometry, not a claim of
 /// exact tangency when the stored doubles have a nonzero support gap.
 [[nodiscard]] Result<std::optional<SurfaceSurfaceIntersection>> PlaneTorusSupport(
-                                                                                  const Pair& p, const Context& ctx)
+    const Pair& p, const Context& ctx)
 {
     const bool planeFirst = IsPlane(p.A);
     const auto* plane = std::get_if<Plane>(planeFirst ? &p.A : &p.B);
