@@ -450,9 +450,10 @@ CertifiedNodePiece(const TorusNodeSection& n, const Surface& flat, const Surface
 }
 
 /// Four pieces or a typed failure; no partial successful graph.
-[[nodiscard]] inline Result<SurfaceSurfaceIntersection>
-BuildTorusNode(const TorusNodeSection& n, const Surface& flat, const Surface& tube,
-               const Context& ctx)
+[[nodiscard]] inline Result<SurfaceSurfaceIntersection> BuildTorusNode(const TorusNodeSection& n,
+                                                                       const Surface& flat,
+                                                                       const Surface& tube,
+                                                                       const Context& ctx)
 {
     SurfaceSurfaceIntersection result;
     for (const double side : {1.0, -1.0}) {
