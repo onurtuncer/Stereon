@@ -36,10 +36,35 @@ qualified separately from the rounded evaluator, seam lift, clipping
 and spline materialization; none of these latter contracts is proved by
 this prototype.
 
+The native experimental detail implementation encloses the stored conic and chart products, proves coefficient mismatch and the normalization residual, then encloses angular coordinates by argument-reduced alternating series and the inverse-chart Jacobian. The clipping partition distinguishes proved inside, proved outside and unresolved intervals. It does not publish partial results as intersections.
+
+The native entry points have distinct proof obligations:
+
+* ``ProveAnalyticOval`` (data overload) rejects unsafe scales and
+  encloses the supplied frame, conic coefficients and optional stored
+  chart map before the Fourier residual and radial-positivity proof.
+* ``ProveAnalyticOval`` (curve/surface overload) constructs the interval
+  frame from the actual stored sphere or ellipsoid and the actual circle
+  or ellipse; unsupported combinations return no proof.
+* ``EncloseAnalyticOval`` encloses chart coordinates and the Jacobian
+  on a bounded interval; the canonical chart refuses seam ambiguity,
+  and the signed local chart requires strictly positive X throughout.
+* ``EvaluateAnalyticOval`` selects finite binary64 representatives of
+  pointwise coordinate and derivative intervals, not a uniform
+  spatial-error certificate for a published pcurve.
+* ``ClipAnalyticOval`` partitions the input range by interval tests
+  and bisection; unproved spans remain explicitly unresolved at the
+  width or work limit. Only a complete partition has no unresolved spans.
+
 Implementation notes
 --------------------
 
 .. algorithm-sources::
+   src/surface/AnalyticOval.cpp
+   src/surface/AnalyticOval.cppm
+   tests/surface/AnalyticOvalTests.cpp
+   tests/research/AnalyticOvalProbe.cpp
+   tools/check_native_oval_certificate.py
    src/surface/Certify.cpp
    src/surface/Certify.cppm
    tools/analytic_oval_certificate.py

@@ -7,6 +7,7 @@
 
 stereon_add_library(surface
     MODULES
+        AnalyticOval.cppm
         BSplineSurface.cppm
         Capabilities.cppm
         Certify.cppm
@@ -27,6 +28,7 @@ stereon_add_library(surface
         Trimmed.cppm
         Visit.cppm
     SOURCES
+        AnalyticOval.cpp
         BSplineSurface.cpp
         Certify.cpp
         Conversion.cpp

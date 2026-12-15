@@ -303,6 +303,12 @@ endif()
 # Source checks that need only Python. CI runs the same scripts in its lint job.
 find_package(Python3 3.9 COMPONENTS Interpreter)
 if(Python3_Interpreter_FOUND)
+    add_executable(stereon_analytic_oval_probe research/AnalyticOvalProbe.cpp)
+    target_link_libraries(stereon_analytic_oval_probe PRIVATE stereon::surface stereon_options)
+    stereon_anchor_contracts(stereon_analytic_oval_probe)
+    add_test(NAME "surface: native analytical oval proof against rational oracle"
+        COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/tools/check_native_oval_certificate.py"
+                $<TARGET_FILE:stereon_analytic_oval_probe>)
     add_test(NAME "tools: library layering"
         COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/tools/check_layering.py"
                 --root "${PROJECT_SOURCE_DIR}")

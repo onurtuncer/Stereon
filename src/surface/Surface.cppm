@@ -12,6 +12,7 @@ export module Stereon.Surface;
 
 export import Stereon.Curve;
 
+export import :AnalyticOval;
 export import :BSplineSurface;
 export import :Capabilities;
 export import :Certify;

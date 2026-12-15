@@ -29,6 +29,8 @@ on:
   pull_request:
     paths:
       - bench/occt/**
+      - src/surface/AnalyticOval.cpp
+      - src/surface/AnalyticOval.cppm
       - bench/convergence/**
       - bench/TopoBench.cpp
       - bench/IntersectBench.cpp
