@@ -278,3 +278,38 @@ TEST_CASE("a circle through a pole of the tilted chart fails closed",
     CheckRefusedOrCertified(cylinder, sphere);
     CheckRefusedOrCertified(round, spheroid);
 }
+
+/// A near-aligned but not exactly aligned sphere chart: the analytical
+/// unit-turn candidate is within the existing half-resolution budget.
+/// The visibly tilted control still requires the certified spline.
+TEST_CASE("regular nearly parallel sphere charts use a certified analytical pcurve",
+          "[intersect][elementary][tilted-chart]")
+{
+    const Placement& p = Placements[0];
+    const Surface cylinder{Cylinder{p.At(0, 0, 0), 1.0, p.X, p.Y, true}};
+    const double tilt = 0x1p-24;
+    const Vec3 y{0.0, std::sqrt(1.0 - tilt * tilt), tilt};
+    const Surface sphere{Sphere{p.At(0, 0, 0), 1.0, p.X, y, true}};
+    for (const bool swapped : {false, true}) {
+        CAPTURE(swapped);
+        const Surface& first = swapped ? sphere : cylinder;
+        const Surface& second = swapped ? cylinder : sphere;
+        const auto result = swapped ? Intersect(first, All, second, Ruled, 1e-5, ctx)
+                                    : Intersect(first, Ruled, second, All, 1e-5, ctx);
+        INFO(IntersectTest::ErrorText(result));
+        REQUIRE(result.has_value());
+        CheckCircles(*result, first, second, p, {{1.0, 0.0, true}});
+        for (const auto& branch : result->Branches) {
+            const auto& onSphere = swapped ? branch.OnA : branch.OnB;
+            REQUIRE(onSphere.Target<Stereon::Line2d>() != nullptr);
+            REQUIRE(branch.Bound <= ctx.GetResolution());
+        }
+    }
+    const Surface tilted = TiltedSphere(p, 0.0, 1.0);
+    const auto fallback = Intersect(cylinder, Ruled, tilted, All, 1e-5, ctx);
+    REQUIRE(fallback.has_value());
+    CheckCircles(*fallback, cylinder, tilted, p, {{1.0, 0.0, true}});
+    for (const auto& branch : fallback->Branches) {
+        REQUIRE(branch.OnB.Target<Stereon::BSplineCurve2d>() != nullptr);
+    }
+}
