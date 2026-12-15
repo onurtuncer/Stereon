@@ -58,6 +58,24 @@ Stereon is measured against OpenCASCADE (OCCT) on **speed, memory and robustness
 
 Proposed [ADR-0060](adr/0060-equivalent-intersection-benchmarks.md) adds separately labelled geometry-only, modelling-ready (both pcurves and domain clipping), and common-assurance comparison profiles. The existing B2 rows and 10x correctness-qualified gate remain unchanged until an explicit reviewed owner decision. No equivalent-output timings are claimed yet.
 
+The first ADR-0060 implementation, **M0 native pcurve materialization**, is
+deliberately diagnostic rather than a qualified M or C profile. The three
+rows (plane–sphere, sphere–sphere and cylinder–sphere) use the same complete
+B2.3 Tier A manifests. Stereon times its unchanged certified public call;
+OCCT 8.0.1 requests 3D and both 2D curves from `GeomInt_IntSS`, extracts their
+handles and attempts native `BuildPCurves` on missing bounded pcurves inside
+the timed operation. Input conversion and diagnostic scoring are untimed.
+The separate `native-pcurves.json` artifact includes the historical shape
+scores, branch counts, missing pcurves, unsupported ranges, overlap candidates,
+OCCT boundary curves, and sampled common-parameter residuals evaluated in
+the original input chart at 65 points per bounded branch plus isolated points.
+Sampling is not certification; no correspondence is inferred from proximity.
+Overlap maps, general trimming, seam normalization, exact conversion bounds,
+contact classification, continuous correspondence verification and the common
+verifier remain outstanding. These rows must not be quoted as equivalent M/C
+speed ratios or fed to the historical gate checker. Five interleaved repetitions
+are diagnostic; the existing reference run and release requirements are intact.
+
 The harness is `bench/IntersectBench.cpp` (Stereon, also in the trend) and `bench/occt/OcctIntersectBench.cpp` (OCCT), on the cases of `bench/IntersectCases.hpp`. B2.1 runs `corpus/planar-curves/` without its overlaps (lines and conics in one row, splines and rational arcs in another; OCCT at a tolerance of 1e-9) and 64 lines each through the exact rational NURBS sphere and cylinder of `corpus/nurbs-ssi/`, whose roots are a quadratic's. B2.2 runs `corpus/nurbs-ssi/` and `corpus/curved-ssi/` by family, coincident surfaces left out because `GeomAPI_IntSS` has no overlap outcome; OCCT through `GeomInt_IntSS` with `GeomAPI_IntSS`'s arguments, which also returns isolated points, at the case's tolerance. B2.3 runs `corpus/analytic-ssi/`'s Tier A pairs by pair. A row's iteration intersects each of its cases once, so its time is per case, and "faster on median" is read as the row's median over the protocol's repetitions. Each library's answers are scored once, outside the timed loop, against the closed forms: missed and spurious roots or branches (B2.1 gates missed, B2.2 both), configurations not exact (B2.3), and, reported, cases left unresolved (a refusal, `IsDone()` false or an exception) and the largest distance of a sampled point from either surface. The correctness gates are Stereon's; OCCT's counters are shown beside them.
 
 Speed in Phase 2 is relaxed for v0.2 by the owner's decisions of 2026-11-26 and 2026-12-06, in place of the parity and "faster" targets first set here. A row's speed is gated only where OCCT is correct on it in the same run: none missed, none spurious, none inexact and none unresolved. There, OCCT / Stereon must be at least 0.1 on medians, so Stereon is at most ten times slower. A row where OCCT misses, adds, misplaces or refuses an answer is timed and reported, never gated, and a row without OCCT's scores cannot pass. Stereon's own correctness gates apply to every row either way. `tools/bench_report.py` (`B2_SPEED_FLOOR`, `OCCT_CORRECTNESS`) and `tools/check_release_benchmarks.py` implement the rule.
