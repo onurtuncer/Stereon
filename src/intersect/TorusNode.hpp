@@ -342,10 +342,9 @@ struct NodeSplineData {
 /// basis is the Bernstein basis on the same dyadic interval. Certifying
 /// each polynomial avoids treating a merely C0 stored spline as globally
 /// smooth, and gives the bound for the union of the closed intervals.
-[[nodiscard]] inline Result<double> CertifyNodeSpan(const TorusNodeSection& n,
-                                                    const NodeSpan& span, const Surface& flat,
-                                                    const Surface& tube, const Interval& range,
-                                                    const Context& ctx)
+[[nodiscard]] inline Result<double> CertifyNodeSpan(const TorusNodeSection& n, const NodeSpan& span,
+                                                    const Surface& flat, const Surface& tube,
+                                                    const Interval& range, const Context& ctx)
 {
     constexpr int degree = 3;
     const double lo = range.GetLower();
@@ -368,9 +367,10 @@ struct NodeSplineData {
 
 /// Construct and certify all spans of one piece. Each rejection retains
 /// its actual stage and span, for a reproducible failure diagnostic.
-[[nodiscard]] inline Result<NodeSplineData>
-NodeSpline(const TorusNodeSection& n, const Surface& flat, const Surface& tube,
-           const bool second, const double side, const std::size_t count, const Context& ctx)
+[[nodiscard]] inline Result<NodeSplineData> NodeSpline(const TorusNodeSection& n,
+                                                       const Surface& flat, const Surface& tube,
+                                                       const bool second, const double side,
+                                                       const std::size_t count, const Context& ctx)
 {
     NodeSplineData data;
     const double h = 1.0 / static_cast<double>(count);
@@ -443,9 +443,8 @@ CertifiedNodePiece(const TorusNodeSection& n, const Surface& flat, const Surface
     };
     const Point3 positive = at(0, 0.0);
     const Point3 negative = at(2, 0.0);
-    const bool joins = at(0, 1.0) == node && at(1, 0.0) == node &&
-                       at(2, 1.0) == node && at(3, 0.0) == node &&
-                       at(1, 1.0) == positive && at(3, 1.0) == negative;
+    const bool joins = at(0, 1.0) == node && at(1, 0.0) == node && at(2, 1.0) == node &&
+                       at(3, 0.0) == node && at(1, 1.0) == positive && at(3, 1.0) == negative;
     return joins && Distance(positive, node) > resolution &&
            Distance(negative, node) > resolution && Distance(positive, negative) > resolution;
 }

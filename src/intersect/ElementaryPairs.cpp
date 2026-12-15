@@ -1798,8 +1798,8 @@ struct PrincipalAxis {
     const Interval y = ExactDot(normal, Exactly(torus.YAxis)).Hull;
     const Interval z = ExactDot(normal, Exactly(Axis(torus))).Hull;
     const Interval radialSquared = Squared(x) + Squared(y);
-    const Interval q = Sqrt(Interval{std::max(0.0, radialSquared.GetLower()),
-                                     radialSquared.GetUpper()});
+    const Interval q =
+        Sqrt(Interval{std::max(0.0, radialSquared.GetLower()), radialSquared.GetUpper()});
     // Keep this first slice away from the axial tangent circle.
     if (q.GetLower() <= std::max(std::abs(z.GetLower()), std::abs(z.GetUpper()))) {
         return std::nullopt;
@@ -1832,8 +1832,8 @@ struct PrincipalAxis {
 /// the existing geometric slack; wider secants and gaps go to the trace.
 /// This is a declared contact of the rounded geometry, not a claim of
 /// exact tangency when the stored doubles have a nonzero support gap.
-[[nodiscard]] Result<std::optional<SurfaceSurfaceIntersection>> PlaneTorusSupport(
-    const Pair& p, const Context& ctx)
+[[nodiscard]] Result<std::optional<SurfaceSurfaceIntersection>>
+PlaneTorusSupport(const Pair& p, const Context& ctx)
 {
     const bool planeFirst = IsPlane(p.A);
     const auto* plane = std::get_if<Plane>(planeFirst ? &p.A : &p.B);
@@ -1868,8 +1868,8 @@ struct PrincipalAxis {
 
 /// The exact inner-radius section, with the plane first. Only canonical
 /// whole charts and geometry inside the model size box are qualified.
-[[nodiscard]] Result<std::optional<SurfaceSurfaceIntersection>>
-OrderedTorusNode(const Pair& p, const Context& ctx)
+[[nodiscard]] Result<std::optional<SurfaceSurfaceIntersection>> OrderedTorusNode(const Pair& p,
+                                                                                 const Context& ctx)
 {
     const auto* plane = std::get_if<Plane>(&p.A);
     const auto* torus = std::get_if<Torus>(&p.B);
@@ -1975,9 +1975,8 @@ Result<SurfaceSurfaceIntersection> ElementaryPair(const Surface& a, const Box2& 
     }
     using Closed =
         Result<std::optional<SurfaceSurfaceIntersection>> (*)(const Pair&, const Context&);
-    for (const Closed closed :
-         {&Coaxial, &SphereTouch, &PlaneThroughApex, &PlaneThroughAxis, &PlaneTorusSupport,
-          &PlaneTorusNode}) {
+    for (const Closed closed : {&Coaxial, &SphereTouch, &PlaneThroughApex, &PlaneThroughAxis,
+                                &PlaneTorusSupport, &PlaneTorusNode}) {
         STEREON_TRY(std::optional<SurfaceSurfaceIntersection> result, closed(p, ctx));
         if (result) {
             return std::move(*result);
