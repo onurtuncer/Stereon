@@ -192,6 +192,18 @@ struct NodeSpan {
         span.Space[k] = NodeMidpoint(ideal[k]);
         span.PoleError = std::max(span.PoleError, NodePoleError(ideal[k], span.Space[k]));
     }
+    // Use identical anchors for every incident piece, and enclose their
+    // rounding error against the ideal poles rather than guessing a join.
+    const Point3 seam = n.Node + (side * 2.0 * Sqrt(n.Ring.MinorRadius * n.Ring.MajorRadius)) *
+                                    n.Ring.YAxis;
+    if (lo == 0.0) {
+        span.Space.front() = second ? n.Node : seam;
+        span.PoleError = std::max(span.PoleError, NodePoleError(ideal.front(), span.Space.front()));
+    }
+    if (hi == 1.0) {
+        span.Space.back() = second ? seam : n.Node;
+        span.PoleError = std::max(span.PoleError, NodePoleError(ideal.back(), span.Space.back()));
+    }
     const NodeLongitude u0 = NodeU(n, a, side);
     const NodeLongitude u1 = NodeU(n, b, side);
     const double half = second ? 1.0 : 0.0;
@@ -204,34 +216,53 @@ struct NodeSpan {
     return span;
 }
 
-/// Control polygons prove strict progress in signed transverse position,
-/// with the upper/lower half confined to its own side of z=0. Nonnegative
-/// controls with an interior strictly positive control exclude crossings
-/// of that separating line inside the span.
-[[nodiscard]] inline bool NodeSpanTopology(const TorusNodeSection& n, const NodeSpan& span,
-                                            const bool second, const double side)
+/// The sign of the transverse coordinate identifies the lobe. The
+/// nonnegative control polygon stays on that side of the node.
+[[nodiscard]] inline double NodeTransverse(const TorusNodeSection& n, const Point3& p,
+                                            const double side)
 {
-    const auto y = [&](const Point3& p) { return side * Dot(p - n.Node, n.Ring.YAxis); };
-    const auto z = [&](const Point3& p) {
-        return (second ? -1.0 : 1.0) * Dot(p - n.Node, Axis(n.Ring));
-    };
-    const auto before = [second](double a, double b) { return second ? a <= b : a >= b; };
-    const double first = y(span.Space.front());
-    const double last = y(span.Space.back());
-    if (!before(first, last) || first == last) {
-        return false;
-    }
+    return side * Dot(p - n.Node, n.Ring.YAxis);
+}
+
+/// The sign of the axial coordinate identifies the half of the lobe.
+[[nodiscard]] inline double NodeHeight(const TorusNodeSection& n, const Point3& p,
+                                        const bool second)
+{
+    return (second ? -1.0 : 1.0) * Dot(p - n.Node, Axis(n.Ring));
+}
+
+/// All control points stay in the correct half-plane and chart.
+[[nodiscard]] inline bool NodeSpanInside(const TorusNodeSection& n, const NodeSpan& span,
+                                          const bool second, const double side)
+{
     for (std::size_t k = 0; k < span.Space.size(); ++k) {
-        if (y(span.Space[k]) < 0.0 || z(span.Space[k]) < 0.0 ||
+        if (NodeTransverse(n, span.Space[k], side) < 0.0 ||
+            NodeHeight(n, span.Space[k], second) < 0.0 ||
             !Contains(Domain(n.Ring), span.Tube[k])) {
             return false;
         }
-        if (k > 0 && (!before(y(span.Space[k - 1]), y(span.Space[k])) ||
-                      span.Tube[k - 1].Y > span.Tube[k].Y)) {
+    }
+    return NodeHeight(n, span.Space[1], second) > 0.0 ||
+           NodeHeight(n, span.Space[2], second) > 0.0;
+}
+
+/// Control-polygon ordering and different end coordinates imply strict
+/// transverse progress throughout every open cubic span.
+[[nodiscard]] inline bool NodeSpanTopology(const TorusNodeSection& n, const NodeSpan& span,
+                                            const bool second, const double side)
+{
+    const auto y = [&](const Point3& p) { return NodeTransverse(n, p, side); };
+    const auto before = [second](double a, double b) { return second ? a <= b : a >= b; };
+    if (y(span.Space.front()) == y(span.Space.back()) || !NodeSpanInside(n, span, second, side)) {
+        return false;
+    }
+    for (std::size_t k = 1; k < span.Space.size(); ++k) {
+        if (!before(y(span.Space[k - 1]), y(span.Space[k])) ||
+            span.Tube[k - 1].Y > span.Tube[k].Y) {
             return false;
         }
     }
-    return z(span.Space[1]) > 0.0 || z(span.Space[2]) > 0.0;
+    return true;
 }
 
 struct NodeSplineData {
