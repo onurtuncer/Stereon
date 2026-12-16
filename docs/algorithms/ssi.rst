@@ -80,6 +80,52 @@ nonquadratic transverse equations, non-midpoint knots, rounded
 identities, rational charts, other degrees and trims remain unqualified.
 No tolerance or acceptance criteria change.
 
+Higher-order point and branch certificates
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+`HigherOrderSSI.hpp` admits a bounded extension of the above full-chart
+polynomial family, with degrees two or four and exact midpoint knot
+refinements. Every Bezier piece must reconstruct the same global
+centered power polynomial, with a common positive scale.
+
+* Rank-zero isolated contact (P1): the full height must be a homogeneous
+  binary quartic. Prove its sign on the two projective charts
+  :math:`h(1,t)` and :math:`h(t,1)`, :math:`-1\le t\le1`, by the
+  subdivided Bernstein sign proof. Every nonzero direction is in one
+  chart up to homogeneity, so a fixed strict sign proves precisely one
+  contact at the origin. Independently certify both point witnesses.
+* Triple transverse node (P2): exact coefficient equality, up to nonzero
+  scale, with :math:`xy(x-y)` under square-chart symmetries proves three
+  distinct lines and six half-branches, with no other zeros.
+* Semicubical cusp (P3): exact equality with :math:`y^2-x^3` proves two
+  half-branches :math:`(x,y)=(t^2,\pm t^3)`, :math:`0\le t\le1`.
+  Their cubic Bezier parameterizations are constructed directly.
+* Mixed tangential/transverse node (P4): exact equality with
+  :math:`x^2y` proves a repeated tangential line and a simple crossing
+  line, split into four half-branches. The multiplicity determines the
+  local side transition away from the shared singular endpoint.
+
+For the branch cases, exact expansion arithmetic checks the affine
+orthogonal projection of every source control pole using dyadic
+Greville abscissae. Interval arithmetic proves the map is injective and
+its rectangle lies strictly inside the exact affine cover. The complete
+factorization therefore determines the zero-set topology in space.
+Enclosed reference Bezier poles bound the spatial approximation error,
+and the normal branch deviation certificates independently verify the
+stored space curve and both pcurves against the original input surfaces.
+Every branch must share the same stored singular endpoint and have a
+distinct external endpoint. Any failure rejects the entire candidate;
+no incomplete graph is returned.
+
+This is not a general singularity resolver: translated singularities in
+parameter space, arbitrary slopes or scale ratios, higher-order
+perturbations, arbitrary knot locations, rational heights, curved
+covers, restricted trims and general branch termination are not
+qualified by these certificates. Exact coefficient recognition is not
+a near-event classifier. The prior generic search retains its
+fail-closed behavior and the existing tolerances.
+
+
 Method references: :cite:p:`hoffmann1989geometric,patrikalakis2002shape,krawczyk1969newton,snyder1992interval`.
 
 Detailed treatment: :doc:`/intersection`.
@@ -100,6 +146,7 @@ Implementation notes
    src/intersect/ElementaryPairs.cpp
    src/intersect/Exact.hpp
    src/intersect/GenericSSI.cpp
+   src/intersect/HigherOrderSSI.hpp
    src/intersect/Implicit.hpp
    src/intersect/ImplicitTrace.cpp
    src/intersect/Intersect.cppm
