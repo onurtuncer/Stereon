@@ -54,6 +54,20 @@ tangents and certify the returned pcurves in the original charts. This
 test also applies when rounded rational weights prevent an exact derivative
 match across the knot.
 
+For a single polynomial quadratic–quartic Bezier patch against an
+exact affine cover, `DegenerateTouch.hpp` implements the first restricted
+Lyapunov–Schmidt reduction. The signed support determinant must have the
+exact tensor Bernstein coefficients of
+:math:`a(1-2u)^2+b(1-2v)^4` (or the transposed form), with nonzero
+coefficients of the same sign. The transverse stationary equation has the
+unique solution at the midpoint; the reduced quartic has one zero.
+Expansion arithmetic proves the coefficient identities over the entire
+chart, and outward interval arithmetic certifies the actual midpoint and
+affine-cover witness. Both operand orders are supported. Mixed terms,
+rounded identities, knot insertion, rational charts, other degrees and
+trimmed domains are not qualified by this path. They retain the previous
+search; no tolerance or acceptance criteria change.
+
 Method references: :cite:p:`hoffmann1989geometric,patrikalakis2002shape,krawczyk1969newton,snyder1992interval`.
 
 Detailed treatment: :doc:`/intersection`.
@@ -68,6 +82,7 @@ Implementation notes
    src/intersect/Capabilities.cppm
    src/intersect/CylinderCylinder.cpp
    src/intersect/CylinderCylinderSkew.cpp
+   src/intersect/DegenerateTouch.hpp
    src/intersect/Dispatch.cpp
    src/intersect/Dispatch.cppm
    src/intersect/ElementaryPairs.cpp
