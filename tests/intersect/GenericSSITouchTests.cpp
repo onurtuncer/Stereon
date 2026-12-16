@@ -69,6 +69,27 @@ BSplineSurface Bowl(const double alpha, const double beta, const double lift = 0
     return *made;
 }
 
+/// z = (u - 1/2)^2 + (v - 1/2)^4: an isolated touch whose relative
+/// Hessian at the zero has rank one. The exact Bernstein coefficients
+/// are alternating +/-1/4 and +/-1/16, respectively.
+BSplineSurface QuarticBowl()
+{
+    constexpr std::array<double, 3> square{0.25, -0.25, 0.25};
+    constexpr std::array<double, 5> fourth{0.0625, -0.0625, 0.0625, -0.0625, 0.0625};
+    std::vector<Point3> poles;
+    for (std::size_t i = 0; i < square.size(); ++i) {
+        for (std::size_t j = 0; j < fourth.size(); ++j) {
+            poles.push_back({static_cast<double>(i) / 2.0, static_cast<double>(j) / 4.0,
+                             square.at(i) + fourth.at(j)});
+        }
+    }
+    const std::vector<double> u{0.0, 0.0, 0.0, 1.0, 1.0, 1.0};
+    const std::vector<double> v{0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0};
+    const auto made = Stereon::MakeBSplineSurface(2, 4, u, v, poles, {});
+    REQUIRE(made.has_value());
+    return *made;
+}
+
 /// A bilinear plane through `origin`, spanned by x and y over the unit
 /// square, lx and ly long.
 BSplineSurface PlanePatch(const Point3& origin, const Point3& x, const Point3& y, const double lx,
@@ -708,4 +729,13 @@ TEST_CASE("a resolved section beside a closed seam is never reported as one poin
             REQUIRE(result.error().GetCode() == ErrorCode::IntersectionFailed);
         }
     }
+}
+
+/// The independent oracle is a sum of two nonnegative even powers,
+/// vanishing only at the centre. Positive-definite Hessian tests alone
+/// cannot certify this contact. No branch or overlap may be published.
+TEST_CASE("a rank-one quartic touch against a plane is one point",
+          "[intersect][generic][touch][higher-order]")
+{
+    CheckMoved(QuarticBowl(), Wide(0.0), BowlBottom, {});
 }
