@@ -30,7 +30,7 @@ void QuarticAccumulate(QuarticHeight& h, const ReducedScalar& value, const Reduc
 /// One degree-(4,4) Bezier piece expressed in the common centered
 /// coordinates, scaled by the same positive 2^8 for every piece.
 [[nodiscard]] QuarticHeight QuarticPatch(const ReducedNet& net, const std::size_t u,
-                                          const std::size_t v)
+                                         const std::size_t v)
 {
     QuarticHeight h{};
     for (std::size_t i = 0; i < 5; ++i) {
@@ -93,7 +93,7 @@ QuarticGlobalHeight(const BSplineSurface& s, const BSplineSurface& plane)
 /// A term x^i y^j becomes r^(i+j-4) t^j or t^i respectively.
 /// Both exponents lie in [0,4] and each pair is unique in each chart.
 [[nodiscard]] QuarticHeight QuarticBlowUp(const QuarticHeight& h, const bool swap,
-                                           const double orientation)
+                                          const double orientation)
 {
     QuarticHeight q{};
     for (std::size_t i = 0; i < h.size(); ++i) {
