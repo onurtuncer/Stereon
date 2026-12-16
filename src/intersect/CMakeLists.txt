@@ -29,6 +29,7 @@ stereon_add_library(intersect
         PlanarLines.cpp
         PlanarSpline.cpp
         PlanarSplinePair.cpp
+        PlaneCone.cpp
         PlaneCylinder.cpp
         PlaneEllipsoid.cpp
         PlanePlane.cpp

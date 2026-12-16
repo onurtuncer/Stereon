@@ -1978,6 +1978,13 @@ PlaneTorusSupport(const Pair& p, const Context& ctx)
     return std::optional<SurfaceSurfaceIntersection>{std::move(result)};
 }
 
+/// A plane across a cone in an ellipse (PlaneCone.cpp).
+[[nodiscard]] Result<std::optional<SurfaceSurfaceIntersection>> PlaneConeEllipse(const Pair& p,
+                                                                                 const Context& ctx)
+{
+    return PlaneConeSection(p.ErasedA, p.BoxA, p.ErasedB, p.BoxB, p.Tolerance, ctx);
+}
+
 } // namespace
 
 Result<SurfaceSurfaceIntersection> ElementaryPair(const Surface& a, const Box2& boxA,
@@ -2014,7 +2021,7 @@ Result<SurfaceSurfaceIntersection> ElementaryPair(const Surface& a, const Box2& 
     using Closed =
         Result<std::optional<SurfaceSurfaceIntersection>> (*)(const Pair&, const Context&);
     for (const Closed closed : {&Coaxial, &SphereTouch, &PlaneThroughApex, &PlaneThroughAxis,
-                                &PlaneTorusSupport, &PlaneTorusNode}) {
+                                &PlaneTorusSupport, &PlaneTorusNode, &PlaneConeEllipse}) {
         STEREON_TRY(std::optional<SurfaceSurfaceIntersection> result, closed(p, ctx));
         if (result) {
             return std::move(*result);
