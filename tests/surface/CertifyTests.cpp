@@ -471,6 +471,105 @@ TEST_CASE("fitted ellipsoid chart residual encloses sampled deviation", "[surfac
     }
 }
 
+/// An ellipse on a cone with its fitted pcurve: the cone chart's residual
+/// series bounds the sampled deviation from above, for both handednesses,
+/// both signs of the angle and a cone with a reference radius; a pcurve
+/// displaced, out of phase or running at the wrong speed is refused.
+TEST_CASE("fitted cone chart residual encloses sampled deviation", "[surface][certify]")
+{
+    const Vec3 x{1.0, 0.0, 0.0};
+    const Vec3 y{0.0, 1.0, 0.0};
+    const double angle = pi / 6.0;
+    // A section of the cone by a plane, its chart parameters from the
+    // inverse chart, fitted and certified.
+    for (const bool rightHanded : {true, false}) {
+        for (const double semi : {angle, -angle}) {
+            for (const double radius : {0.0, 1.5}) {
+                INFO("right-handed " << rightHanded << " semi-angle " << semi << " radius "
+                                     << radius);
+                const Stereon::Cone cone{Point3{2.0, -1.0, 0.5}, radius, semi, x, y, rightHanded};
+                const Surface surface{cone};
+                const Vec3 k = Axis(cone);
+                const double sn = std::sin(semi);
+                const double cs = std::cos(semi);
+                // The points apex + w(u) g(u), w(u) = w0 / (1 + e cos u),
+                // |e| < 1, are where a plane across the axis meets the
+                // generators g(u): an ellipse round the axis.
+                const Point3 apex = Apex(cone);
+                const double w0 = 3.0;
+                const double e = 0.25;
+                const auto pointAt = [&](const double u) {
+                    const Vec3 g = sn * (std::cos(u) * x + std::sin(u) * y) + cs * k;
+                    return apex + (w0 / (1.0 + e * std::cos(u))) * g;
+                };
+                // The ellipse's centre and principal axes from its vertices.
+                const Point3 a0 = pointAt(0.0);
+                const Point3 a1 = pointAt(pi);
+                const Point3 center = a0 + 0.5 * (a1 - a0);
+                const double majorRadius = 0.5 * Distance(a0, a1);
+                const Vec3 xe = Normalized(a0 - center);
+                // Across the plane of symmetry, where the cone meets the
+                // line through the centre along y.
+                const Vec3 ye = y;
+                const Vec3 d = center - apex;
+                const double height = Dot(d, k);
+                const double minorRadius = std::sqrt((height / cs) * (height / cs) - Dot(d, d));
+                const Curve ellipse{Stereon::Ellipse{center, majorRadius, minorRadius, xe, ye}};
+                std::vector<Point2> samples;
+                const int count = 96;
+                for (int i = 0; i <= count; ++i) {
+                    const double t = 2.0 * pi * i / count;
+                    const Point3 p = Eval(ellipse, t);
+                    const Vec3 r = p - cone.Origin;
+                    const double along = Dot(r, k) / cs;
+                    const double nappe = radius + along * sn > 0.0 ? 1.0 : -1.0;
+                    double u = std::atan2(nappe * Dot(r, y), nappe * Dot(r, x));
+                    if (!samples.empty()) {
+                        u += 2.0 * pi * std::round((samples.back().X - u) / (2.0 * pi));
+                    }
+                    samples.emplace_back(u, along);
+                }
+                const Interval range{0.0, 2.0 * pi};
+                const auto fitted = Interpolate(samples, 3, Stereon::Parametrization::Uniform);
+                REQUIRE(fitted.has_value());
+                const auto pcurve = Stereon::Reparametrized(fitted->Curve, range);
+                REQUIRE(pcurve.has_value());
+                const Curve2d onCone{*pcurve};
+                const double sampled = SampledDeviation(ellipse, surface, onCone, range, 20000);
+                REQUIRE(sampled < 1e-5);
+                const auto certificate = CertifyDeviation(ellipse, surface, onCone, range, 1e-5);
+                REQUIRE(certificate.has_value());
+                CHECK(certificate->Bound >= sampled);
+                CHECK(certificate->Bound <= 1e-5);
+                // Displaced, out of phase, or at the wrong speed: refused.
+                std::vector<Point2> displaced = samples;
+                for (Point2& uv : displaced) {
+                    uv.Y += 1e-3;
+                }
+                const auto shifted = Interpolate(displaced, 3, Stereon::Parametrization::Uniform);
+                REQUIRE(shifted.has_value());
+                const auto off = Stereon::Reparametrized(shifted->Curve, range);
+                REQUIRE(off.has_value());
+                const auto refused = CertifyDeviation(ellipse, surface, Curve2d{*off}, range, 1e-5);
+                REQUIRE_FALSE(refused.has_value());
+                CHECK(refused.error().GetCode() == ErrorCode::CertificationFailed);
+                const auto late =
+                    Stereon::Reparametrized(fitted->Curve, Interval{0.01, 0.01 + 2.0 * pi});
+                REQUIRE(late.has_value());
+                const auto phase = CertifyDeviation(ellipse, surface, Curve2d{*late},
+                                                    Interval{0.01, 2.0 * pi}, 1e-5);
+                REQUIRE_FALSE(phase.has_value());
+                const auto fast =
+                    Stereon::Reparametrized(fitted->Curve, Interval{0.0, 2.0 * pi - 0.01});
+                REQUIRE(fast.has_value());
+                const auto speed = CertifyDeviation(ellipse, surface, Curve2d{*fast},
+                                                    Interval{0.0, 2.0 * pi - 0.01}, 1e-5);
+                REQUIRE_FALSE(speed.has_value());
+            }
+        }
+    }
+}
+
 /// A triple interior knot is outside the simple-knot direct path. The
 /// two cubic Bezier pieces parameterize the same equator with u=t, so
 /// the existing piecewise generic certificate must still succeed.
