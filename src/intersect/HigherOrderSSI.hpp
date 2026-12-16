@@ -126,7 +126,7 @@ struct HigherSupport {
 
 [[nodiscard]] std::optional<HigherSupport>
 HigherSupportOf(const BSplineSurface& s, const Box2& requested, const BSplineSurface& plane,
-                 const Box2& planeRequested)
+                 const Box2& planeRequested, const Context& ctx)
 {
     if (!HigherLayout(s, requested) || !ReducedExactDomain(s, plane)) {
         return std::nullopt;
@@ -135,7 +135,7 @@ HigherSupportOf(const BSplineSurface& s, const Box2& requested, const BSplineSur
     if (!cover || !ReducedCoverPoles(plane, *cover)) {
         return std::nullopt;
     }
-    const auto n = PoleCoverNormal(*cover, Context::Default());
+    const auto n = PoleCoverNormal(*cover, ctx);
     if (!n) {
         return std::nullopt;
     }
@@ -154,7 +154,7 @@ HigherIsolated(const BSplineSurface& s, const Box2& requested, const BSplineSurf
     if (s.DegreeU != 4 || s.DegreeV != 4 || !(tolerance > 0.0)) {
         return std::nullopt;
     }
-    const auto h = HigherSupportOf(s, requested, plane, planeRequested);
+    const auto h = HigherSupportOf(s, requested, plane, planeRequested, ctx);
     if (!h || !HigherDefinite(h->Height)) {
         return std::nullopt;
     }
@@ -206,7 +206,7 @@ struct HigherChart {
     }
     for (std::size_t i = 0; i < h.size(); ++i) {
         for (std::size_t j = 0; j < h[i].size(); ++j) {
-            const auto expected = Scaled(scale, HigherReference(kind, i, j));
+            const auto expected = Scaled(scale, static_cast<double>(HigherReference(kind, i, j)));
             if (!Difference(HigherTerm(h, chart, i, j), expected).IsZero()) {
                 return false;
             }
@@ -457,7 +457,7 @@ struct HigherCurves {
 HigherGraph(const BSplineSurface& s, const Box2& requested, const BSplineSurface& plane,
              const Box2& planeRequested, const Context& ctx)
 {
-    const auto support = HigherSupportOf(s, requested, plane, planeRequested);
+    const auto support = HigherSupportOf(s, requested, plane, planeRequested, ctx);
     if (!support) {
         return std::nullopt;
     }
