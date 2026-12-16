@@ -786,12 +786,12 @@ TEST_CASE("quartic contact offsets are not exact isolated contacts",
 /// Independent mixed polynomial h=(1+y/4)x^2+3xy^2+3y^4,
 /// x=u-1/2-shift, y=v-1/2. For |y|<=1/2, A>=7/8 and
 /// 4AC-B^2=y^4(12A-9)>0 off y=0. All control values are dyadic.
-BSplineSurface MixedQuarticBowl(const double shift = 0.0)
+BSplineSurface MixedQuarticBowl(const double shift = 0.0, const double quartic = 3.0)
 {
     constexpr std::array<double, 3> square{0.25, -0.25, 0.25};
     constexpr std::array<double, 3> linear{-0.5, 0.0, 0.5};
     constexpr std::array<double, 5> threeSquare{0.75, 0.0, -0.25, 0.0, 0.75};
-    constexpr std::array<double, 5> threeFourth{0.1875, -0.1875, 0.1875, -0.1875, 0.1875};
+    constexpr std::array<double, 5> fourth{0.0625, -0.0625, 0.0625, -0.0625, 0.0625};
     std::vector<Point3> poles;
     for (std::size_t i = 0; i < square.size(); ++i) {
         const double x = linear[i] - shift;
@@ -800,7 +800,7 @@ BSplineSurface MixedQuarticBowl(const double shift = 0.0)
             const double v = static_cast<double>(j) / 4.0;
             const double a = 1.0 + (v - 0.5) / 4.0;
             poles.push_back({static_cast<double>(i) / 2.0, v,
-                             a * x2 + x * threeSquare[j] + threeFourth[j]});
+                             a * x2 + x * threeSquare[j] + quartic * fourth[j]});
         }
     }
     const std::vector<double> u{0.0, 0.0, 0.0, 1.0, 1.0, 1.0};
@@ -831,4 +831,27 @@ TEST_CASE("mixed quartic contacts survive midpoint knot refinement",
     CheckMoved(MixedQuarticBowl(), cover, BowlBottom, {});
     CheckMoved(bowl, cover, BowlBottom, {});
     CheckMoved(Transposed(ReversedU(bowl)), cover, BowlBottom, {});
+}
+
+/// A sign-changing reduced discriminant and nonzero constant Taylor term
+/// cannot be certified as an isolated quartic minimum. The generic fallback
+/// may find branches or explicitly refuse, but never return a point alone.
+TEST_CASE("reduced quartic sign failures cannot publish an isolated point",
+          "[intersect][generic][touch][higher-order][near-event]")
+{
+    for (const bool offset : {false, true}) {
+        const Surface s{MixedQuarticBowl(0.0, offset ? 3.0 : 2.25)};
+        const Surface cover{Wide(offset ? 0.015625 : 0.0)};
+        for (const bool swapped : {false, true}) {
+            const auto& a = swapped ? cover : s;
+            const auto& b = swapped ? s : cover;
+            const auto r = Intersect(a, Box2::Everything(), b, Box2::Everything(), tolerance, ctx);
+            if (r) {
+                REQUIRE(r->Overlaps.empty());
+                REQUIRE_FALSE(r->Branches.empty());
+            } else {
+                REQUIRE(r.error().GetCode() == ErrorCode::IntersectionFailed);
+            }
+        }
+    }
 }
