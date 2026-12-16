@@ -895,3 +895,39 @@ TEST_CASE("a mixed quartic minimum with higher order terms is one point",
 {
     CheckMoved(RankZeroBowl(-0.125, 0.25), Wide(0.0), BowlBottom, {});
 }
+
+/// Exact refinement, orientation and frame changes preserve the blow-up proof.
+TEST_CASE("rank-zero contacts survive exact chart and frame changes",
+          "[intersect][generic][touch][higher-order][rank-zero][metamorphic]")
+{
+    const auto bowl = RankZeroBowl(-0.125, 0.25);
+    const auto plane = Wide(0.0);
+    CheckMoved(Transposed(ReversedU(bowl)), plane, BowlBottom, {});
+    CheckMoved(bowl, plane, BowlBottom, {8.0, {16.0, -32.0, 8.0}});
+    const auto rotate = [](const Point3& p) { return Point3{p.Z, p.X, p.Y}; };
+    CheckMoved(Mapped(bowl, rotate), Mapped(plane, rotate), rotate(BowlBottom), {});
+    CheckMoved(WithKnots(bowl, {0.5}, {0.5}), WithKnots(plane, {0.5}, {0.5}), BowlBottom, {});
+}
+
+/// A sign-changing quartic has four real lines through the origin.
+/// A positive cover offset on the pure quartic creates a resolved loop.
+/// Neither can be certified by the isolated-point path.
+TEST_CASE("rank-zero nonisolated zero sets cannot become one point",
+          "[intersect][generic][touch][higher-order][rank-zero][near-event]")
+{
+    for (const bool offset : {false, true}) {
+        const Surface s{RankZeroBowl(offset ? 0.0 : -0.25)};
+        const Surface p{Wide(offset ? 0.015625 : 0.0)};
+        for (const bool swapped : {false, true}) {
+            const auto& a = swapped ? p : s;
+            const auto& b = swapped ? s : p;
+            const auto r = Intersect(a, Box2::Everything(), b, Box2::Everything(), tolerance, ctx);
+            if (r) {
+                REQUIRE(r->Overlaps.empty());
+                REQUIRE_FALSE(r->Branches.empty());
+            } else {
+                REQUIRE(r.error().GetCode() == ErrorCode::IntersectionFailed);
+            }
+        }
+    }
+}
