@@ -28,15 +28,15 @@
 /// Only the exact polynomial quadratic-quartic chart or its transpose.
 [[nodiscard]] bool DegenerateLayout(const BSplineSurface& s, const Box2& requested)
 {
-    const bool degrees = (s.DegreeU == 2 && s.DegreeV == 4) ||
-                         (s.DegreeU == 4 && s.DegreeV == 2);
+    const bool degrees =
+        (s.DegreeU == 2 && s.DegreeV == 4) || (s.DegreeU == 4 && s.DegreeV == 2);
     return degrees && s.Weights.empty() && SearchedDomain(s, requested) == Domain(s) &&
            DegenerateUnitSpan(s.KnotsU, s.DegreeU) && DegenerateUnitSpan(s.KnotsV, s.DegreeV);
 }
 
 /// Exact signed height, up to the nonzero length of the cover normal.
 [[nodiscard]] DynamicExpansion DegenerateHeight(const Point3& p, const Point3& base,
-                                                 const SeamExact3& n)
+                                                const SeamExact3& n)
 {
     const auto d = SeamExactOffset(p, base);
     return Sum(Sum(Product(n[0], d[0]), Product(n[1], d[1])), Product(n[2], d[2]));
@@ -58,8 +58,9 @@
     }
     for (std::size_t i = 0; i < PoleCountU(s); ++i) {
         for (std::size_t j = 0; j < nv; ++j) {
-            const auto expected = Sum(Scaled(a, i % 2 == 0 ? 1.0 : -1.0),
-                                      Scaled(b, j % 2 == 0 ? 1.0 : -1.0));
+            const auto ai = Scaled(a, i % 2 == 0 ? 1.0 : -1.0);
+            const auto bj = Scaled(b, j % 2 == 0 ? 1.0 : -1.0);
+            const auto expected = Sum(ai, bj);
             const auto actual = Scaled(DegenerateHeight(s.Poles[i * nv + j], base, n), 2.0);
             if (!Difference(actual, expected).IsZero()) {
                 return false;
@@ -86,8 +87,9 @@
     const std::size_t nv = PoleCountV(s);
     for (std::size_t i = 0; i < PoleCountU(s); ++i) {
         for (std::size_t j = 0; j < nv; ++j) {
-            const Interval w{DegenerateMidWeight(s.DegreeU, i) *
-                             DegenerateMidWeight(s.DegreeV, j)};
+            const double wu = DegenerateMidWeight(s.DegreeU, i);
+            const double wv = DegenerateMidWeight(s.DegreeV, j);
+            const Interval w{wu * wv};
             const auto d = SeamOffset(s.Poles[i * nv + j], origin);
             for (std::size_t k = 0; k < delta.size(); ++k) {
                 delta[k] = delta[k] + w * d[k];
