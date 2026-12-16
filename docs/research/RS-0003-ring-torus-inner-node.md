@@ -72,9 +72,12 @@ curve type or raise any tolerance.
 ## Evidence
 
 Four exact node fixtures (origin/far, scales 1 and 100), both operand
-orders; test-only native baseline requires one degree-four node and
-four independent witnesses at v=pi/2,3pi/2. The other two tilted fixtures
-are audited independently by tools/check_torus_node_oracle.py, along
+orders; `SurfaceCorpusTests.cpp` requires one degree-four node and
+four independent witnesses at v=pi/2,3pi/2. `TorusNodeTests.cpp` adds
+equivalent Cartesian frames, scales and radius ratios, the resolved
+sections on either side of the node, a trim short of the node, the
+derivative status there, and the inputs that must refuse.
+The other two tilted fixtures are audited independently by tools/check_torus_node_oracle.py, along
 with exact controls on either side of the critical height.
 The original six corpus refusal markers remain unchanged.
 The script uses only the Python standard library; run from repository
@@ -99,4 +102,14 @@ production implementation and proof/certificate evidence.
 ## Decision
 
 Open. Exact and rounded critical configurations must remain separate.
-No production nodal solver is introduced by this test/oracle change.
+
+`src/intersect/TorusNode.hpp` implements the first slice: the exact node on
+the torus's stored +X side, exact signed Cartesian frames for both surfaces,
+whole charts, and R - r >= r. It builds the four pieces, certifies each span
+and refuses the whole result if any proof fails.
+
+Not covered, and refused by the trace: the node at another longitude (the
+-X, +Y and -Y sides included), other frames, R - r < r, a bounded plane box,
+and the two rounded tilted fixtures, which need the reviewed policy above.
+Seam relocation is therefore unmet, and rigid motions are met only for
+signed Cartesian frames. The question stays open until these are decided.

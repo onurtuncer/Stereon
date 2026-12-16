@@ -11,8 +11,8 @@ Surface–surface intersections and branch assembly
 Plane and elementary-pair handlers exploit closed forms or profile intersections. Skew cylinders are parameterised by angle on one cylinder; the quadratic in axial height has two sheets, which merge where the discriminant vanishes. A parametric–implicit pair traces the zero set of F(S(u,v)). Search the requested charts, including their seams, before joining arcs.
 
 A ring torus has support height along a plane normal :math:`n`
-given by :math:`R q + r\\sqrt{q^2+z^2}`, where
-:math:`q=\\sqrt{(n\\cdot X)^2+(n\\cdot Y)^2}` and :math:`z=n\\cdot A`.
+given by :math:`R q + r\sqrt{q^2+z^2}`, where
+:math:`q=\sqrt{(n\cdot X)^2+(n\cdot Y)^2}` and :math:`z=n\cdot A`.
 Since :math:`R>r`, the maximizing longitude and tube angle are unique
 when :math:`q>0`. `TorusSupportGap` encloses the signed support gap
 using the stored frame and outward interval arithmetic. The initial
@@ -28,7 +28,7 @@ For the exact inner-radius plane section of a ring torus, RS-0003
 factorizes the radial root into a signed half-angle expression. The four
 pieces in `TorusNode.hpp` have no singular denominator at the node.
 The initial handler requires exact signed Cartesian frames, positive stored
-X radial direction, whole canonical charts and :math:`R-r\\ge r>0`.
+X radial direction, whole canonical charts and :math:`R-r\ge r>0`.
 A dyadic cubic Hermite composite has a uniform fourth-derivative error
 bound relative to the analytic space curve, plus interval-enclosed
 rounding of its control poles. Control-polygon ordering proves strict
