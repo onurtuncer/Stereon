@@ -1212,3 +1212,38 @@ TEST_CASE("an exact semicubical cusp has two certified incident half branches",
 {
     CheckCuspMoved(CuspGraph(), CuspCover(), {});
 }
+
+TEST_CASE("semicubical cusps survive chart transformations and refinement",
+          "[intersect][generic][node][higher-order][cusp][metamorphic]")
+{
+    const auto s = CuspGraph();
+    const auto p = CuspCover();
+    CheckCuspMoved(Transposed(ReversedU(s)), p, {});
+    CheckCuspMoved(s, Transposed(p), {8.0, {16.0, -32.0, 8.0}});
+    CheckCuspMoved(TripleRefined(s), TripleRefined(p), {});
+}
+
+TEST_CASE("a nonzero cusp offset cannot retain the false singular endpoint",
+          "[intersect][generic][node][higher-order][cusp][near-event]")
+{
+    const Surface s{CuspGraph(0.015625)};
+    const Surface p{CuspCover()};
+    for (const bool swapped : {false, true}) {
+        const auto& a = swapped ? p : s;
+        const auto& b = swapped ? s : p;
+        const auto r = Intersect(a, Box2::Everything(), b, Box2::Everything(), tolerance, ctx);
+        if (!r) {
+            REQUIRE(r.error().GetCode() == ErrorCode::IntersectionFailed);
+            continue;
+        }
+        REQUIRE(r->Points.empty());
+        REQUIRE(r->Overlaps.empty());
+        REQUIRE_FALSE(r->Branches.empty());
+        const Point3 node{1.5, 1.0, 0.0};
+        for (const auto& branch : r->Branches) {
+            for (const double t : IntersectTest::SamplesOf(branch.Range, 32)) {
+                REQUIRE(Distance(Eval(branch.Curve3d, t), node) > 4.0 * ctx.GetResolution());
+            }
+        }
+    }
+}
