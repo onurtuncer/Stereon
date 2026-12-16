@@ -63,10 +63,22 @@ coefficients of the same sign. The transverse stationary equation has the
 unique solution at the midpoint; the reduced quartic has one zero.
 Expansion arithmetic proves the coefficient identities over the entire
 chart, and outward interval arithmetic certifies the actual midpoint and
-affine-cover witness. Both operand orders are supported. Mixed terms,
-rounded identities, knot insertion, rational charts, other degrees and
-trimmed domains are not qualified by this path. They retain the previous
-search; no tolerance or acceptance criteria change.
+affine-cover witness. Both operand orders are supported. The separate `ReducedTouch.hpp` path recovers a common exact global
+quadratic-in-x, quartic-in-y height polynomial from all Bezier pieces,
+including exact midpoint knot refinements and refined degree-one affine
+covers. In centered coordinates write
+:math:`h=A(y)x^2+B(y)x+C(y)`. Outward Bernstein sign bounds establish
+:math:`A>0` and :math:`2A\pm B>0` throughout the chart; hence the
+unique stationary graph is :math:`x=-B/(2A)` and is interior.
+Exact convolution verifies that the reduced numerator
+:math:`4AC-B^2=y^4G(y)` has four vanishing Taylor coefficients.
+A subdivided Bernstein hull proves :math:`G>0` globally. This exact
+factorization has no omitted Taylor remainder. The root parameter and
+all incident patch evaluations are interval-enclosed before publication.
+The transverse quadratic may vary with y and contain mixed terms;
+nonquadratic transverse equations, non-midpoint knots, rounded
+identities, rational charts, other degrees and trims remain unqualified.
+No tolerance or acceptance criteria change.
 
 Method references: :cite:p:`hoffmann1989geometric,patrikalakis2002shape,krawczyk1969newton,snyder1992interval`.
 
@@ -95,6 +107,7 @@ Implementation notes
    src/intersect/PlaneCylinder.cpp
    src/intersect/PlaneEllipsoid.cpp
    src/intersect/PlanePlane.cpp
+   src/intersect/ReducedTouch.hpp
    src/intersect/RuledSeam.hpp
    src/intersect/SeamNode.hpp
    src/intersect/SeamTouch.hpp
