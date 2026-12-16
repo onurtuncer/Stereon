@@ -739,3 +739,46 @@ TEST_CASE("a rank-one quartic touch against a plane is one point",
 {
     CheckMoved(QuarticBowl(), Wide(0.0), BowlBottom, {});
 }
+
+/// Exact rigid motion, scale, operand and parameter changes preserve the
+/// reduced polynomial and its unique spatial zero.
+TEST_CASE("rank-one quartic contacts survive exact chart and frame changes",
+          "[intersect][generic][touch][higher-order][metamorphic]")
+{
+    CheckMoved(Transposed(ReversedU(QuarticBowl())), Wide(0.0), BowlBottom, {});
+    CheckMoved(QuarticBowl(), Wide(0.0), BowlBottom, {8.0, {16.0, -32.0, 8.0}});
+    const auto rotate = [](const Point3& p) { return Point3{p.Z, p.X, p.Y}; };
+    CheckMoved(Mapped(QuarticBowl(), rotate), Mapped(Wide(0.0), rotate), rotate(BowlBottom), {});
+}
+
+/// Moving the affine cover off the exact support creates either a gap
+/// or a resolved loop. Neither is a single point.
+TEST_CASE("quartic contact offsets are not exact isolated contacts",
+          "[intersect][generic][touch][higher-order][near-event]")
+{
+    const Surface bowl{QuarticBowl()};
+    for (const bool swapped : {false, true}) {
+        const Surface below{Wide(-0.015625)};
+        const Surface above{Wide(0.015625)};
+        const auto run = [&](const Surface& flat) {
+            return swapped ? Intersect(flat, Box2::Everything(), bowl, Box2::Everything(),
+                                       tolerance, ctx)
+                           : Intersect(bowl, Box2::Everything(), flat, Box2::Everything(),
+                                       tolerance, ctx);
+        };
+        const auto gap = run(below);
+        if (gap) {
+            REQUIRE(gap->IsEmpty());
+        } else {
+            REQUIRE(gap.error().GetCode() == ErrorCode::IntersectionFailed);
+        }
+        const auto loop = run(above);
+        if (loop) {
+            REQUIRE(loop->Points.empty());
+            REQUIRE(loop->Overlaps.empty());
+            REQUIRE_FALSE(loop->Branches.empty());
+        } else {
+            REQUIRE(loop.error().GetCode() == ErrorCode::IntersectionFailed);
+        }
+    }
+}
