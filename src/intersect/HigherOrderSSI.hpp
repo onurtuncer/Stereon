@@ -180,20 +180,19 @@ struct HigherChart {
     return Scaled(h[a][b], negative ? -1.0 : 1.0);
 }
 
-/// Reference polynomials in centered coordinates: xy(x-y), y^2-x^3,
-/// and x^2 y. The coefficient scale is immaterial but must be nonzero.
+/// Positive and negative monomials of the three exact reference forms.
 [[nodiscard]] int HigherReference(const HigherFactor kind, const std::size_t i,
                                   const std::size_t j)
 {
-    switch (kind) {
-    case HigherFactor::Triple:
-        return i == 2 && j == 1 ? 1 : (i == 1 && j == 2 ? -1 : 0);
-    case HigherFactor::Cusp:
-        return i == 0 && j == 2 ? 1 : (i == 3 && j == 0 ? -1 : 0);
-    case HigherFactor::Mixed:
-        return i == 2 && j == 1 ? 1 : 0;
+    const std::array<std::size_t, 2> term{i, j};
+    if (kind == HigherFactor::Cusp) {
+        return term == std::array<std::size_t, 2>{0, 2} ? 1
+             : term == std::array<std::size_t, 2>{3, 0} ? -1 : 0;
     }
-    return 0;
+    if (term == std::array<std::size_t, 2>{2, 1}) {
+        return 1;
+    }
+    return kind == HigherFactor::Triple && term == std::array<std::size_t, 2>{1, 2} ? -1 : 0;
 }
 
 [[nodiscard]] bool HigherMatches(const HigherPower& h, const HigherFactor kind,
@@ -450,6 +449,30 @@ struct HigherCurves {
     return branch;
 }
 
+/// Check the stored curves share the exact published node and have
+/// distinct external endpoints outside the resolution ball.
+[[nodiscard]] bool HigherConnected(const SurfaceSurfaceIntersection& result, double resolution)
+{
+    if (result.Branches.empty()) {
+        return false;
+    }
+    const auto node = Eval(result.Branches.front().Curve3d, 0.0);
+    std::vector<Point3> ends;
+    for (const auto& branch : result.Branches) {
+        const auto end = Eval(branch.Curve3d, 1.0);
+        if (Eval(branch.Curve3d, 0.0) != node || !(Distance(node, end) > resolution)) {
+            return false;
+        }
+        if (std::ranges::any_of(ends, [&](const Point3& p) {
+                return !(Distance(p, end) > resolution);
+            })) {
+            return false;
+        }
+        ends.push_back(end);
+    }
+    return true;
+}
+
 /// Publish every half-branch or none. Exact polynomial factorization and
 /// the injective projected chart prove completeness and incidence;
 /// independent native deviation certificates check the stored curves.
@@ -475,6 +498,9 @@ HigherGraph(const BSplineSurface& s, const Box2& requested, const BSplineSurface
         if (!branch || !Keep(result, std::move(*branch), a, b, ctx)) {
             return std::nullopt;
         }
+    }
+    if (!HigherConnected(result, ctx.GetResolution())) {
+        return std::nullopt;
     }
     return result;
 }
