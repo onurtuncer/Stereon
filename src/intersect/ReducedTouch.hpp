@@ -73,11 +73,12 @@ struct ReducedNet {
 
 /// Boehm insertion at 1/2. Every affected fraction is exactly 0, 1/2
 /// or 1 for the admitted knot alphabet; perform the blend as expansions.
-[[nodiscard]] std::vector<ReducedScalar>
-ReducedInsert(const std::vector<ReducedScalar>& line, const std::vector<double>& knots,
-              const std::size_t p)
+[[nodiscard]] std::vector<ReducedScalar> ReducedInsert(const std::vector<ReducedScalar>& line,
+                                                       const std::vector<double>& knots,
+                                                       const std::size_t p)
 {
-    const auto above = static_cast<std::size_t>(std::ranges::upper_bound(knots, 0.5) - knots.begin());
+    const auto upper = std::ranges::upper_bound(knots, 0.5);
+    const auto above = static_cast<std::size_t>(upper - knots.begin());
     const std::size_t k = above - 1;
     std::vector<ReducedScalar> result;
     for (std::size_t i = 0; i <= line.size(); ++i) {
@@ -94,9 +95,8 @@ ReducedInsert(const std::vector<ReducedScalar>& line, const std::vector<double>&
 }
 
 /// Refine all lines in one tensor direction once.
-[[nodiscard]] ReducedNet ReducedInsertNet(const ReducedNet& net,
-                                           const std::vector<double>& knots,
-                                           const std::size_t p, const bool u)
+[[nodiscard]] ReducedNet ReducedInsertNet(const ReducedNet& net, const std::vector<double>& knots,
+                                          const std::size_t p, const bool u)
 {
     ReducedNet result{net.Nu + (u ? 1 : 0), net.Nv + (u ? 0 : 1), {}};
     result.Values.resize(result.Nu * result.Nv);
@@ -141,7 +141,7 @@ using ReducedBasis = std::array<double, 5>;
 
 /// Multiply a small power polynomial by a linear factor, exactly in integers.
 [[nodiscard]] ReducedBasis ReducedMultiplyLinear(const ReducedBasis& p, const double a,
-                                                   const double b)
+                                                 const double b)
 {
     ReducedBasis result{};
     for (std::size_t k = 0; k < p.size(); ++k) {
@@ -156,7 +156,7 @@ using ReducedBasis = std::array<double, 5>;
 /// The i-th degree-p Bernstein basis, in the global centered coordinate
 /// x=2u-1, multiplied by 2^p. Each span uses the same positive scale.
 [[nodiscard]] ReducedBasis ReducedPowerBasis(const std::size_t p, const std::size_t i,
-                                               const std::size_t span, const bool split)
+                                             const std::size_t span, const bool split)
 {
     const double a = split ? (span == 0 ? 2.0 : 0.0) : 1.0;
     const double b = split ? 2.0 : 1.0;
@@ -181,7 +181,7 @@ void ReducedAccumulate(ReducedHeight& h, const ReducedScalar& value, const Reduc
 
 /// Extract one Bezier patch in global centered power coordinates.
 [[nodiscard]] ReducedHeight ReducedPatch(const ReducedNet& net, const std::size_t u,
-                                          const std::size_t v)
+                                         const std::size_t v)
 {
     ReducedHeight h{};
     for (std::size_t i = 0; i < 3; ++i) {
@@ -209,8 +209,8 @@ void ReducedAccumulate(ReducedHeight& h, const ReducedScalar& value, const Reduc
 
 /// All refined pieces must represent one global polynomial. This proves
 /// invariance under exact midpoint insertion, including a cut through the zero.
-[[nodiscard]] std::optional<ReducedHeight>
-ReducedGlobalHeight(const BSplineSurface& s, const BSplineSurface& plane)
+[[nodiscard]] std::optional<ReducedHeight> ReducedGlobalHeight(const BSplineSurface& s,
+                                                               const BSplineSurface& plane)
 {
     ReducedNet net = ReducedCoefficients(s, plane);
     const bool u = s.DegreeU == 2;
@@ -276,9 +276,10 @@ ReducedGlobalHeight(const BSplineSurface& s, const BSplineSurface& plane)
 /// can establish it. Subdivision is bounded; uncertainty is refusal.
 [[nodiscard]] bool ReducedPositiveBernstein(const ReducedPoly& p, const int depth)
 {
-    const bool positive = std::ranges::all_of(p, [](const ReducedScalar& a) {
+    const auto strictlyPositive = [](const ReducedScalar& a) {
         return ReducedEnclose(a).GetLower() > 0.0;
-    });
+    };
+    const bool positive = std::ranges::all_of(p, strictlyPositive);
     if (positive) {
         return true;
     }
@@ -361,14 +362,25 @@ void ReducedOrient(ReducedHeight& h)
     }
     const Interval x = -ReducedEnclose(h[1][0]) / (Interval{2.0} * a);
     const Interval u = (x + Interval{1.0}) * Interval{0.5};
-    return u.GetLower() > 0.0 && u.GetUpper() < 1.0 ? std::optional<Interval>{u}
-                                                   : std::nullopt;
+    if (!(u.GetLower() > 0.0 && u.GetUpper() < 1.0)) {
+        return std::nullopt;
+    }
+    return u;
+}
+
+/// Extend the interval hull by one independently enclosed patch value.
+void ReducedExtend(Bounds& hull, const Bounds& point)
+{
+    for (std::size_t i = 0; i < point.size(); ++i) {
+        hull[i] = Interval{std::min(hull[i].GetLower(), point[i].GetLower()),
+                           std::max(hull[i].GetUpper(), point[i].GetUpper())};
+    }
 }
 
 /// Enclose every incident chart piece at the certified parameter box.
 /// The hull contains the exact root and the rounded published parameter.
 [[nodiscard]] std::optional<Bounds> ReducedPointBox(const BSplineSurface& s, const Interval& u,
-                                                     const Interval& v)
+                                                    const Interval& v)
 {
     const auto patches = PatchesOf(s);
     if (!patches) {
@@ -388,10 +400,7 @@ void ReducedOrient(ReducedHeight& h)
         if (!result) {
             result = p;
         } else {
-            for (std::size_t i = 0; i < p.size(); ++i) {
-                (*result)[i] = Interval{std::min((*result)[i].GetLower(), p[i].GetLower()),
-                                        std::max((*result)[i].GetUpper(), p[i].GetUpper())};
-            }
+            ReducedExtend(*result, p);
         }
     }
     return result;
@@ -427,8 +436,9 @@ void ReducedOrient(ReducedHeight& h)
         for (std::size_t j = 0; j < nv; ++j) {
             const auto actual = SeamExactOffset(p.Poles[i * nv + j], base);
             for (std::size_t k = 0; k < actual.size(); ++k) {
-                const auto expected = Sum(Scaled(du[k], p.KnotsU[i + 1]),
-                                          Scaled(dv[k], p.KnotsV[j + 1]));
+                const auto alongU = Scaled(du[k], p.KnotsU[i + 1]);
+                const auto alongV = Scaled(dv[k], p.KnotsV[j + 1]);
+                const auto expected = Sum(alongU, alongV);
                 if (!Difference(actual[k], expected).IsZero()) {
                     return false;
                 }
@@ -466,8 +476,8 @@ ReducedWitness(const BSplineSurface& s, const BSplineSurface& plane, const Vec3&
 /// The full supported polynomial quadratic-quartic chart layout.
 [[nodiscard]] bool ReducedSurfaceLayout(const BSplineSurface& s, const Box2& requested)
 {
-    const bool degrees = (s.DegreeU == 2 && s.DegreeV == 4) ||
-                         (s.DegreeU == 4 && s.DegreeV == 2);
+    const bool degrees =
+        (s.DegreeU == 2 && s.DegreeV == 4) || (s.DegreeU == 4 && s.DegreeV == 2);
     return degrees && s.Weights.empty() && SearchedDomain(s, requested) == Domain(s) &&
            ReducedKnots(s.KnotsU, s.DegreeU) && ReducedKnots(s.KnotsV, s.DegreeV);
 }
