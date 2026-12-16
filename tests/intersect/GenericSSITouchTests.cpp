@@ -855,3 +855,43 @@ TEST_CASE("reduced quartic sign failures cannot publish an isolated point",
         }
     }
 }
+
+namespace {
+
+/// Centered x=2u-1, y=2v-1. Exact degree-four Bernstein coefficients
+/// for x^4 and 3x^2 are respectively alternating +/-1 and [3,0,-1,0,3].
+/// h=x^4+y^4+9 cross*x^2*y^2+tail*x^4*y^4.
+BSplineSurface RankZeroBowl(const double cross, const double tail = 0.0)
+{
+    constexpr std::array<double, 5> fourth{1.0, -1.0, 1.0, -1.0, 1.0};
+    constexpr std::array<double, 5> tripleSquare{3.0, 0.0, -1.0, 0.0, 3.0};
+    std::vector<Point3> poles;
+    for (std::size_t i = 0; i < fourth.size(); ++i) {
+        for (std::size_t j = 0; j < fourth.size(); ++j) {
+            poles.push_back({static_cast<double>(i) / 4.0, static_cast<double>(j) / 4.0,
+                             fourth[i] + fourth[j] + cross * tripleSquare[i] * tripleSquare[j] +
+                                 tail * fourth[i] * fourth[j]});
+        }
+    }
+    const std::vector<double> knots{0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0};
+    const auto made = Stereon::MakeBSplineSurface(4, 4, knots, knots, poles, {});
+    REQUIRE(made.has_value());
+    return *made;
+}
+
+} // namespace
+
+/// The exact independent oracle is x^4+y^4, with zero Hessian at the root.
+TEST_CASE("a fully degenerate quartic minimum is one isolated SSI point",
+          "[intersect][generic][touch][higher-order][rank-zero]")
+{
+    CheckMoved(RankZeroBowl(0.0), Wide(0.0), BowlBottom, {});
+}
+
+/// x^4+y^4-(9/8)x^2*y^2 >= (7/16)(x^4+y^4).
+/// The additional eighth-degree term is nonnegative throughout the chart.
+TEST_CASE("a mixed quartic minimum with higher order terms is one point",
+          "[intersect][generic][touch][higher-order][rank-zero]")
+{
+    CheckMoved(RankZeroBowl(-0.125, 0.25), Wide(0.0), BowlBottom, {});
+}
