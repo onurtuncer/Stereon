@@ -136,6 +136,7 @@ Implementation notes
    tests/intersect/SurfaceCorpusTests.cpp
    tests/intersect/SurfaceRelationTests.cpp
    tests/intersect/TiltedChartCircleTests.cpp
+   tests/intersect/TorusNodeTests.cpp
    tests/io/DumpTests.cpp
    tests/io/GeometryArchiveTests.cpp
    tests/mesh/SamplingTests.cpp
@@ -215,6 +216,7 @@ Implementation notes
    tools/check_literals.py
    tools/check_metamorphic.py
    tools/check_tolerance_writes.py
+   tools/check_torus_node_oracle.py
    tools/generate_corpus.py
    tools/generate_curve_corpus.py
    tools/generate_curve_surface_corpus.py

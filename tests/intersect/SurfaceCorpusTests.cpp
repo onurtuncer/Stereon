@@ -268,6 +268,60 @@ TEST_CASE("a sphere at a principal radius of a triaxial ellipsoid resolves in bo
     CHECK(count == 18);
 }
 
+/// The exact inner support section of a ring torus has two lobes joined
+/// at one degree-four node. Check both sides of each lobe, not just the node
+/// witness. The four exact axis-aligned corpus placements use dyadic input;
+/// rounded tilted placements need a separate topology-declaration decision.
+TEST_CASE("an exact inner-radius plane section of a ring torus has one node",
+          "[intersect][surface-surface][corpus][torus-node]")
+{
+    std::size_t count = 0;
+    for (const auto& file : CaseFiles("curved-ssi/plane-torus")) {
+        const auto name = file.stem().string();
+        if (!name.starts_with("node-") || name.starts_with("node-tilted-")) {
+            continue;
+        }
+        const auto c = StereonTest::ReadJsonFile(file);
+        INFO(c["id"].AsString());
+        const auto& input = c["inputs"];
+        const auto& surfaces = input["surfaces"];
+        const auto& torus = surfaces[1];
+        const Point3 center = PointOf(torus["center"]);
+        const double major = torus["major"].AsNumber();
+        const double minor = torus["minor"].AsNumber();
+        const double d = major - minor;
+        const double y = std::sqrt((major - d) * (major + d));
+        const double tolerance = input["tolerance"].AsNumber();
+        for (const bool swapped : {false, true}) {
+            CAPTURE(swapped);
+            const auto& first = surfaces[swapped ? 1 : 0];
+            const auto& second = surfaces[swapped ? 0 : 1];
+            const auto a = SurfaceOf(first);
+            const auto b = SurfaceOf(second);
+            const auto result =
+                Intersect(a, BoxOf(first), b, BoxOf(second), tolerance, IntersectTest::ctx);
+            INFO(IntersectTest::ErrorText(result));
+            REQUIRE(result.has_value());
+            const auto connectivity = IntersectTest::ConnectivityOf(*result, 2.0 * tolerance);
+            CHECK(connectivity.Curves == 1);
+            CHECK(connectivity.Nodes == 1);
+            CHECK(result->Points.empty());
+            CHECK(result->Overlaps.empty());
+            IntersectTest::CheckToleranceEvidence(*result, tolerance);
+            CheckResult(*result, c["expected"], a, b, tolerance, input["scale"].AsNumber());
+            for (const double side : {-1.0, 1.0}) {
+                for (const double height : {-minor, minor}) {
+                    const Point3 witness = center + Vec3{d, side * y, height};
+                    CHECK(DistanceToResult(*result, witness) <=
+                          WitnessReach * input["scale"].AsNumber());
+                }
+            }
+        }
+        ++count;
+    }
+    REQUIRE(count == 4);
+}
+
 /// The outer support plane of a ring torus has exactly one contact:
 /// at u=0, v=0 in the original frame. The corpus supplies the independent
 /// transformed witnesses at two scales and three placements, in both orders.
