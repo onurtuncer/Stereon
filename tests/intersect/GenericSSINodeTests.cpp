@@ -1065,3 +1065,52 @@ TEST_CASE("an exact cubic triple node has six certified half branches",
 {
     CheckTripleMoved(TripleGraph(), TripleCover(), {});
 }
+
+namespace {
+
+BSplineSurface TripleRefined(BSplineSurface s)
+{
+    for (const auto dir : {Stereon::ParameterDirection::U, Stereon::ParameterDirection::V}) {
+        const auto refined = Stereon::InsertKnot(s, dir, 0.5);
+        REQUIRE(refined.has_value());
+        s = *refined;
+    }
+    return s;
+}
+
+} // namespace
+
+TEST_CASE("triple nodes survive exact transformations and knot refinements",
+          "[intersect][generic][node][higher-order][triple-node][metamorphic]")
+{
+    const auto s = TripleGraph();
+    const auto p = TripleCover();
+    CheckTripleMoved(Transposed(ReversedU(s)), p, {});
+    CheckTripleMoved(s, Transposed(p), {8.0, {16.0, -32.0, 8.0}});
+    CheckTripleMoved(TripleRefined(s), TripleRefined(p), {});
+}
+
+TEST_CASE("a perturbed triple node cannot retain the false central vertex",
+          "[intersect][generic][node][higher-order][triple-node][near-event]")
+{
+    const Surface s{TripleGraph(0.015625)};
+    const Surface p{TripleCover()};
+    for (const bool swapped : {false, true}) {
+        const auto& a = swapped ? p : s;
+        const auto& b = swapped ? s : p;
+        const auto r = Intersect(a, Box2::Everything(), b, Box2::Everything(), tolerance, ctx);
+        if (!r) {
+            REQUIRE(r.error().GetCode() == ErrorCode::IntersectionFailed);
+            continue;
+        }
+        REQUIRE(r->Points.empty());
+        REQUIRE(r->Overlaps.empty());
+        REQUIRE_FALSE(r->Branches.empty());
+        const Point3 node{0.5, 0.5, 0.0};
+        for (const auto& branch : r->Branches) {
+            for (const double t : IntersectTest::SamplesOf(branch.Range, 32)) {
+                REQUIRE(Distance(Eval(branch.Curve3d, t), node) > 4.0 * ctx.GetResolution());
+            }
+        }
+    }
+}

@@ -2760,6 +2760,7 @@ CollapsedPoleContact(const BSplineSurface& s, const Box2& requested, const BSpli
 #include "DegenerateTouch.hpp"
 #include "ReducedTouch.hpp"
 #include "QuarticTouch.hpp"
+#include "TripleNode.hpp"
 
 /// Try the point certificates in both operand orders.
 [[nodiscard]] std::optional<IntersectionPoint>
@@ -2815,7 +2816,7 @@ SpecialSSI(const Surface& a, const Box2& domainA, const Surface& b, const Box2& 
         result.Points.push_back(*pole);
         return result;
     }
-    return std::nullopt;
+    return TripleInEitherOrder(sa, domainA, sb, domainB, ctx);
 }
 
 [[nodiscard]] Result<std::vector<PatchPair>> AllPairs(const std::vector<Patch>& a,
