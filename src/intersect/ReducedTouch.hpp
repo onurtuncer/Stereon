@@ -34,7 +34,7 @@ using ReducedHeight = std::array<ReducedPoly, 3>;
     ExponentRange range;
     for (const BSplineSurface* patch : {&s, &plane}) {
         for (const Point3& p : patch->Poles) {
-            if (!IsFinite(p.X) || !IsFinite(p.Y) || !IsFinite(p.Z)) {
+            if (!std::isfinite(p.X) || !std::isfinite(p.Y) || !std::isfinite(p.Z)) {
                 return false;
             }
             range.Include(p.X);
@@ -382,6 +382,9 @@ void ReducedOrient(ReducedHeight& h)
             continue;
         }
         const auto p = CartesianOf(ValueOf(patch.Poles, patch.Parameters, x, y));
+        if (!std::ranges::all_of(p, [](const Interval& c) { return c.IsBounded(); })) {
+            return std::nullopt;
+        }
         if (!result) {
             result = p;
         } else {
@@ -456,8 +459,17 @@ ReducedWitness(const BSplineSurface& s, const BSplineSurface& plane, const Vec3&
     if (!(error <= ctx.GetResolution())) {
         return std::nullopt;
     }
-    const Point2 at{Middle(u), Middle(v)};
+    const Point2 at{Midpoint(u), Midpoint(v)};
     return IntersectionPoint{point, at, foot, error};
+}
+
+/// The full supported polynomial quadratic-quartic chart layout.
+[[nodiscard]] bool ReducedSurfaceLayout(const BSplineSurface& s, const Box2& requested)
+{
+    const bool degrees = (s.DegreeU == 2 && s.DegreeV == 4) ||
+                         (s.DegreeU == 4 && s.DegreeV == 2);
+    return degrees && s.Weights.empty() && SearchedDomain(s, requested) == Domain(s) &&
+           ReducedKnots(s.KnotsU, s.DegreeU) && ReducedKnots(s.KnotsV, s.DegreeV);
 }
 
 /// A complete rank-one scalar height reduction for the bounded polynomial
@@ -466,11 +478,7 @@ ReducedWitness(const BSplineSurface& s, const BSplineSurface& plane, const Vec3&
 ReducedRankOne(const BSplineSurface& s, const Box2& requested, const BSplineSurface& plane,
                const Box2& planeRequested, const double tolerance, const Context& ctx)
 {
-    const bool degrees = (s.DegreeU == 2 && s.DegreeV == 4) ||
-                         (s.DegreeU == 4 && s.DegreeV == 2);
-    if (!(tolerance > 0.0) || !degrees || !s.Weights.empty() ||
-        SearchedDomain(s, requested) != Domain(s) || !ReducedKnots(s.KnotsU, s.DegreeU) ||
-        !ReducedKnots(s.KnotsV, s.DegreeV)) {
+    if (!(tolerance > 0.0) || !ReducedSurfaceLayout(s, requested)) {
         return std::nullopt;
     }
     const auto cover = ReducedCover(plane, planeRequested);
