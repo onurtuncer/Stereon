@@ -82,6 +82,8 @@ void CheckOnBoth(const SurfaceSurfaceIntersection& result, const Section& s, con
     }
 }
 
+/// The section's plane and torus intersected over their whole charts, the
+/// torus first when swapped.
 Stereon::Result<SurfaceSurfaceIntersection> Meet(const Section& s, const bool swapped)
 {
     const Surface plane{s.Flat};
@@ -93,6 +95,8 @@ Stereon::Result<SurfaceSurfaceIntersection> Meet(const Section& s, const bool sw
 /// the resolved sections tested here, and exact joins need none.
 constexpr double joined = 1e-9;
 
+/// In both operand orders: four certified branches forming one connected
+/// curve with one degree-four node.
 void RequireNode(const Section& s)
 {
     for (const bool swapped : {false, true}) {
@@ -112,6 +116,8 @@ void RequireNode(const Section& s)
 
 } // namespace
 
+/// The stored frames may differ in sign, handedness and order; the node and
+/// its four branches may not.
 TEST_CASE("the inner torus node answers in every equivalent Cartesian frame",
           "[intersect][surface-surface][torus-node]")
 {
@@ -123,6 +129,8 @@ TEST_CASE("the inner torus node answers in every equivalent Cartesian frame",
     RequireNode({"axes permuted", {Point3{0.0, 2.0, 0.0}, X, Z}, {Point3{}, 3.0, 1.0, Y, Z, true}});
 }
 
+/// The certificates hold from sections of a few thousandths to thousands of
+/// millimetres, and at the smallest supported ratio R - r = r.
 TEST_CASE("the inner torus node answers across scales and radius ratios",
           "[intersect][surface-surface][torus-node]")
 {
@@ -199,6 +207,8 @@ TEST_CASE("an inner torus node outside the closed form fails closed",
     CHECK(trimmed.error().GetCode() == Stereon::ErrorCode::IntersectionFailed);
 }
 
+/// A trim that excludes the node must not report one: the trace answers with
+/// the rest of each lobe.
 TEST_CASE("a torus trimmed short of the inner node gives two arcs",
           "[intersect][surface-surface][torus-node]")
 {
@@ -214,6 +224,8 @@ TEST_CASE("a torus trimmed short of the inner node gives two arcs",
     CheckOnBoth(*result, {"trimmed", flat, ring}, false);
 }
 
+/// The surfaces are tangent at the node, so exactly the four branch ends
+/// there are Nondifferentiable, and no other sample is.
 TEST_CASE("the inner torus node has no derivative", "[intersect][surface-surface][torus-node]")
 {
     const Surface plane{flat};
