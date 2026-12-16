@@ -1907,16 +1907,16 @@ rational B-spline edge with identical Cartesian poles has a single image
 :math:`P`, regardless of its positive weights. The ordinary critical-point
 proof cannot invert this chart. For a regular unweighted bilinear covering
 patch :math:`C`, choose a direction :math:`n` from its normal and bound
-:math:`c = \\max_j n \\cdot (C_j-P)` from above using interval arithmetic.
+:math:`c = \max_j n \cdot (C_j-P)` from above using interval arithmetic.
 Every point shared by the surfaces must satisfy
 
 .. math::
 
-   n \\cdot (S-P) - c \\leq 0.
+   n \cdot (S-P) - c \leq 0.
 
 The rational Bernstein numerator of the left side has coefficients
-:math:`w_i(n \\cdot (S_i-P)-c)`. A second numerator, with coefficients
-:math:`w_i\\lVert S_i-P\\rVert`, divided by the same positive denominator
+:math:`w_i(n \cdot (S_i-P)-c)`. A second numerator, with coefficients
+:math:`w_i\lVert S_i-P\rVert`, divided by the same positive denominator
 bounds the spatial reach by the triangle inequality. Refine both scalar
 fields together by Boehm insertion and de Casteljau subdivision, with all
 interval bounds taken relative to :math:`P`. A cell is settled only if its

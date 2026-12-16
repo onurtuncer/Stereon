@@ -308,14 +308,20 @@ TEST_CASE("a sliver of a branch at a corner of the box is a point, not a separat
     }
 }
 
-TEST_CASE("a node of the intersection fails closed", "[intersect][trace]")
+/// The former trace refusal now has an exact four-piece closed form.
+TEST_CASE("the inner torus node is a complete certified graph", "[intersect][trace]")
 {
-    // The plane at R - r from the axis cuts the lemniscate of Bernoulli,
-    // whose node no box can certify.
     const Surface plane{Plane{Point3{2.0, 0.0, 0.0}, Y, Vec3{0.0, 0.0, 1.0}}};
     const auto result = Intersect(plane, torus, ctx);
-    REQUIRE_FALSE(result.has_value());
-    REQUIRE(result.error().GetCode() == Stereon::ErrorCode::IntersectionFailed);
+    INFO(IntersectTest::ErrorText(result));
+    REQUIRE(result.has_value());
+    REQUIRE(result->Branches.size() == 4);
+    REQUIRE(result->Points.empty());
+    REQUIRE(result->Overlaps.empty());
+    const auto connectivity = IntersectTest::ConnectivityOf(*result);
+    REQUIRE(connectivity.Curves == 1);
+    REQUIRE(connectivity.Nodes == 1);
+    RequireCertified(*result, plane, torus);
 }
 
 // --- The ellipsoid (ADR-0048 §3.4) -----------------------------------------
