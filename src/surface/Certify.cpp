@@ -1371,6 +1371,8 @@ struct EnclosedOval {
     IVec3 Q;
 };
 
+/// The enclosed centre and semi-diameters of a circle or an ellipse;
+/// nothing for any other curve.
 [[nodiscard]] std::optional<EnclosedOval> EnclosedOvalOf(const Curve& curve)
 {
     if (const Circle* c = curve.Target<Circle>()) {
@@ -1404,6 +1406,7 @@ struct Reciprocals {
     std::array<Interval, OvalOrder + 1> Factorial;
 };
 
+/// The reciprocals, enclosed once on first use.
 [[nodiscard]] const Reciprocals& ReciprocalsUpTo()
 {
     static const Reciprocals r = [] {
@@ -1526,7 +1529,8 @@ ConeResidualOf(const Curve& curve, const Surface& surface, const Curve2d& pcurve
                             sin(g.SemiAngle).Value,
                             cos(g.SemiAngle).Value,
                             0.0,
-                            0.0};
+                            0.0,
+                            nullptr};
     const Interval slack = Length(offset - FrameTimes(f, frame.Center)) +
                            Length(oval->P - FrameTimes(f, frame.P)) +
                            Length(oval->Q - FrameTimes(f, frame.Q));
@@ -1569,6 +1573,9 @@ struct ConeTrig {
     std::array<Interval, OvalOrder + 1> Sin;
 };
 
+/// cos q and sin q to order `top`, with a_k the Taylor coefficients of q:
+/// c_n = -(1/n) sum_k k a_k s_(n-k) and s_n = (1/n) sum_k k a_k c_(n-k),
+/// from the enclosed values at the expansion point.
 [[nodiscard]] ConeTrig ConeTrigOf(const std::array<Interval, 4>& q, const std::size_t top)
 {
     const Reciprocals& inverse = ReciprocalsUpTo();
@@ -1597,6 +1604,8 @@ struct ConeSlant {
     std::array<Interval, 4> Height;
 };
 
+/// The radius and height series of a pcurve jet, its derivatives over
+/// their factorials.
 [[nodiscard]] ConeSlant ConeSlantOf(const ConeResidualFrame& f, const CurveJet<2>& q)
 {
     const Reciprocals& inverse = ReciprocalsUpTo();

@@ -173,6 +173,8 @@ struct ConeUv {
     Vec2 Rate;
 };
 
+/// The cone's (u, v) at the ellipse's angle t, u wrapped to one turn, and
+/// their rates in t, from the point's coordinates in the cone's frame.
 [[nodiscard]] ConeUv ConeUvAt(const Cone& cone, const ConeSection& s, const double t)
 {
     const Vec3 r = Eval(s.Curve, t) - cone.Origin;
@@ -413,6 +415,8 @@ CertifiedBranch(const Sides& s, const Taken& taken, Curve2d onCone, const Contex
 
 } // namespace
 
+/// The closed-form plane-cone ellipse in either operand order, or nothing
+/// for the caller's trace (see the file comment for when).
 Result<std::optional<SurfaceSurfaceIntersection>>
 PlaneConeSection(const Surface& a, const Box2& boxA, const Surface& b, const Box2& boxB,
                  const double tolerance, const Context& ctx)

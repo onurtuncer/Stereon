@@ -99,7 +99,9 @@ void RequireSection(const Plane& plane, const Cone& cone, const Box2& coneBox)
     CHECK(branch.Contact == ContactType::Crossing);
     CHECK(branch.Bound <= ctx.GetResolution());
     CHECK(IntersectTest::PcurveDeviation(branch, a, b, 4096) <= ctx.GetResolution());
-    const Ellipse& e = *branch.Curve3d.Target<Ellipse>();
+    const Ellipse* section = branch.Curve3d.Target<Ellipse>();
+    REQUIRE(section != nullptr);
+    const Ellipse& e = *section;
     const double scale = e.MajorRadius;
     for (int k = 0; k < 64; ++k) {
         const Point3 p = OnGenerator(plane, cone, 2.0 * pi * k / 64.0);
@@ -122,7 +124,9 @@ void RequireSection(const Plane& plane, const Cone& cone, const Box2& coneBox)
     REQUIRE(swapped.has_value());
     REQUIRE(FromClosedForm(*swapped));
     const IntersectionBranch& other = swapped->Branches.front();
-    CHECK(*other.Curve3d.Target<Ellipse>() == e);
+    const Ellipse* otherSection = other.Curve3d.Target<Ellipse>();
+    REQUIRE(otherSection != nullptr);
+    CHECK(*otherSection == e);
     CHECK(other.Range == range);
     CHECK(other.Bound == branch.Bound);
     for (const double t : IntersectTest::SamplesOf(range, 16)) {
@@ -149,6 +153,8 @@ const Cone upright{Point3{}, 0.0, pi / 6.0, X, Y, true};
 
 } // namespace
 
+/// Regular oblique sections across cone variants, tilts and headings give
+/// the exact ellipse, a certified cone pcurve and the same answer swapped.
 TEST_CASE("oblique plane-cone sections are exact ellipses with certified pcurves",
           "[intersect][surface-surface][plane-cone]")
 {
@@ -169,6 +175,7 @@ TEST_CASE("oblique plane-cone sections are exact ellipses with certified pcurves
     }
 }
 
+/// Sections far from the origin and with large ellipses stay closed-form.
 TEST_CASE("far and large plane-cone sections certify in the closed form",
           "[intersect][surface-surface][plane-cone]")
 {
@@ -179,6 +186,8 @@ TEST_CASE("far and large plane-cone sections certify in the closed form",
     RequireSection(Tilted(far - 150.0 * Z, 0.3, 5.0), placed, tall);
 }
 
+/// Trimmed charts, near-parabolas, hyperbolas, near-apex planes and normals
+/// near the axis give no closed-form ellipse in either order.
 TEST_CASE("plane-cone configurations outside the closed form reach the fallback",
           "[intersect][surface-surface][plane-cone]")
 {
@@ -220,6 +229,8 @@ TEST_CASE("plane-cone configurations outside the closed form reach the fallback"
     }
 }
 
+/// The curved-ssi plane-cone corpus: the 12 tilted fixtures take the closed
+/// form and the 24 others the existing handlers.
 TEST_CASE("the closed form answers the oblique corpus sections and only those",
           "[intersect][surface-surface][plane-cone][corpus]")
 {
