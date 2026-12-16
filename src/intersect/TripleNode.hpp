@@ -19,7 +19,7 @@ using TripleVectorPoly = std::array<std::array<SeamExact3, 3>, 3>;
 
 /// One exact coordinate net, relative to the plane's origin.
 [[nodiscard]] ReducedNet TripleCoordinateNet(const BSplineSurface& s, const Point3& origin,
-                                              const std::size_t coordinate)
+                                             const std::size_t coordinate)
 {
     ReducedNet net{PoleCountU(s), PoleCountV(s), {}};
     net.Values.reserve(s.Poles.size());
@@ -44,7 +44,7 @@ void TripleAccumulate(TripleScalarPoly& h, const ReducedScalar& pole, const Redu
 
 /// Exact global centered polynomial of one piece, scaled by 2^4.
 [[nodiscard]] TripleScalarPoly TriplePatch(const ReducedNet& net, const std::size_t u,
-                                            const std::size_t v)
+                                           const std::size_t v)
 {
     TripleScalarPoly h{};
     for (std::size_t i = 0; i < 3; ++i) {
@@ -125,25 +125,31 @@ TripleGlobal(const BSplineSurface& s, const Point3& origin)
     return true;
 }
 
-/// Reject all non-affine terms except the two distinct cubic factors;
-/// show the affine part is planar and injective, and W transverse.
-[[nodiscard]] std::optional<double> TripleDiagonal(const TripleVectorPoly& h,
-                                                     const SeamExact3& normal)
+/// The affine part is planar, and its two directions are independent.
+[[nodiscard]] bool TripleAffine(const TripleVectorPoly& h, const SeamExact3& normal)
 {
-    if (!TripleZero(h[2][0]) || !TripleZero(h[1][1]) || !TripleZero(h[0][2]) ||
-        !TripleZero(h[2][2])) {
-        return std::nullopt;
-    }
     for (const auto* p : {&h[0][0], &h[1][0], &h[0][1]}) {
         if (!TripleDot(*p, normal).IsZero()) {
-            return std::nullopt;
+            return false;
         }
     }
     const auto& u = h[1][0];
     const auto& v = h[0][1];
     const SeamExact3 cross{SeamExactCrossAt(u, v, 1, 2), SeamExactCrossAt(u, v, 2, 0),
                            SeamExactCrossAt(u, v, 0, 1)};
-    if (TripleZero(cross) || TripleDot(h[2][1], normal).IsZero()) {
+    return !TripleZero(cross);
+}
+
+/// Reject all non-affine terms except the two distinct cubic factors;
+/// show the affine part is planar and injective, and W transverse.
+[[nodiscard]] std::optional<double> TripleDiagonal(const TripleVectorPoly& h,
+                                                   const SeamExact3& normal)
+{
+    if (!TripleZero(h[2][0]) || !TripleZero(h[1][1]) || !TripleZero(h[0][2]) ||
+        !TripleZero(h[2][2])) {
+        return std::nullopt;
+    }
+    if (!TripleAffine(h, normal) || TripleDot(h[2][1], normal).IsZero()) {
         return std::nullopt;
     }
     if (TripleSame(h[2][1], h[1][2], 1.0)) {
@@ -158,7 +164,7 @@ TripleGlobal(const BSplineSurface& s, const Point3& origin)
 /// Affine spatial image on any of the exact three factors. Divide the
 /// exact power coefficients by their common 2^4 scale in interval arithmetic.
 [[nodiscard]] Bounds TriplePosition(const TripleVectorPoly& h, const Point3& origin,
-                                     const Point2& xy)
+                                    const Point2& xy)
 {
     Bounds box = Exactly(ToVec(origin));
     for (std::size_t k = 0; k < box.size(); ++k) {
@@ -214,7 +220,7 @@ TripleBranch(const TripleEnd& node, const TripleEnd& end, const Context& ctx)
 /// Keep a distinct resolved six-end graph. Exact distinctness follows
 /// from affine injectivity; numerical separation is also required.
 [[nodiscard]] bool TripleSeparated(const TripleEnd& next, const std::vector<TripleEnd>& previous,
-                                    const Context& ctx)
+                                   const Context& ctx)
 {
     for (const auto& p : previous) {
         const double distance =

@@ -2757,9 +2757,17 @@ CollapsedPoleContact(const BSplineSurface& s, const Box2& requested, const BSpli
 }
 
 #include "SeamTouch.hpp"
+
+// Depends on the exact support and witness helpers above.
 #include "DegenerateTouch.hpp"
+
+// Shares the separable path and exact scalar arithmetic.
 #include "ReducedTouch.hpp"
+
+// Shares the reduced polynomial and witness helpers.
 #include "QuarticTouch.hpp"
+
+// Shares the higher-order polynomial reconstruction helpers.
 #include "TripleNode.hpp"
 
 /// Try the point certificates in both operand orders.
