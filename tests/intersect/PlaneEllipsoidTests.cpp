@@ -276,6 +276,41 @@ TEST_CASE("a plane made through a pole and rounded off it fails closed, as on th
     CHECK(onSphere.error().GetCode() == ErrorCode::IntersectionFailed);
 }
 
+/// Windows debug CI seed 1797433043: the unnormalised plane passes through
+/// the south pole, but its stored frame is rounded. Either handler may refuse.
+TEST_CASE("equal semi-axis pole-adjacent handlers may independently refuse",
+          "[intersect][ellipsoid][plane-ellipsoid]")
+{
+    const Point3 center{0.125, -0.25, -2.0};
+    const double r = 0.75;
+    const Vec3 offset{-0.8125, -0.8125, -0.75};
+    const Vec3 normal{0.5, -0.5, -0.375};
+    const Plane plane = IntersectTest::PlaneWithNormal(center + offset, normal);
+    const Surface flat{plane};
+    const Surface ellipsoid{Ellipsoid{center, r, r, r, X, Y}};
+    const Surface sphere{Sphere{center, r, X, Y}};
+    for (const Surface& s : {ellipsoid, sphere}) {
+        const auto result = Intersect(flat, s, ctx);
+        if (!result) {
+            REQUIRE(result.error().GetCode() == ErrorCode::IntersectionFailed);
+            continue;
+        }
+        REQUIRE(result->Points.empty());
+        REQUIRE(result->Overlaps.empty());
+        REQUIRE_FALSE(result->Branches.empty());
+        for (const auto& branch : result->Branches) {
+            REQUIRE(branch.IsCertified());
+            REQUIRE(branch.Bound <= ctx.GetResolution());
+            for (const double t : IntersectTest::SamplesOf(branch.Range, 16)) {
+                const Point3 p = Eval(branch.Curve3d, t);
+                REQUIRE(std::abs(Distance(p, center) - r) <= ctx.GetResolution());
+                const Vec3 n = Cross(plane.XAxis, plane.YAxis);
+                REQUIRE(std::abs(Dot(p - plane.Origin, n)) / Length(n) <= ctx.GetResolution());
+            }
+        }
+    }
+}
+
 TEST_CASE("with equal semi-axes a plane's section lies on the sphere",
           "[intersect][ellipsoid][plane-ellipsoid][property]")
 {
@@ -297,8 +332,21 @@ TEST_CASE("with equal semi-axes a plane's section lies on the sphere",
             RC_ASSERT(result.error().GetCode() == ErrorCode::IntersectionFailed);
             return;
         }
+        // Both implementations may independently refuse a pole-adjacent chart.
+        // Still check every ellipse witness against the independent sphere oracle
+        // before comparing the two handlers' topology.
+        for (const IntersectionBranch& branch : result->Branches) {
+            RC_ASSERT(branch.IsCertified());
+            for (const double t : IntersectTest::SamplesOf(branch.Range, 16)) {
+                const Point3 p = Eval(branch.Curve3d, t);
+                RC_ASSERT(std::abs(Distance(p, center) - r) <= 1e-12 * (1.0 + r));
+            }
+        }
         const auto onSphere = Intersect(Surface{plane}, Surface{Sphere{center, r, X, Y}}, ctx);
-        RC_ASSERT(onSphere.has_value());
+        if (!onSphere) {
+            RC_ASSERT(onSphere.error().GetCode() == ErrorCode::IntersectionFailed);
+            return;
+        }
         if (onSphere->Points.empty()) {
             RC_ASSERT(result->Points.empty());
             RC_ASSERT(result->Branches.empty() == onSphere->Branches.empty());
@@ -318,13 +366,6 @@ TEST_CASE("with equal semi-axes a plane's section lies on the sphere",
                           ctx.GetResolution() + rounding);
                 RC_ASSERT(std::abs(Dot(point.Position - plane.Origin, n)) / Length(n) <=
                           ctx.GetResolution() + rounding);
-            }
-        }
-        for (const IntersectionBranch& branch : result->Branches) {
-            RC_ASSERT(branch.IsCertified());
-            for (const double t : IntersectTest::SamplesOf(branch.Range, 16)) {
-                const Point3 p = Eval(branch.Curve3d, t);
-                RC_ASSERT(std::abs(Distance(p, center) - r) <= 1e-12 * (1.0 + r));
             }
         }
     });

@@ -70,6 +70,7 @@ void TripleAccumulate(TripleScalarPoly& h, const ReducedScalar& pole, const Redu
     return true;
 }
 
+/// Reconstruct a coordinate polynomial from all exact midpoint-refined patches.
 [[nodiscard]] std::optional<TripleScalarPoly>
 TripleGlobalCoordinate(const BSplineSurface& s, const Point3& origin, const std::size_t k)
 {
@@ -104,11 +105,13 @@ TripleGlobal(const BSplineSurface& s, const Point3& origin)
     return h;
 }
 
+/// Test whether every exact spatial component vanishes.
 [[nodiscard]] bool TripleZero(const SeamExact3& a)
 {
     return std::ranges::all_of(a, [](const auto& x) { return x.IsZero(); });
 }
 
+/// Compute an expansion-arithmetic dot product without rounding the sign.
 [[nodiscard]] ReducedScalar TripleDot(const SeamExact3& a, const SeamExact3& b)
 {
     return Sum(Sum(Product(a[0], b[0]), Product(a[1], b[1])), Product(a[2], b[2]));

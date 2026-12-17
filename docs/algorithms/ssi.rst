@@ -156,6 +156,7 @@ Implementation notes
    src/intersect/ImplicitTrace.cpp
    src/intersect/Intersect.cppm
    src/intersect/OvalPcurve.hpp
+   src/intersect/PlaneCone.cpp
    src/intersect/PlaneCylinder.cpp
    src/intersect/PlaneEllipsoid.cpp
    src/intersect/PlanePlane.cpp
