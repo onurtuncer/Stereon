@@ -123,6 +123,7 @@ Implementation notes
    tests/intersect/PlanarSplineOsculationTests.cpp
    tests/intersect/PlanarSplineTangencyTests.cpp
    tests/intersect/PlanarTests.cpp
+   tests/intersect/PlaneConeTests.cpp
    tests/intersect/PlaneCylinderTests.cpp
    tests/intersect/PlaneEllipsoidTests.cpp
    tests/intersect/PlanePlaneTests.cpp
