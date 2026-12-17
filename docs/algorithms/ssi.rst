@@ -80,6 +80,22 @@ nonquadratic transverse equations, non-midpoint knots, rounded
 identities, rational charts, other degrees and trims remain unqualified.
 No tolerance or acceptance criteria change.
 
+For a rank-zero quartic minimum, no nonsingular Hessian block exists.
+`QuarticTouch.hpp` instead requires a global biquartic polynomial height
+whose coefficients below total degree four vanish exactly. The two
+real blow-up charts :math:`(x,y)=(r,rt),(rt,r)` cover the centered
+unit square. In each chart the exact polynomial factorization is
+:math:`h=r^4Q(r,t)`. The quotient includes every higher-order term
+(up to total degree eight); there is no discarded Taylor remainder.
+Exact tensor Bernstein conversion and bounded midpoint subdivision
+prove strict positivity of both quotients by outward interval hulls.
+Thus the original height vanishes only at the chart centre. The same
+global reconstruction and affine-cover witness certificate used for
+rank-one contacts admits exact midpoint refinements of either operand.
+Sign-changing or merely semidefinite quartics, noncentral zeros,
+rational or trimmed charts and general nonpolynomial heights are
+not qualified by this path.
+
 Method references: :cite:p:`hoffmann1989geometric,patrikalakis2002shape,krawczyk1969newton,snyder1992interval`.
 
 Detailed treatment: :doc:`/intersection`.
@@ -108,6 +124,7 @@ Implementation notes
    src/intersect/PlaneCylinder.cpp
    src/intersect/PlaneEllipsoid.cpp
    src/intersect/PlanePlane.cpp
+   src/intersect/QuarticTouch.hpp
    src/intersect/ReducedTouch.hpp
    src/intersect/RuledSeam.hpp
    src/intersect/SeamNode.hpp

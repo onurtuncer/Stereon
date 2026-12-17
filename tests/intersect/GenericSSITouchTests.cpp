@@ -855,3 +855,79 @@ TEST_CASE("reduced quartic sign failures cannot publish an isolated point",
         }
     }
 }
+
+namespace {
+
+/// Centered x=2u-1, y=2v-1. Exact degree-four Bernstein coefficients
+/// for x^4 and 3x^2 are respectively alternating +/-1 and [3,0,-1,0,3].
+/// h=x^4+y^4+9 cross*x^2*y^2+tail*x^4*y^4.
+BSplineSurface RankZeroBowl(const double cross, const double tail = 0.0)
+{
+    constexpr std::array<double, 5> fourth{1.0, -1.0, 1.0, -1.0, 1.0};
+    constexpr std::array<double, 5> tripleSquare{3.0, 0.0, -1.0, 0.0, 3.0};
+    std::vector<Point3> poles;
+    for (std::size_t i = 0; i < fourth.size(); ++i) {
+        for (std::size_t j = 0; j < fourth.size(); ++j) {
+            poles.push_back({static_cast<double>(i) / 4.0, static_cast<double>(j) / 4.0,
+                             fourth[i] + fourth[j] + cross * tripleSquare[i] * tripleSquare[j] +
+                                 tail * fourth[i] * fourth[j]});
+        }
+    }
+    const std::vector<double> knots{0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0};
+    const auto made = Stereon::MakeBSplineSurface(4, 4, knots, knots, poles, {});
+    REQUIRE(made.has_value());
+    return *made;
+}
+
+} // namespace
+
+/// The exact independent oracle is x^4+y^4, with zero Hessian at the root.
+TEST_CASE("a fully degenerate quartic minimum is one isolated SSI point",
+          "[intersect][generic][touch][higher-order][rank-zero]")
+{
+    CheckMoved(RankZeroBowl(0.0), Wide(0.0), BowlBottom, {});
+}
+
+/// x^4+y^4-(9/8)x^2*y^2 >= (7/16)(x^4+y^4).
+/// The additional eighth-degree term is nonnegative throughout the chart.
+TEST_CASE("a mixed quartic minimum with higher order terms is one point",
+          "[intersect][generic][touch][higher-order][rank-zero]")
+{
+    CheckMoved(RankZeroBowl(-0.125, 0.25), Wide(0.0), BowlBottom, {});
+}
+
+/// Exact refinement, orientation and frame changes preserve the blow-up proof.
+TEST_CASE("rank-zero contacts survive exact chart and frame changes",
+          "[intersect][generic][touch][higher-order][rank-zero][metamorphic]")
+{
+    const auto bowl = RankZeroBowl(-0.125, 0.25);
+    const auto plane = Wide(0.0);
+    CheckMoved(Transposed(ReversedU(bowl)), plane, BowlBottom, {});
+    CheckMoved(bowl, plane, BowlBottom, {8.0, {16.0, -32.0, 8.0}});
+    const auto rotate = [](const Point3& p) { return Point3{p.Z, p.X, p.Y}; };
+    CheckMoved(Mapped(bowl, rotate), Mapped(plane, rotate), rotate(BowlBottom), {});
+    CheckMoved(WithKnots(bowl, {0.5}, {0.5}), WithKnots(plane, {0.5}, {0.5}), BowlBottom, {});
+}
+
+/// A sign-changing quartic has four real lines through the origin.
+/// A positive cover offset on the pure quartic creates a resolved loop.
+/// Neither can be certified by the isolated-point path.
+TEST_CASE("rank-zero nonisolated zero sets cannot become one point",
+          "[intersect][generic][touch][higher-order][rank-zero][near-event]")
+{
+    for (const bool offset : {false, true}) {
+        const Surface s{RankZeroBowl(offset ? 0.0 : -0.25)};
+        const Surface p{Wide(offset ? 0.015625 : 0.0)};
+        for (const bool swapped : {false, true}) {
+            const auto& a = swapped ? p : s;
+            const auto& b = swapped ? s : p;
+            const auto r = Intersect(a, Box2::Everything(), b, Box2::Everything(), tolerance, ctx);
+            if (r) {
+                REQUIRE(r->Overlaps.empty());
+                REQUIRE_FALSE(r->Branches.empty());
+            } else {
+                REQUIRE(r.error().GetCode() == ErrorCode::IntersectionFailed);
+            }
+        }
+    }
+}

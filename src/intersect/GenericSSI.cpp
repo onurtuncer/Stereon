@@ -2764,6 +2764,9 @@ CollapsedPoleContact(const BSplineSurface& s, const Box2& requested, const BSpli
 // Shares the separable path and exact scalar arithmetic.
 #include "ReducedTouch.hpp"
 
+// Shares the reduced polynomial and witness helpers.
+#include "QuarticTouch.hpp"
+
 /// Try the point certificates in both operand orders.
 [[nodiscard]] std::optional<IntersectionPoint>
 SupportPointInEitherOrder(const BSplineSurface& a, const Box2& domainA, const BSplineSurface& b,
@@ -2784,14 +2787,14 @@ SupportPointInEitherOrder(const BSplineSurface& a, const Box2& domainA, const BS
         std::swap(touch->OnA, touch->OnB);
         return touch;
     }
-    if (auto rankOne = RankOneContact(a, domainA, b, domainB, tolerance, ctx)) {
-        return rankOne;
+    if (auto higherOrder = HigherOrderContact(a, domainA, b, domainB, tolerance, ctx)) {
+        return higherOrder;
     }
-    auto rankOne = RankOneContact(b, domainB, a, domainA, tolerance, ctx);
-    if (rankOne) {
-        std::swap(rankOne->OnA, rankOne->OnB);
+    auto higherOrder = HigherOrderContact(b, domainB, a, domainA, tolerance, ctx);
+    if (higherOrder) {
+        std::swap(higherOrder->OnA, higherOrder->OnB);
     }
-    return rankOne;
+    return higherOrder;
 }
 
 /// The singular cases with a global certificate bypass generic tracing.
