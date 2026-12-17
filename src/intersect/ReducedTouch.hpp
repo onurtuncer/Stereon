@@ -476,8 +476,7 @@ ReducedWitness(const BSplineSurface& s, const BSplineSurface& plane, const Vec3&
 /// The full supported polynomial quadratic-quartic chart layout.
 [[nodiscard]] bool ReducedSurfaceLayout(const BSplineSurface& s, const Box2& requested)
 {
-    const bool degrees =
-        (s.DegreeU == 2 && s.DegreeV == 4) || (s.DegreeU == 4 && s.DegreeV == 2);
+    const bool degrees = (s.DegreeU == 2 && s.DegreeV == 4) || (s.DegreeU == 4 && s.DegreeV == 2);
     return degrees && s.Weights.empty() && SearchedDomain(s, requested) == Domain(s) &&
            ReducedKnots(s.KnotsU, s.DegreeU) && ReducedKnots(s.KnotsV, s.DegreeV);
 }
