@@ -69,6 +69,27 @@ BSplineSurface Bowl(const double alpha, const double beta, const double lift = 0
     return *made;
 }
 
+/// z = (u - 1/2)^2 + (v - 1/2)^4: an isolated touch whose relative
+/// Hessian at the zero has rank one. The exact Bernstein coefficients
+/// are alternating +/-1/4 and +/-1/16, respectively.
+BSplineSurface QuarticBowl()
+{
+    constexpr std::array<double, 3> square{0.25, -0.25, 0.25};
+    constexpr std::array<double, 5> fourth{0.0625, -0.0625, 0.0625, -0.0625, 0.0625};
+    std::vector<Point3> poles;
+    for (std::size_t i = 0; i < square.size(); ++i) {
+        for (std::size_t j = 0; j < fourth.size(); ++j) {
+            poles.push_back({static_cast<double>(i) / 2.0, static_cast<double>(j) / 4.0,
+                             square.at(i) + fourth.at(j)});
+        }
+    }
+    const std::vector<double> u{0.0, 0.0, 0.0, 1.0, 1.0, 1.0};
+    const std::vector<double> v{0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0};
+    const auto made = Stereon::MakeBSplineSurface(2, 4, u, v, poles, {});
+    REQUIRE(made.has_value());
+    return *made;
+}
+
 /// A bilinear plane through `origin`, spanned by x and y over the unit
 /// square, lx and ly long.
 BSplineSurface PlanePatch(const Point3& origin, const Point3& x, const Point3& y, const double lx,
@@ -706,6 +727,207 @@ TEST_CASE("a resolved section beside a closed seam is never reported as one poin
             REQUIRE_FALSE(result->Branches.empty());
         } else {
             REQUIRE(result.error().GetCode() == ErrorCode::IntersectionFailed);
+        }
+    }
+}
+
+/// The independent oracle is a sum of two nonnegative even powers,
+/// vanishing only at the centre. Positive-definite Hessian tests alone
+/// cannot certify this contact. No branch or overlap may be published.
+TEST_CASE("a rank-one quartic touch against a plane is one point",
+          "[intersect][generic][touch][higher-order]")
+{
+    CheckMoved(QuarticBowl(), Wide(0.0), BowlBottom, {});
+}
+
+/// Exact rigid motion, scale, operand and parameter changes preserve the
+/// reduced polynomial and its unique spatial zero.
+TEST_CASE("rank-one quartic contacts survive exact chart and frame changes",
+          "[intersect][generic][touch][higher-order][metamorphic]")
+{
+    CheckMoved(Transposed(ReversedU(QuarticBowl())), Wide(0.0), BowlBottom, {});
+    CheckMoved(QuarticBowl(), Wide(0.0), BowlBottom, {8.0, {16.0, -32.0, 8.0}});
+    const auto rotate = [](const Point3& p) { return Point3{p.Z, p.X, p.Y}; };
+    CheckMoved(Mapped(QuarticBowl(), rotate), Mapped(Wide(0.0), rotate), rotate(BowlBottom), {});
+}
+
+/// Moving the affine cover off the exact support creates either a gap
+/// or a resolved loop. Neither is a single point.
+TEST_CASE("quartic contact offsets are not exact isolated contacts",
+          "[intersect][generic][touch][higher-order][near-event]")
+{
+    const Surface bowl{QuarticBowl()};
+    for (const bool swapped : {false, true}) {
+        const Surface below{Wide(-0.015625)};
+        const Surface above{Wide(0.015625)};
+        const auto run = [&](const Surface& flat) {
+            return swapped ? Intersect(flat, Box2::Everything(), bowl, Box2::Everything(),
+                                       tolerance, ctx)
+                           : Intersect(bowl, Box2::Everything(), flat, Box2::Everything(),
+                                       tolerance, ctx);
+        };
+        const auto gap = run(below);
+        if (gap) {
+            REQUIRE(gap->IsEmpty());
+        } else {
+            REQUIRE(gap.error().GetCode() == ErrorCode::IntersectionFailed);
+        }
+        const auto loop = run(above);
+        if (loop) {
+            REQUIRE(loop->Points.empty());
+            REQUIRE(loop->Overlaps.empty());
+            REQUIRE_FALSE(loop->Branches.empty());
+        } else {
+            REQUIRE(loop.error().GetCode() == ErrorCode::IntersectionFailed);
+        }
+    }
+}
+
+/// Independent mixed polynomial h=(1+y/4)x^2+3xy^2+3y^4,
+/// x=u-1/2-shift, y=v-1/2. For |y|<=1/2, A>=7/8 and
+/// 4AC-B^2=y^4(12A-9)>0 off y=0. All control values are dyadic.
+BSplineSurface MixedQuarticBowl(const double shift = 0.0, const double quartic = 3.0)
+{
+    constexpr std::array<double, 3> square{0.25, -0.25, 0.25};
+    constexpr std::array<double, 3> linear{-0.5, 0.0, 0.5};
+    constexpr std::array<double, 5> threeSquare{0.75, 0.0, -0.25, 0.0, 0.75};
+    constexpr std::array<double, 5> fourth{0.0625, -0.0625, 0.0625, -0.0625, 0.0625};
+    std::vector<Point3> poles;
+    for (std::size_t i = 0; i < square.size(); ++i) {
+        const double x = linear[i] - shift;
+        const double x2 = square[i] - 2.0 * shift * linear[i] + shift * shift;
+        for (std::size_t j = 0; j < threeSquare.size(); ++j) {
+            const double v = static_cast<double>(j) / 4.0;
+            const double a = 1.0 + (v - 0.5) / 4.0;
+            poles.push_back({static_cast<double>(i) / 2.0, v,
+                             a * x2 + x * threeSquare[j] + quartic * fourth[j]});
+        }
+    }
+    const std::vector<double> u{0.0, 0.0, 0.0, 1.0, 1.0, 1.0};
+    const std::vector<double> v{0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0};
+    const auto made = Stereon::MakeBSplineSurface(2, 4, u, v, poles, {});
+    REQUIRE(made.has_value());
+    return *made;
+}
+
+/// A nonconstant transverse coefficient and a moving stationary manifold.
+TEST_CASE("mixed quartic contacts reduce to a unique isolated zero",
+          "[intersect][generic][touch][higher-order]")
+{
+    CheckMoved(MixedQuarticBowl(), Wide(0.0), BowlBottom, {});
+    CheckMoved(MixedQuarticBowl(0.125), Wide(0.0), Point3{0.625, 0.5, 0.0}, {});
+    CheckMoved(Transposed(ReversedU(MixedQuarticBowl())), Wide(0.0), BowlBottom, {});
+    CheckMoved(MixedQuarticBowl(), Wide(0.0), BowlBottom, {8.0, {16.0, -32.0, 8.0}});
+}
+
+/// Exact Boehm insertion through the singularity must preserve the
+/// result for either operand, including both refined parameter directions.
+TEST_CASE("mixed quartic contacts survive midpoint knot refinement",
+          "[intersect][generic][touch][higher-order][metamorphic]")
+{
+    const auto bowl = WithKnots(MixedQuarticBowl(), {0.5}, {0.5});
+    const auto cover = WithKnots(Wide(0.0), {0.5}, {0.5});
+    CheckMoved(bowl, Wide(0.0), BowlBottom, {});
+    CheckMoved(MixedQuarticBowl(), cover, BowlBottom, {});
+    CheckMoved(bowl, cover, BowlBottom, {});
+    CheckMoved(Transposed(ReversedU(bowl)), cover, BowlBottom, {});
+}
+
+/// A sign-changing reduced discriminant and nonzero constant Taylor term
+/// cannot be certified as an isolated quartic minimum. The generic fallback
+/// may find branches or explicitly refuse, but never return a point alone.
+TEST_CASE("reduced quartic sign failures cannot publish an isolated point",
+          "[intersect][generic][touch][higher-order][near-event]")
+{
+    for (const bool offset : {false, true}) {
+        const Surface s{MixedQuarticBowl(0.0, offset ? 3.0 : 2.25)};
+        const Surface cover{Wide(offset ? 0.015625 : 0.0)};
+        for (const bool swapped : {false, true}) {
+            const auto& a = swapped ? cover : s;
+            const auto& b = swapped ? s : cover;
+            const auto r = Intersect(a, Box2::Everything(), b, Box2::Everything(), tolerance, ctx);
+            if (r) {
+                REQUIRE(r->Overlaps.empty());
+                REQUIRE_FALSE(r->Branches.empty());
+            } else {
+                REQUIRE(r.error().GetCode() == ErrorCode::IntersectionFailed);
+            }
+        }
+    }
+}
+
+namespace {
+
+/// Centered x=2u-1, y=2v-1. Exact degree-four Bernstein coefficients
+/// for x^4 and 3x^2 are respectively alternating +/-1 and [3,0,-1,0,3].
+/// h=x^4+y^4+9 cross*x^2*y^2+tail*x^4*y^4.
+BSplineSurface RankZeroBowl(const double cross, const double tail = 0.0)
+{
+    constexpr std::array<double, 5> fourth{1.0, -1.0, 1.0, -1.0, 1.0};
+    constexpr std::array<double, 5> tripleSquare{3.0, 0.0, -1.0, 0.0, 3.0};
+    std::vector<Point3> poles;
+    for (std::size_t i = 0; i < fourth.size(); ++i) {
+        for (std::size_t j = 0; j < fourth.size(); ++j) {
+            poles.push_back({static_cast<double>(i) / 4.0, static_cast<double>(j) / 4.0,
+                             fourth[i] + fourth[j] + cross * tripleSquare[i] * tripleSquare[j] +
+                                 tail * fourth[i] * fourth[j]});
+        }
+    }
+    const std::vector<double> knots{0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0};
+    const auto made = Stereon::MakeBSplineSurface(4, 4, knots, knots, poles, {});
+    REQUIRE(made.has_value());
+    return *made;
+}
+
+} // namespace
+
+/// The exact independent oracle is x^4+y^4, with zero Hessian at the root.
+TEST_CASE("a fully degenerate quartic minimum is one isolated SSI point",
+          "[intersect][generic][touch][higher-order][rank-zero]")
+{
+    CheckMoved(RankZeroBowl(0.0), Wide(0.0), BowlBottom, {});
+}
+
+/// x^4+y^4-(9/8)x^2*y^2 >= (7/16)(x^4+y^4).
+/// The additional eighth-degree term is nonnegative throughout the chart.
+TEST_CASE("a mixed quartic minimum with higher order terms is one point",
+          "[intersect][generic][touch][higher-order][rank-zero]")
+{
+    CheckMoved(RankZeroBowl(-0.125, 0.25), Wide(0.0), BowlBottom, {});
+}
+
+/// Exact refinement, orientation and frame changes preserve the blow-up proof.
+TEST_CASE("rank-zero contacts survive exact chart and frame changes",
+          "[intersect][generic][touch][higher-order][rank-zero][metamorphic]")
+{
+    const auto bowl = RankZeroBowl(-0.125, 0.25);
+    const auto plane = Wide(0.0);
+    CheckMoved(Transposed(ReversedU(bowl)), plane, BowlBottom, {});
+    CheckMoved(bowl, plane, BowlBottom, {8.0, {16.0, -32.0, 8.0}});
+    const auto rotate = [](const Point3& p) { return Point3{p.Z, p.X, p.Y}; };
+    CheckMoved(Mapped(bowl, rotate), Mapped(plane, rotate), rotate(BowlBottom), {});
+    CheckMoved(WithKnots(bowl, {0.5}, {0.5}), WithKnots(plane, {0.5}, {0.5}), BowlBottom, {});
+}
+
+/// A sign-changing quartic has four real lines through the origin.
+/// A positive cover offset on the pure quartic creates a resolved loop.
+/// Neither can be certified by the isolated-point path.
+TEST_CASE("rank-zero nonisolated zero sets cannot become one point",
+          "[intersect][generic][touch][higher-order][rank-zero][near-event]")
+{
+    for (const bool offset : {false, true}) {
+        const Surface s{RankZeroBowl(offset ? 0.0 : -0.25)};
+        const Surface p{Wide(offset ? 0.015625 : 0.0)};
+        for (const bool swapped : {false, true}) {
+            const auto& a = swapped ? p : s;
+            const auto& b = swapped ? s : p;
+            const auto r = Intersect(a, Box2::Everything(), b, Box2::Everything(), tolerance, ctx);
+            if (r) {
+                REQUIRE(r->Overlaps.empty());
+                REQUIRE_FALSE(r->Branches.empty());
+            } else {
+                REQUIRE(r.error().GetCode() == ErrorCode::IntersectionFailed);
+            }
         }
     }
 }

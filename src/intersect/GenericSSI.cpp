@@ -2758,6 +2758,18 @@ CollapsedPoleContact(const BSplineSurface& s, const Box2& requested, const BSpli
 
 #include "SeamTouch.hpp"
 
+// Depends on the exact support and witness helpers above.
+#include "DegenerateTouch.hpp"
+
+// Shares the separable path and exact scalar arithmetic.
+#include "ReducedTouch.hpp"
+
+// Shares the reduced polynomial and witness helpers.
+#include "QuarticTouch.hpp"
+
+// Shares the higher-order polynomial reconstruction helpers.
+#include "TripleNode.hpp"
+
 /// Try the point certificates in both operand orders.
 [[nodiscard]] std::optional<IntersectionPoint>
 SupportPointInEitherOrder(const BSplineSurface& a, const Box2& domainA, const BSplineSurface& b,
@@ -2776,8 +2788,16 @@ SupportPointInEitherOrder(const BSplineSurface& a, const Box2& domainA, const BS
     auto touch = ClosedSeamTouch(b, domainB, a, domainA, tolerance, ctx);
     if (touch) {
         std::swap(touch->OnA, touch->OnB);
+        return touch;
     }
-    return touch;
+    if (auto higherOrder = HigherOrderContact(a, domainA, b, domainB, tolerance, ctx)) {
+        return higherOrder;
+    }
+    auto higherOrder = HigherOrderContact(b, domainB, a, domainA, tolerance, ctx);
+    if (higherOrder) {
+        std::swap(higherOrder->OnA, higherOrder->OnB);
+    }
+    return higherOrder;
 }
 
 /// The singular cases with a global certificate bypass generic tracing.
@@ -2804,7 +2824,7 @@ SpecialSSI(const Surface& a, const Box2& domainA, const Surface& b, const Box2& 
         result.Points.push_back(*pole);
         return result;
     }
-    return std::nullopt;
+    return TripleInEitherOrder(sa, domainA, sb, domainB, ctx);
 }
 
 [[nodiscard]] Result<std::vector<PatchPair>> AllPairs(const std::vector<Patch>& a,
