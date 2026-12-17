@@ -79,7 +79,7 @@ void HigherAdd(HigherPower& h, const ReducedScalar& value, const ReducedBasis& u
 
 /// Recover the exact signed height polynomial relative to the affine cover.
 [[nodiscard]] std::optional<HigherPower> HigherHeight(const BSplineSurface& s,
-                                                       const BSplineSurface& plane)
+                                                      const BSplineSurface& plane)
 {
     const auto p = static_cast<std::size_t>(s.DegreeU);
     const auto q = static_cast<std::size_t>(s.DegreeV);
@@ -131,7 +131,7 @@ struct HigherSupport {
 /// Establish the polynomial layout and exact domain/cover hypotheses before certification.
 [[nodiscard]] std::optional<HigherSupport>
 HigherSupportOf(const BSplineSurface& s, const Box2& requested, const BSplineSurface& plane,
-                 const Box2& planeRequested, const Context& ctx)
+                const Box2& planeRequested, const Context& ctx)
 {
     if (!HigherLayout(s, requested) || !ReducedExactDomain(s, plane)) {
         return std::nullopt;
@@ -154,7 +154,7 @@ HigherSupportOf(const BSplineSurface& s, const Box2& requested, const BSplineSur
 /// Rank-zero positive or negative definite homogeneous quartic.
 [[nodiscard]] std::optional<IntersectionPoint>
 HigherIsolated(const BSplineSurface& s, const Box2& requested, const BSplineSurface& plane,
-                const Box2& planeRequested, const double tolerance, const Context& ctx)
+               const Box2& planeRequested, const double tolerance, const Context& ctx)
 {
     if (s.DegreeU != 4 || s.DegreeV != 4 || !(tolerance > 0.0)) {
         return std::nullopt;
@@ -192,8 +192,10 @@ struct HigherChart {
 {
     const std::array<std::size_t, 2> term{i, j};
     if (kind == HigherFactor::Cusp) {
-        return term == std::array<std::size_t, 2>{0, 2} ? 1
-             : term == std::array<std::size_t, 2>{3, 0} ? -1 : 0;
+        if (term == std::array<std::size_t, 2>{0, 2}) {
+            return 1;
+        }
+        return term == std::array<std::size_t, 2>{3, 0} ? -1 : 0;
     }
     if (term == std::array<std::size_t, 2>{2, 1}) {
         return 1;
@@ -205,8 +207,8 @@ struct HigherChart {
 [[nodiscard]] bool HigherMatches(const HigherPower& h, const HigherFactor kind,
                                  const HigherChart& chart)
 {
-    const auto scale = kind == HigherFactor::Cusp ? HigherTerm(h, chart, 0, 2)
-                                                 : HigherTerm(h, chart, 2, 1);
+    const auto scale =
+        kind == HigherFactor::Cusp ? HigherTerm(h, chart, 0, 2) : HigherTerm(h, chart, 2, 1);
     if (scale.IsZero()) {
         return false;
     }
@@ -249,8 +251,7 @@ struct HigherMatch {
 /// B-spline chart is affine, without relying on rounded inverse samples.
 [[nodiscard]] bool HigherParallel(const SeamExact3& d, const SeamExact3& n)
 {
-    return SeamExactCrossAt(d, n, 1, 2).IsZero() &&
-           SeamExactCrossAt(d, n, 2, 0).IsZero() &&
+    return SeamExactCrossAt(d, n, 1, 2).IsZero() && SeamExactCrossAt(d, n, 2, 0).IsZero() &&
            SeamExactCrossAt(d, n, 0, 1).IsZero();
 }
 
@@ -267,7 +268,7 @@ struct HigherMatch {
 
 /// Subtract the proposed affine combination using exact expansion coordinates.
 [[nodiscard]] SeamExact3 HigherResidual(const SeamExact3& actual, const SeamExact3& u,
-                                         const SeamExact3& v, const double a, const double b)
+                                        const SeamExact3& v, const double a, const double b)
 {
     SeamExact3 result{};
     for (std::size_t k = 0; k < result.size(); ++k) {
@@ -323,14 +324,13 @@ struct HigherProjection {
 /// Require both enclosed parameters to be strictly inside the unit chart.
 [[nodiscard]] bool HigherInterior(const HigherUV& p)
 {
-    return std::ranges::all_of(p, [](const Interval& t) {
-        return t.GetLower() > 0.0 && t.GetUpper() < 1.0;
-    });
+    const auto inside = [](const Interval& t) { return t.GetLower() > 0.0 && t.GetUpper() < 1.0; };
+    return std::ranges::all_of(p, inside);
 }
 
 /// Prove and recover the affine projection of the graph onto the covering chart.
-[[nodiscard]] std::optional<HigherProjection>
-HigherProject(const BSplineSurface& s, const BSplineSurface& cover)
+[[nodiscard]] std::optional<HigherProjection> HigherProject(const BSplineSurface& s,
+                                                            const BSplineSurface& cover)
 {
     if (!HigherAffineProjection(s, cover)) {
         return std::nullopt;
@@ -408,8 +408,11 @@ struct HigherPiece {
     }
     const bool tangent = kind == HigherFactor::Mixed;
     std::vector<HigherPiece> pieces{
-        {{node, HigherAt(0.0, 0.5)}, false}, {{node, HigherAt(1.0, 0.5)}, false},
-        {{node, HigherAt(0.5, 0.0)}, tangent}, {{node, HigherAt(0.5, 1.0)}, tangent}};
+        {{node, HigherAt(0.0, 0.5)}, false},
+        {{node, HigherAt(1.0, 0.5)}, false},
+        {{node, HigherAt(0.5, 0.0)}, tangent},
+        {{node, HigherAt(0.5, 1.0)}, tangent},
+    };
     if (kind == HigherFactor::Triple) {
         pieces.push_back({{node, HigherAt(0.0, 0.0)}, false});
         pieces.push_back({{node, HigherAt(1.0, 1.0)}, false});
@@ -428,7 +431,7 @@ struct HigherCurves {
 
 /// Construct synchronized spatial and two parameter-space control enclosures.
 [[nodiscard]] HigherCurves HigherControl(const HigherPiece& piece, const HigherChart& chart,
-                                          const HigherProjection& m, const BSplineSurface& cover)
+                                         const HigherProjection& m, const BSplineSurface& cover)
 {
     HigherCurves curves;
     for (const auto& p : piece.Poles) {
@@ -447,7 +450,7 @@ struct HigherCurves {
 
 /// Publish a branch only when its accumulated error is within the context resolution.
 [[nodiscard]] Result<IntersectionBranch> HigherBranch(HigherCurves curves, const bool tangent,
-                                                     const Context& ctx)
+                                                      const Context& ctx)
 {
     if (!(curves.Error <= ctx.GetResolution())) {
         return Fail(ErrorCode::CertificationFailed, "Higher-order reference pole enclosure");
@@ -482,9 +485,8 @@ struct HigherCurves {
         if (Eval(branch.Curve3d, 0.0) != node || !(Distance(node, end) > resolution)) {
             return false;
         }
-        if (std::ranges::any_of(ends, [&](const Point3& p) {
-                return !(Distance(p, end) > resolution);
-            })) {
+        const auto tooClose = [&](const Point3& p) { return !(Distance(p, end) > resolution); };
+        if (std::ranges::any_of(ends, tooClose)) {
             return false;
         }
         ends.push_back(end);
@@ -497,7 +499,7 @@ struct HigherCurves {
 /// independent native deviation certificates check the stored curves.
 [[nodiscard]] std::optional<SurfaceSurfaceIntersection>
 HigherGraph(const BSplineSurface& s, const Box2& requested, const BSplineSurface& plane,
-             const Box2& planeRequested, const Context& ctx)
+            const Box2& planeRequested, const Context& ctx)
 {
     const auto support = HigherSupportOf(s, requested, plane, planeRequested, ctx);
     if (!support) {
