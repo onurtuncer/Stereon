@@ -87,8 +87,8 @@ TripleGlobalCoordinate(const BSplineSurface& s, const Point3& origin, const std:
 }
 
 /// Exact vector polynomial of the ORIGINAL stored spline, not a fit.
-[[nodiscard]] std::optional<TripleVectorPoly>
-TripleGlobal(const BSplineSurface& s, const Point3& origin)
+[[nodiscard]] std::optional<TripleVectorPoly> TripleGlobal(const BSplineSurface& s,
+                                                           const Point3& origin)
 {
     TripleVectorPoly h{};
     for (std::size_t k = 0; k < 3; ++k) {
@@ -171,8 +171,8 @@ TripleGlobal(const BSplineSurface& s, const Point3& origin)
 {
     Bounds box = Exactly(ToVec(origin));
     for (std::size_t k = 0; k < box.size(); ++k) {
-        const auto offset = Sum(Sum(h[0][0][k], Scaled(h[1][0][k], xy.X)),
-                                Scaled(h[0][1][k], xy.Y));
+        const auto linear = Sum(h[0][0][k], Scaled(h[1][0][k], xy.X));
+        const auto offset = Sum(linear, Scaled(h[0][1][k], xy.Y));
         box[k] = box[k] + Interval{0.0625} * ReducedEnclose(offset);
     }
     return box;
@@ -186,9 +186,10 @@ struct TripleEnd {
 
 /// Certify the exact endpoint lies inside the cover; its stored pcurve
 /// endpoint and space pole are independently enclosed.
-[[nodiscard]] std::optional<TripleEnd>
-TripleEndpoint(const TripleVectorPoly& h, const BSplineSurface& plane, const Vec3& normal,
-                const Point2& xy, const Context& ctx)
+[[nodiscard]] std::optional<TripleEnd> TripleEndpoint(const TripleVectorPoly& h,
+                                                      const BSplineSurface& plane,
+                                                      const Vec3& normal, const Point2& xy,
+                                                      const Context& ctx)
 {
     const Bounds box = TriplePosition(h, plane.Poles[0], xy);
     if (!SeamFootInside(plane, box)) {
@@ -201,8 +202,8 @@ TripleEndpoint(const TripleVectorPoly& h, const BSplineSurface& plane, const Vec
     if (!gap || !(radius <= ctx.GetResolution())) {
         return std::nullopt;
     }
-    return TripleEnd{{point, Point2{0.5 * (xy.X + 1.0), 0.5 * (xy.Y + 1.0)}, foot, 0.0},
-                     radius, *gap};
+    const Point2 uv{0.5 * (xy.X + 1.0), 0.5 * (xy.Y + 1.0)};
+    return TripleEnd{{point, uv, foot, 0.0}, radius, *gap};
 }
 
 /// Affine endpoint certificates extend over the full line by convexity.
@@ -240,15 +241,21 @@ TripleBranch(const TripleEnd& node, const TripleEnd& end, const Context& ctx)
 /// Certify all six segments, or publish nothing.
 [[nodiscard]] std::optional<SurfaceSurfaceIntersection>
 TripleSegments(const TripleVectorPoly& h, const BSplineSurface& plane, const Vec3& normal,
-                const double diagonal, const Context& ctx)
+               const double diagonal, const Context& ctx)
 {
     const auto node = TripleEndpoint(h, plane, normal, Point2{0.0, 0.0}, ctx);
     if (!node) {
         return std::nullopt;
     }
     std::vector<TripleEnd> ends{*node};
-    const std::array<Point2, 6> xy{{{-1.0, 0.0}, {1.0, 0.0}, {0.0, -1.0},
-                                    {0.0, 1.0}, {-1.0, -diagonal}, {1.0, diagonal}}};
+    const std::array<Point2, 6> xy{{
+        {-1.0, 0.0},
+        {1.0, 0.0},
+        {0.0, -1.0},
+        {0.0, 1.0},
+        {-1.0, -diagonal},
+        {1.0, diagonal},
+    }};
     SurfaceSurfaceIntersection result;
     for (const auto& p : xy) {
         const auto end = TripleEndpoint(h, plane, normal, p, ctx);
