@@ -252,14 +252,22 @@ void SurfaceFixture(benchmark::State& state, const B2::SsiCase& item)
 }
 
 /// Register per-fixture benchmarks only when STEREON_ATTRIBUTE_ANALYTIC_PAIR
-/// selects a corpus pair, keeping ordinary B2 benchmark runs unchanged.
+/// selects a corpus pair, keeping ordinary B2 benchmark runs unchanged: an
+/// analytic-ssi pair by name ("sphere-sphere"), or a B2.2 family as
+/// "curved/<family>" or "nurbs/<family>".
 void RegisterAttribution()
 {
-    const char* pair = std::getenv("STEREON_ATTRIBUTE_ANALYTIC_PAIR");
-    if (pair == nullptr) {
+    const char* selected = std::getenv("STEREON_ATTRIBUTE_ANALYTIC_PAIR");
+    if (selected == nullptr) {
         return;
     }
-    for (const B2::SsiCase& item : B2::PairCases(pair)) {
+    const std::string pair = selected;
+    const std::size_t slash = pair.find('/');
+    const std::vector<B2::SsiCase> cases =
+        slash == std::string::npos
+            ? B2::PairCases(pair)
+            : B2::FramedCases(pair.substr(0, slash) + "-ssi", pair.substr(slash + 1));
+    for (const B2::SsiCase& item : cases) {
         benchmark::RegisterBenchmark(("Attribution/" + item.Id).c_str(), SurfaceFixture, item);
     }
 }

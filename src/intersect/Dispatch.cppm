@@ -12,6 +12,7 @@ module;
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -324,6 +325,13 @@ Result<SurfaceSurfaceIntersection> CylinderCylinderSkew(const Surface&, const Bo
 /// (ADR-0048 §3.4). Defined in ElementaryPairs.cpp.
 Result<SurfaceSurfaceIntersection> ElementaryPair(const Surface&, const Box2&, const Surface&,
                                                   const Box2&, double, const Context&);
+/// A plane across a cone in an ellipse well inside the closed form's
+/// region (issue #155): the exact ellipse, its exact pcurve on the plane
+/// and a certified fitted pcurve on the cone, in either order; nothing,
+/// for the caller's trace, outside that region or past the sample budget.
+/// Defined in PlaneCone.cpp; ElementaryPair tries it.
+Result<std::optional<SurfaceSurfaceIntersection>>
+PlaneConeSection(const Surface&, const Box2&, const Surface&, const Box2&, double, const Context&);
 /// A plane against an ellipsoid (ADR-0048 §3.3): the section decided
 /// exactly, an exact ellipse with its exact pcurve on the plane and a
 /// certified fitted pcurve on the ellipsoid, a touch, or a proved

@@ -666,8 +666,10 @@ struct SplineEnclosure {
     }
 };
 
+/// The enclosure of a non-rational B-spline and its derivative curves.
 template <std::size_t D>
-[[nodiscard]] std::optional<Trace<D>> SplineTrace(const BasicBSplineCurve<double, D>& spline)
+[[nodiscard]] std::optional<SplineEnclosure<D>>
+SplineEnclosureOf(const BasicBSplineCurve<double, D>& spline)
 {
     if (IsRational(spline)) {
         return std::nullopt;
@@ -687,8 +689,26 @@ template <std::size_t D>
     for (const BasicBSplineCurve<IntervalScalar, D>& c : e.Derivs) {
         e.Magnitudes.push_back(PoleMagnitude(c));
     }
-    const auto c = std::make_shared<const SplineEnclosure<D>>(std::move(e));
-    return Trace<D>{[c](const Interval& span) { return c->Jets(span); }, c->Breaks()};
+    return e;
+}
+
+/// The trace of an enclosure already made.
+template <std::size_t D>
+[[nodiscard]] Trace<D> SplineTrace(std::shared_ptr<const SplineEnclosure<D>> c)
+{
+    std::vector<double> breaks = c->Breaks();
+    return Trace<D>{[c = std::move(c)](const Interval& span) { return c->Jets(span); },
+                    std::move(breaks)};
+}
+
+template <std::size_t D>
+[[nodiscard]] std::optional<Trace<D>> SplineTrace(const BasicBSplineCurve<double, D>& spline)
+{
+    std::optional<SplineEnclosure<D>> e = SplineEnclosureOf(spline);
+    if (!e) {
+        return std::nullopt;
+    }
+    return SplineTrace<D>(std::make_shared<const SplineEnclosure<D>>(std::move(*e)));
 }
 
 // --- B-spline surfaces over parameter boxes ---------------------------------
@@ -1317,6 +1337,384 @@ struct OvalTrigSeries {
     return Length(residual).GetUpper();
 }
 
+// --- Direct chart composition for fitted pcurves on cones -----------------
+
+/// A circle or an ellipse against a cone's slant-height chart, in the
+/// cone's frame F = [X Y K], K its axis as the chart takes it:
+///     S(u, v) - O = F (rho cos u, rho sin u, v cos a), rho = R + v sin a,
+///     c(t) - O = F (Ĉ + P̂ cos t + Q̂ sin t) + e(t),
+/// where Ĉ, P̂ and Q̂ are any doubles (the conic's coordinates in the frame,
+/// to rounding) and e(t) = E_C + E_P cos t + E_Q sin t is what they leave,
+/// enclosed from the stored data, so |e(t)| <= |E_C| + |E_P| + |E_Q|, the
+/// Slack. Then |c(t) - S(p(t))| <= ||F||_2 |ĉ(t) - ŝ(t)| + Slack, every
+/// term of ĉ - ŝ a scalar series: no vector product per Taylor order.
+/// ||F||_2 is at most the square root of the largest absolute row sum of
+/// the enclosed Gram matrix F^T F (Gershgorin), about 1 for the cone's
+/// nearly orthonormal frame.
+struct ConeResidualFrame {
+    std::array<double, 3> Center;
+    std::array<double, 3> P;
+    std::array<double, 3> Q;
+    Interval Radius;
+    Interval Sine;
+    Interval Cosine;
+    double Scale;
+    double Slack;
+    /// The pcurve's enclosure, for its jets at each span's midpoint.
+    std::shared_ptr<const SplineEnclosure<2>> Spline;
+};
+
+/// The conic's centre and conjugate semi-diameters, enclosed.
+struct EnclosedOval {
+    IVec3 Center;
+    IVec3 P;
+    IVec3 Q;
+};
+
+/// The enclosed centre and semi-diameters of a circle or an ellipse;
+/// nothing for any other curve.
+[[nodiscard]] std::optional<EnclosedOval> EnclosedOvalOf(const Curve& curve)
+{
+    if (const Circle* c = curve.Target<Circle>()) {
+        const auto g = Enclosed(*c);
+        return EnclosedOval{ToVec(g.Center), g.Radius * g.XAxis, g.Radius * g.YAxis};
+    }
+    if (const Ellipse* e = curve.Target<Ellipse>()) {
+        const auto g = Enclosed(*e);
+        return EnclosedOval{ToVec(g.Center), g.MajorRadius * g.XAxis, g.MinorRadius * g.YAxis};
+    }
+    return std::nullopt;
+}
+
+/// The midpoint of each enclosed component: a coordinate guess, any
+/// double serves.
+[[nodiscard]] std::array<double, 3> Guess(const IVec3& v)
+{
+    const auto middle = [](const Interval& i) { return 0.5 * (i.GetLower() + i.GetUpper()); };
+    return {middle(v.X.Value), middle(v.Y.Value), middle(v.Z.Value)};
+}
+
+/// F x for a coordinate triple x.
+[[nodiscard]] IVec3 FrameTimes(const std::array<IVec3, 3>& f, const std::array<double, 3>& x)
+{
+    return IntervalScalar{x[0]} * f[0] + IntervalScalar{x[1]} * f[1] + IntervalScalar{x[2]} * f[2];
+}
+
+/// 1 / n for n = 0 (unused) to OvalOrder, and 1 / n!, enclosed once.
+struct Reciprocals {
+    std::array<Interval, OvalOrder + 1> Of;
+    std::array<Interval, OvalOrder + 1> Factorial;
+};
+
+/// The reciprocals, enclosed once on first use.
+[[nodiscard]] const Reciprocals& ReciprocalsUpTo()
+{
+    static const Reciprocals r = [] {
+        Reciprocals made{};
+        Interval factorial{1.0};
+        made.Of[0] = Interval{1.0};
+        made.Factorial[0] = Interval{1.0};
+        for (std::size_t n = 1; n <= OvalOrder; ++n) {
+            made.Of[n] = Interval{1.0} / Interval{static_cast<double>(n)};
+            factorial = factorial * Interval{static_cast<double>(n)};
+            made.Factorial[n] = Interval{1.0} / factorial;
+        }
+        return made;
+    }();
+    return r;
+}
+
+/// A bound, per local coordinate, on the residual's sixth Taylor
+/// coefficient at every parameter m + s of a span within one knot span:
+/// the conic's, (|P̂| + |Q̂|) / 6!, plus the chart's. The cubic (u, v) has
+/// its k-th derivatives over the span from those at m, by Taylor's formula
+/// over the offsets s; with mu_k bounding |u^(k)| / k! there, the
+/// coefficients of cos u and sin u about any point of the span are at most
+/// those of exp(sum mu_k s^k) (cos and sin of u0 + d take the even and the
+/// odd terms of the series of d, and |cos u0|, |sin u0| <= 1), and the
+/// radius R + v sin a's at most rho_j, |R + v sin a| for j = 0 and
+/// |sin a v^(j)| / j! above. The height v cos a has no sixth coefficient.
+[[nodiscard]] std::array<Interval, 3> ConeRemainder(const ConeResidualFrame& f,
+                                                    const CurveJet<2>& jet, const Interval& offset)
+{
+    const Reciprocals& inverse = ReciprocalsUpTo();
+    constexpr std::size_t cubic = 4;
+    const auto magnitude = [](const Interval& x) {
+        return Interval{std::max(std::abs(x.GetLower()), std::abs(x.GetUpper()))};
+    };
+    // u^(k) and v^(k) over the span: sum over j >= k of the j-th at m
+    // times s^(j - k) / (j - k)!, by Horner from the top.
+    std::array<Interval, cubic> angle{};
+    std::array<Interval, cubic> radius{};
+    for (std::size_t k = 0; k < cubic; ++k) {
+        Interval u = jet[cubic - 1].X.Value;
+        Interval v = jet[cubic - 1].Y.Value;
+        for (std::size_t j = cubic - 1; j-- > k;) {
+            const Interval step = offset * inverse.Of[j + 1 - k];
+            u = jet[j].X.Value + step * u;
+            v = jet[j].Y.Value + step * v;
+        }
+        angle[k] = magnitude(u) * inverse.Factorial[k];
+        radius[k] = k == 0 ? magnitude(f.Radius + f.Sine * v)
+                           : magnitude(f.Sine) * magnitude(v) * inverse.Factorial[k];
+    }
+    std::array<Interval, OvalOrder + 1> majorant{};
+    majorant[0] = Interval{1.0};
+    for (std::size_t n = 1; n <= OvalOrder; ++n) {
+        Interval sum{0.0};
+        for (std::size_t k = 1; k <= std::min(n, cubic - 1); ++k) {
+            sum = sum + Interval{static_cast<double>(k)} * angle[k] * majorant[n - k];
+        }
+        majorant[n] = sum * inverse.Of[n];
+    }
+    Interval chart{0.0};
+    for (std::size_t j = 0; j < cubic; ++j) {
+        chart = chart + radius[j] * majorant[OvalOrder - j];
+    }
+    std::array<Interval, 3> r{};
+    for (std::size_t i = 0; i < r.size(); ++i) {
+        const Interval conic = (magnitude(Interval{f.P[i]}) + magnitude(Interval{f.Q[i]})) *
+                               inverse.Factorial[OvalOrder];
+        const double bound = (i < 2 ? conic + chart : conic).GetUpper();
+        r[i] = Interval{-bound, bound};
+    }
+    return r;
+}
+
+/// Whether the closed span lies within the knot span holding m, so that
+/// the pcurve is one cubic polynomial over it (Bisect's spans start cut at
+/// every knot; this checks it rather than assume it).
+[[nodiscard]] bool WithinKnotSpan(const BasicBSplineCurve<IntervalScalar, 2>& c,
+                                  const Interval& span, const double m)
+{
+    const std::size_t k = FindSpan(c.Knots, c.Degree, c.Poles.size(), m);
+    return c.Knots[k] <= span.GetLower() && span.GetUpper() <= c.Knots[k + 1];
+}
+
+/// The cone-chart residual proof's data: only for a circle or an ellipse,
+/// a cone, and a continuous polynomial cubic pcurve with simple interior
+/// knots, as OvalResidualOf selects. The chart is analytic everywhere, its
+/// apex included (only its inverse is singular there), so the composed
+/// series holds on every span within a knot span.
+[[nodiscard]] std::optional<ConeResidualFrame>
+ConeResidualOf(const Curve& curve, const Surface& surface, const Curve2d& pcurve)
+{
+    const Cone* cone = surface.Target<Cone>();
+    if (cone == nullptr) {
+        return std::nullopt;
+    }
+    const std::optional<EnclosedOval> oval = EnclosedOvalOf(curve);
+    const auto* spline = pcurve.Target<BSplineCurve2d>();
+    if (!oval || spline == nullptr || spline->Degree != 3 || IsRational(*spline)) {
+        return std::nullopt;
+    }
+    const Interval domain = Domain(*spline);
+    for (std::size_t k = 1; k < spline->Knots.size(); ++k) {
+        const double t = spline->Knots[k];
+        // STEREON-LINT-ALLOW(epsilon): exact knot multiplicity, not a tolerance
+        if (domain.GetLower() < t && t < domain.GetUpper() && t == spline->Knots[k - 1]) {
+            return std::nullopt;
+        }
+    }
+    const auto g = Enclosed(*cone);
+    const std::array<IVec3, 3> f{g.XAxis, g.YAxis, Axis(g)};
+    const auto local = [&](const IVec3& v) {
+        return Guess(IVec3{Dot(f[0], v), Dot(f[1], v), Dot(f[2], v)});
+    };
+    const IVec3 offset = oval->Center - ToVec(g.Origin);
+    ConeResidualFrame frame{local(offset),
+                            local(oval->P),
+                            local(oval->Q),
+                            g.Radius.Value,
+                            sin(g.SemiAngle).Value,
+                            cos(g.SemiAngle).Value,
+                            0.0,
+                            0.0,
+                            nullptr};
+    const Interval slack = Length(offset - FrameTimes(f, frame.Center)) +
+                           Length(oval->P - FrameTimes(f, frame.P)) +
+                           Length(oval->Q - FrameTimes(f, frame.Q));
+    double rows = 0.0;
+    for (const IVec3& row : f) {
+        Interval sum{0.0};
+        for (const IVec3& column : f) {
+            const Interval gram = Dot(row, column).Value;
+            sum = sum + Interval{std::max(std::abs(gram.GetLower()), std::abs(gram.GetUpper()))};
+        }
+        rows = std::max(rows, sum.GetUpper());
+    }
+    frame.Scale = std::nextafter(std::sqrt(rows), Infinity);
+    frame.Slack = slack.GetUpper();
+    std::optional<SplineEnclosure<2>> enclosure = SplineEnclosureOf(*spline);
+    if (!enclosure || !(std::isfinite(frame.Scale) && std::isfinite(frame.Slack))) {
+        return std::nullopt;
+    }
+    frame.Spline = std::make_shared<const SplineEnclosure<2>>(std::move(*enclosure));
+    return frame;
+}
+
+/// cos and sin over x by their Lipschitz bound about the middle c of x:
+/// within |x - c| of the enclosed value at c. Tight for the narrow
+/// intervals of a midpoint, and loose but valid over a span, where only
+/// the remainder's coefficient, times s^6, takes it.
+[[nodiscard]] std::array<Interval, 2> CosSinNear(const Interval& x)
+{
+    const double c = 0.5 * (x.GetLower() + x.GetUpper());
+    const double reach = std::nextafter(std::max(c - x.GetLower(), x.GetUpper() - c), Infinity);
+    const Interval wobble{-reach, reach};
+    return {Intersection(Around(std::cos(c)) + wobble, Interval{-1.0, 1.0}),
+            Intersection(Around(std::sin(c)) + wobble, Interval{-1.0, 1.0})};
+}
+
+/// Taylor coefficients [0, top] of cos(q) and sin(q), q a cubic given by
+/// its raw derivatives, by OvalTrig's recurrence over plain intervals.
+struct ConeTrig {
+    std::array<Interval, OvalOrder + 1> Cos;
+    std::array<Interval, OvalOrder + 1> Sin;
+};
+
+/// cos q and sin q to order `top`, with a_k the Taylor coefficients of q:
+/// c_n = -(1/n) sum_k k a_k s_(n-k) and s_n = (1/n) sum_k k a_k c_(n-k),
+/// from the enclosed values at the expansion point.
+[[nodiscard]] ConeTrig ConeTrigOf(const std::array<Interval, 4>& q, const std::size_t top)
+{
+    const Reciprocals& inverse = ReciprocalsUpTo();
+    ConeTrig r{};
+    const auto [cosine, sine] = CosSinNear(q[0]);
+    r.Cos[0] = cosine;
+    r.Sin[0] = sine;
+    const std::array<Interval, 3> rate{q[1], q[2], q[3] * Interval{0.5}};
+    for (std::size_t n = 1; n <= top; ++n) {
+        Interval sn{0.0};
+        Interval cs{0.0};
+        for (std::size_t k = 1; k <= std::min(n, rate.size()); ++k) {
+            sn = sn + rate[k - 1] * r.Cos[n - k];
+            cs = cs - rate[k - 1] * r.Sin[n - k];
+        }
+        r.Sin[n] = sn * inverse.Of[n];
+        r.Cos[n] = cs * inverse.Of[n];
+    }
+    return r;
+}
+
+/// The cubic's radius R + v sin a and height v cos a as Taylor series,
+/// from the pcurve's raw derivatives; zero above the third order.
+struct ConeSlant {
+    std::array<Interval, 4> Radius;
+    std::array<Interval, 4> Height;
+};
+
+/// The radius and height series of a pcurve jet, its derivatives over
+/// their factorials.
+[[nodiscard]] ConeSlant ConeSlantOf(const ConeResidualFrame& f, const CurveJet<2>& q)
+{
+    const Reciprocals& inverse = ReciprocalsUpTo();
+    ConeSlant r{};
+    for (std::size_t j = 0; j < r.Radius.size(); ++j) {
+        const Interval slant = q[j].Y.Value * inverse.Factorial[j];
+        r.Radius[j] = j == 0 ? f.Radius + f.Sine * slant : f.Sine * slant;
+        r.Height[j] = f.Cosine * slant;
+    }
+    return r;
+}
+
+/// The chart's local coordinates along the pcurve, Taylor coefficient k of
+/// (rho cos u, rho sin u, v cos a): Cauchy products of the series.
+[[nodiscard]] std::array<Interval, 3>
+ConeChartCoefficient(const ConeSlant& slant, const ConeTrig& trig, const std::size_t k)
+{
+    Interval along{0.0};
+    Interval across{0.0};
+    for (std::size_t j = 0; j <= std::min(k, slant.Radius.size() - 1); ++j) {
+        along = along + slant.Radius[j] * trig.Cos[k - j];
+        across = across + slant.Radius[j] * trig.Sin[k - j];
+    }
+    return {along, across, k < slant.Height.size() ? slant.Height[k] : Interval{0.0}};
+}
+
+/// The bound over a span within one knot span, midpoint m, offsets s:
+/// the residual's Taylor polynomial of the fifth order at m, every
+/// coefficient the conic's less the chart's, plus the sixth coefficient
+/// enclosed over the span times s^6 (Taylor's integral remainder, as
+/// OvalResidualBound), each component bounded by its even part in s^2
+/// and |s| times its odd part, both by Horner over s^2 in [0, max s^2]. The conic's coefficients at
+/// m are Ĉ + P̂ cos m + Q̂ sin m and its derivatives, which repeat every four orders; the sixth over
+/// the span is -(P̂ cos t + Q̂ sin t) / 6!.
+[[nodiscard]] double ConeResidualBound(const ConeResidualFrame& f, const double m,
+                                       const Interval& offset)
+{
+    const CurveJet<2> jet = f.Spline->JetAt(m);
+    std::array<Interval, 4> at{};
+    for (std::size_t k = 0; k < at.size(); ++k) {
+        at[k] = jet[k].X.Value;
+    }
+    const ConeTrig trigAt = ConeTrigOf(at, OvalOrder - 1);
+    const auto [cm, sm] = CosSinNear(Interval{m});
+    const ConeSlant slantAt = ConeSlantOf(f, jet);
+    const std::array<Interval, 3> remainder = ConeRemainder(f, jet, offset);
+    std::array<std::array<Interval, 3>, OvalOrder> chart{};
+    for (std::size_t k = 0; k < OvalOrder; ++k) {
+        chart[k] = ConeChartCoefficient(slantAt, trigAt, k);
+    }
+    const Reciprocals& inverse = ReciprocalsUpTo();
+    const double reach = std::max(std::abs(offset.GetLower()), std::abs(offset.GetUpper()));
+    const Interval square{0.0, (Interval{reach} * Interval{reach}).GetUpper()};
+    const auto magnitude = [](const Interval& x) {
+        return std::max(std::abs(x.GetLower()), std::abs(x.GetUpper()));
+    };
+    std::array<Interval, 3> residual{};
+    for (std::size_t i = 0; i < 3; ++i) {
+        const Interval center{f.Center[i]};
+        const Interval along{f.P[i]};
+        const Interval across{f.Q[i]};
+        const Interval turn = along * cm + across * sm; // c - C at m, and its 4th derivative
+        const Interval rate = across * cm - along * sm; // c' at m, and its 5th derivative
+        const std::array<Interval, OvalOrder> derivative{center + turn, rate, -turn,
+                                                         -rate,         turn, rate};
+        std::array<Interval, OvalOrder + 1> coefficient{};
+        for (std::size_t k = 0; k < OvalOrder; ++k) {
+            coefficient[k] = derivative[k] * inverse.Factorial[k] - chart[k][i];
+        }
+        coefficient[OvalOrder] = remainder[i];
+        // The even and the odd part in w = s^2 >= 0, which keeps the signs
+        // of the even terms that an interval Horner form in s loses: about
+        // a factor 4 on the quartic error bump of an interpolant.
+        Interval even = coefficient[OvalOrder];
+        for (std::size_t k = OvalOrder; k >= 2; k -= 2) {
+            even = coefficient[k - 2] + square * even;
+        }
+        Interval odd = coefficient[OvalOrder - 1];
+        for (std::size_t k = OvalOrder - 1; k >= 3; k -= 2) {
+            odd = coefficient[k - 2] + square * odd;
+        }
+        residual[i] = Interval{magnitude(even)} + Interval{reach} * Interval{magnitude(odd)};
+    }
+    Interval squares{0.0};
+    for (const Interval& r : residual) {
+        squares = squares + Squared(Interval{r.GetUpper()});
+    }
+    const double local = std::nextafter(std::sqrt(squares.GetUpper()), Infinity);
+    return (Interval{f.Scale} * Interval{local} + Interval{f.Slack}).GetUpper();
+}
+
+/// The cone chart's bound over a span when it proves the target there;
+/// nothing for no cone frame, a span not inside one knot span, or a bound
+/// above the target, which the general forms then try.
+[[nodiscard]] std::optional<double> ConeSpanBound(const ConeResidualFrame* cone,
+                                                  const Interval& span, const double m,
+                                                  const Interval& offset, const double target)
+{
+    if (cone == nullptr || !(span.GetLower() < m && m < span.GetUpper()) ||
+        !WithinKnotSpan(cone->Spline->Derivs.front(), span, m)) {
+        return std::nullopt;
+    }
+    const double upper = ConeResidualBound(*cone, m, offset);
+    if (!(std::isfinite(upper) && upper <= target)) {
+        return std::nullopt;
+    }
+    return upper;
+}
+
 /// What a span proves about |c(t) - S(p(t))| over it.
 struct SpanBounds {
     /// A bound over the whole span: the smaller of the mean-value form's and
@@ -1348,13 +1746,17 @@ struct SpanBounds {
 /// Bisect's seeding at the knots guarantees.
 [[nodiscard]] SpanBounds BoundsOver(const CurveTrace& c, const PcurveTrace& p,
                                     const SurfaceTrace& s, const Interval& span,
-                                    const double target, const OvalResidualFrame* oval)
+                                    const double target, const OvalResidualFrame* oval,
+                                    const ConeResidualFrame* cone)
 {
     constexpr auto order = static_cast<std::size_t>(TaylorOrder);
     const double m = 0.5 * (span.GetLower() + span.GetUpper());
-    const SpanJets<3> curve = c.Jets(span);
-    const SpanJets<2> pcurve = p.Jets(span);
     const Interval offset = OffsetOver(span, m);
+    if (const std::optional<double> upper = ConeSpanBound(cone, span, m, offset, target)) {
+        return {*upper, 0.0};
+    }
+    const SpanJets<2> pcurve = p.Jets(span);
+    const SpanJets<3> curve = c.Jets(span);
     if (oval != nullptr && span.GetLower() < m && m < span.GetUpper()) {
         const double upper = OvalResidualBound(*oval, curve, pcurve, offset);
         if (std::isfinite(upper) && upper <= target) {
@@ -1427,10 +1829,9 @@ struct SpanBounds {
 /// no longer be split (its midpoint is one of its ends) or the budget
 /// running out ends it too, which is where a target below the rounding of
 /// the enclosures leads.
-[[nodiscard]] Result<DeviationCertificate> Bisect(const CurveTrace& c, const PcurveTrace& p,
-                                                  const SurfaceTrace& s, const Interval& range,
-                                                  const double target,
-                                                  const OvalResidualFrame* oval)
+[[nodiscard]] Result<DeviationCertificate>
+Bisect(const CurveTrace& c, const PcurveTrace& p, const SurfaceTrace& s, const Interval& range,
+       const double target, const OvalResidualFrame* oval, const ConeResidualFrame* cone)
 {
     STEREON_PROFILE_SCOPE("Deviation: subdivide");
     constexpr std::size_t SpanBudget = std::size_t{1} << 18;
@@ -1449,7 +1850,7 @@ struct SpanBounds {
     for (; !work.empty(); ++spans) {
         const Interval span = work.back();
         work.pop_back();
-        const SpanBounds local = BoundsOver(c, p, s, span, target, oval);
+        const SpanBounds local = BoundsOver(c, p, s, span, target, oval, cone);
         if (local.Upper <= target) {
             certificate.Bound = std::max(certificate.Bound, local.Upper);
             ++certificate.Spans;
@@ -1788,8 +2189,10 @@ Result<DeviationCertificate> CertifyDeviation(const Curve& curve, const Surface&
         return Fail(ErrorCode::InvalidInput,
                     "CertifyDeviation: the range leaves a B-spline's domain");
     }
+    // A cone-chart proof shares its pcurve enclosure with the generic trace.
+    const auto cone = ConeResidualOf(curve, surface, pcurve);
     const std::optional<CurveTrace> c = TraceOf(curve);
-    const std::optional<PcurveTrace> p = TraceOf(pcurve);
+    const std::optional<PcurveTrace> p = cone ? SplineTrace(cone->Spline) : TraceOf(pcurve);
     const std::optional<SurfaceTrace> s = TraceOf(surface);
     if (!c || !p || !s) {
         return Fail(ErrorCode::NotSupported,
@@ -1807,7 +2210,7 @@ Result<DeviationCertificate> CertifyDeviation(const Curve& curve, const Surface&
         return DeviationCertificate{*bound, 1};
     }
     const auto oval = OvalResidualOf(curve, surface, pcurve);
-    return Bisect(*c, *p, *s, range, target, oval ? &*oval : nullptr);
+    return Bisect(*c, *p, *s, range, target, oval ? &*oval : nullptr, cone ? &*cone : nullptr);
 }
 
 namespace Detail {

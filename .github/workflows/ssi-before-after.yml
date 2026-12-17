@@ -10,6 +10,7 @@ on:
       - 'src/intersect/ElementaryPairs.cpp'
       - 'src/intersect/OvalPcurve.hpp'
       - 'src/intersect/Analytic.hpp'
+      - 'src/intersect/PlaneCone.cpp'
       - '.github/workflows/ssi-before-after.yml'
 
 permissions:
@@ -71,6 +72,46 @@ jobs:
               done
             done
           done
+      - name: Measure the B2.2 rows of changed handlers in both orders
+        run: |
+          set -euo pipefail
+          baseline="$RUNNER_TEMP/ssi-base/build/bench/bench/stereon_bench"
+          candidate="$GITHUB_WORKSPACE/build/bench/bench/stereon_bench"
+          for pass in 1 2; do
+            if [[ "$pass" = 1 ]]; then order=(baseline candidate); else order=(candidate baseline); fi
+            for revision in "${order[@]}"; do
+              "${!revision}" --benchmark_filter='^B2[.]2/SSI/curved-plane-cone/Stereon$' \
+                --benchmark_repetitions=3 --benchmark_out_format=json \
+                --benchmark_out="build/ssi-comparison/row-$revision-$pass.json"
+            done
+          done
+          python3 - <<'PY'
+          import json
+          import statistics
+          from pathlib import Path
+
+          root = Path("build/ssi-comparison")
+          units = {"ns": 1, "us": 1000, "ms": 1000000, "s": 1000000000}
+          counters = ("cases", "expected", "missed", "spurious", "inexact", "unresolved")
+          medians = {}
+          for revision in ("baseline", "candidate"):
+              times, counts = [], set()
+              for run in (1, 2):
+                  data = json.loads((root / f"row-{revision}-{run}.json").read_text())
+                  for row in data["benchmarks"]:
+                      if row.get("aggregate_name") != "median":
+                          continue
+                      counts.add(tuple(row[k] for k in counters))
+                      times.append(row["cpu_time"] * units[row["time_unit"]])
+              if len(counts) != 1 or any(next(iter(counts))[k] != 0 for k in range(2, 6)):
+                  raise RuntimeError(f"row correctness counters failed: {revision} {counts}")
+              medians[revision] = (statistics.median(times), next(iter(counts)))
+          if medians["baseline"][1] != medians["candidate"][1]:
+              raise RuntimeError(f"row correctness counts changed: {medians}")
+          old, new = medians["baseline"][0], medians["candidate"][0]
+          print(f"curved-plane-cone row: {old / 1e6:.3f} -> {new / 1e6:.3f} ms CPU "
+                f"({old / new:.2f}x), counters {medians['candidate'][1]}")
+          PY
       - name: Compare correctness and per-fixture medians
         run: |
           python3 - <<'PY'
