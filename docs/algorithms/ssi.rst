@@ -54,6 +54,32 @@ tangents and certify the returned pcurves in the original charts. This
 test also applies when rounded rational weights prevent an exact derivative
 match across the knot.
 
+For a single polynomial quadratic–quartic Bezier patch against an
+exact affine cover, `DegenerateTouch.hpp` implements the first restricted
+Lyapunov–Schmidt reduction. The signed support determinant must have the
+exact tensor Bernstein coefficients of
+:math:`a(1-2u)^2+b(1-2v)^4` (or the transposed form), with nonzero
+coefficients of the same sign. The transverse stationary equation has the
+unique solution at the midpoint; the reduced quartic has one zero.
+Expansion arithmetic proves the coefficient identities over the entire
+chart, and outward interval arithmetic certifies the actual midpoint and
+affine-cover witness. Both operand orders are supported. The separate `ReducedTouch.hpp` path recovers a common exact global
+quadratic-in-x, quartic-in-y height polynomial from all Bezier pieces,
+including exact midpoint knot refinements and refined degree-one affine
+covers. In centered coordinates write
+:math:`h=A(y)x^2+B(y)x+C(y)`. Outward Bernstein sign bounds establish
+:math:`A>0` and :math:`2A\pm B>0` throughout the chart; hence the
+unique stationary graph is :math:`x=-B/(2A)` and is interior.
+Exact convolution verifies that the reduced numerator
+:math:`4AC-B^2=y^4G(y)` has four vanishing Taylor coefficients.
+A subdivided Bernstein hull proves :math:`G>0` globally. This exact
+factorization has no omitted Taylor remainder. The root parameter and
+all incident patch evaluations are interval-enclosed before publication.
+The transverse quadratic may vary with y and contain mixed terms;
+nonquadratic transverse equations, non-midpoint knots, rounded
+identities, rational charts, other degrees and trims remain unqualified.
+No tolerance or acceptance criteria change.
+
 Method references: :cite:p:`hoffmann1989geometric,patrikalakis2002shape,krawczyk1969newton,snyder1992interval`.
 
 Detailed treatment: :doc:`/intersection`.
@@ -68,6 +94,7 @@ Implementation notes
    src/intersect/Capabilities.cppm
    src/intersect/CylinderCylinder.cpp
    src/intersect/CylinderCylinderSkew.cpp
+   src/intersect/DegenerateTouch.hpp
    src/intersect/Dispatch.cpp
    src/intersect/Dispatch.cppm
    src/intersect/ElementaryPairs.cpp
@@ -81,6 +108,7 @@ Implementation notes
    src/intersect/PlaneCylinder.cpp
    src/intersect/PlaneEllipsoid.cpp
    src/intersect/PlanePlane.cpp
+   src/intersect/ReducedTouch.hpp
    src/intersect/RuledSeam.hpp
    src/intersect/SeamNode.hpp
    src/intersect/SeamTouch.hpp

@@ -2758,6 +2758,12 @@ CollapsedPoleContact(const BSplineSurface& s, const Box2& requested, const BSpli
 
 #include "SeamTouch.hpp"
 
+// Depends on the exact support and witness helpers above.
+#include "DegenerateTouch.hpp"
+
+// Shares the separable path and exact scalar arithmetic.
+#include "ReducedTouch.hpp"
+
 /// Try the point certificates in both operand orders.
 [[nodiscard]] std::optional<IntersectionPoint>
 SupportPointInEitherOrder(const BSplineSurface& a, const Box2& domainA, const BSplineSurface& b,
@@ -2776,8 +2782,16 @@ SupportPointInEitherOrder(const BSplineSurface& a, const Box2& domainA, const BS
     auto touch = ClosedSeamTouch(b, domainB, a, domainA, tolerance, ctx);
     if (touch) {
         std::swap(touch->OnA, touch->OnB);
+        return touch;
     }
-    return touch;
+    if (auto rankOne = RankOneContact(a, domainA, b, domainB, tolerance, ctx)) {
+        return rankOne;
+    }
+    auto rankOne = RankOneContact(b, domainB, a, domainA, tolerance, ctx);
+    if (rankOne) {
+        std::swap(rankOne->OnA, rankOne->OnB);
+    }
+    return rankOne;
 }
 
 /// The singular cases with a global certificate bypass generic tracing.
