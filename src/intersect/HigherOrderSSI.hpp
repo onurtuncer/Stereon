@@ -11,6 +11,7 @@
 
 using HigherPower = std::array<ReducedPoly, 5>;
 
+/// Accept the supported even polynomial degrees for the higher-order chart.
 [[nodiscard]] bool HigherDegree(const int degree)
 {
     return degree == 2 || degree == 4;
@@ -35,6 +36,7 @@ using HigherPower = std::array<ReducedPoly, 5>;
     return net;
 }
 
+/// Accumulate a tensor-product power-basis contribution using expansion arithmetic.
 void HigherAdd(HigherPower& h, const ReducedScalar& value, const ReducedBasis& u,
                const ReducedBasis& v)
 {
@@ -62,6 +64,7 @@ void HigherAdd(HigherPower& h, const ReducedScalar& value, const ReducedBasis& u
     return h;
 }
 
+/// Compare every power coefficient exactly, without a floating-point tolerance.
 [[nodiscard]] bool HigherEqual(const HigherPower& a, const HigherPower& b)
 {
     for (std::size_t i = 0; i < a.size(); ++i) {
@@ -74,6 +77,7 @@ void HigherAdd(HigherPower& h, const ReducedScalar& value, const ReducedBasis& u
     return true;
 }
 
+/// Recover the exact signed height polynomial relative to the affine cover.
 [[nodiscard]] std::optional<HigherPower> HigherHeight(const BSplineSurface& s,
                                                        const BSplineSurface& plane)
 {
@@ -124,6 +128,7 @@ struct HigherSupport {
     Vec3 Normal;
 };
 
+/// Establish the polynomial layout and exact domain/cover hypotheses before certification.
 [[nodiscard]] std::optional<HigherSupport>
 HigherSupportOf(const BSplineSurface& s, const Box2& requested, const BSplineSurface& plane,
                  const Box2& planeRequested, const Context& ctx)
@@ -171,6 +176,7 @@ struct HigherChart {
     bool FlipV;
 };
 
+/// Read a coefficient after the chart permutation and parity-dependent sign changes.
 [[nodiscard]] ReducedScalar HigherTerm(const HigherPower& h, const HigherChart& chart,
                                        const std::size_t i, const std::size_t j)
 {
@@ -195,6 +201,7 @@ struct HigherChart {
     return kind == HigherFactor::Triple && term == std::array<std::size_t, 2>{1, 2} ? -1 : 0;
 }
 
+/// Check the complete coefficient identity for the selected canonical singularity.
 [[nodiscard]] bool HigherMatches(const HigherPower& h, const HigherFactor kind,
                                  const HigherChart& chart)
 {
@@ -219,6 +226,7 @@ struct HigherMatch {
     HigherChart Chart;
 };
 
+/// Enumerate canonical factors and chart symmetries to find an exact match.
 [[nodiscard]] std::optional<HigherMatch> HigherMatchOf(const HigherPower& h)
 {
     for (const auto kind : {HigherFactor::Triple, HigherFactor::Cusp, HigherFactor::Mixed}) {
@@ -246,6 +254,7 @@ struct HigherMatch {
            SeamExactCrossAt(d, n, 0, 1).IsZero();
 }
 
+/// Compute the Greville abscissa from the knot sequence for affine reconstruction.
 [[nodiscard]] double HigherGreville(const std::vector<double>& knots, const std::size_t p,
                                     const std::size_t i)
 {
@@ -256,6 +265,7 @@ struct HigherMatch {
     return sum / static_cast<double>(p);
 }
 
+/// Subtract the proposed affine combination using exact expansion coordinates.
 [[nodiscard]] SeamExact3 HigherResidual(const SeamExact3& actual, const SeamExact3& u,
                                          const SeamExact3& v, const double a, const double b)
 {
@@ -310,6 +320,7 @@ struct HigherProjection {
     HigherUV Dv;
 };
 
+/// Require both enclosed parameters to be strictly inside the unit chart.
 [[nodiscard]] bool HigherInterior(const HigherUV& p)
 {
     return std::ranges::all_of(p, [](const Interval& t) {
@@ -317,6 +328,7 @@ struct HigherProjection {
     });
 }
 
+/// Prove and recover the affine projection of the graph onto the covering chart.
 [[nodiscard]] std::optional<HigherProjection>
 HigherProject(const BSplineSurface& s, const BSplineSurface& cover)
 {
@@ -340,6 +352,7 @@ HigherProject(const BSplineSurface& s, const BSplineSurface& cover)
     return HigherProjection{p, u, v};
 }
 
+/// Map canonical interval parameters through the matched chart symmetry.
 [[nodiscard]] HigherUV HigherMap(const HigherChart& chart, HigherUV p)
 {
     if (chart.Swap) {
@@ -354,12 +367,14 @@ HigherProject(const BSplineSurface& s, const BSplineSurface& cover)
     return p;
 }
 
+/// Enclose the corresponding affine-cover parameters.
 [[nodiscard]] HigherUV HigherOnCover(const HigherProjection& m, const HigherUV& p)
 {
     return {m.Base[0] + m.Du[0] * p[0] + m.Dv[0] * p[1],
             m.Base[1] + m.Du[1] * p[0] + m.Dv[1] * p[1]};
 }
 
+/// Lift interval cover parameters to enclosed spatial coordinates.
 [[nodiscard]] Bounds HigherLift(const BSplineSurface& cover, const HigherUV& p)
 {
     const auto b = Exactly(ToVec(cover.Poles[0]));
@@ -376,11 +391,13 @@ struct HigherPiece {
     bool Tangent;
 };
 
+/// Construct a point interval in the canonical unit chart.
 [[nodiscard]] HigherUV HigherAt(const double u, const double v)
 {
     return {Interval{u}, Interval{v}};
 }
 
+/// Enumerate the canonical half-branches, preserving the repeated-factor tangency.
 [[nodiscard]] std::vector<HigherPiece> HigherPieces(const HigherFactor kind)
 {
     const auto node = HigherAt(0.5, 0.5);
@@ -409,6 +426,7 @@ struct HigherCurves {
     double Error = 0.0;
 };
 
+/// Construct synchronized spatial and two parameter-space control enclosures.
 [[nodiscard]] HigherCurves HigherControl(const HigherPiece& piece, const HigherChart& chart,
                                           const HigherProjection& m, const BSplineSurface& cover)
 {
@@ -427,6 +445,7 @@ struct HigherCurves {
     return curves;
 }
 
+/// Publish a branch only when its accumulated error is within the context resolution.
 [[nodiscard]] Result<IntersectionBranch> HigherBranch(HigherCurves curves, const bool tangent,
                                                      const Context& ctx)
 {
