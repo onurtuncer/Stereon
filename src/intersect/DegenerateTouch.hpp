@@ -28,8 +28,7 @@
 /// Only the exact polynomial quadratic-quartic chart or its transpose.
 [[nodiscard]] bool DegenerateLayout(const BSplineSurface& s, const Box2& requested)
 {
-    const bool degrees =
-        (s.DegreeU == 2 && s.DegreeV == 4) || (s.DegreeU == 4 && s.DegreeV == 2);
+    const bool degrees = (s.DegreeU == 2 && s.DegreeV == 4) || (s.DegreeU == 4 && s.DegreeV == 2);
     return degrees && s.Weights.empty() && SearchedDomain(s, requested) == Domain(s) &&
            DegenerateUnitSpan(s.KnotsU, s.DegreeU) && DegenerateUnitSpan(s.KnotsV, s.DegreeV);
 }
