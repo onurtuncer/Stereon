@@ -34,11 +34,10 @@ ADR-0049, change its outcomes, or add a second source of truth for geometry.
    refinement is. May be sufficient for the analytic subset.
 2. **Uncertified mesh collision.** Fast and simple, but the result says nothing
    about the CAD solid and cannot meet ADR-0049 or ADR-0055 assurance.
-3. **Proxy tier with explicit, certified approximation bounds, plus a clearly
-   labelled uncertified mode.** Certified use is possible where the deviation
-   between the mesh and the CAD surface is bounded; elsewhere only the labelled
-   interactive mode applies. Costs an extra representation and a deviation
-   bound for each supported surface class.
+3. **Proxy tier with explicit certificates and an approximate mode.** A
+   boundary certificate supports acceleration; definitive solid outcomes
+   require independent occupancy evidence. This adds a representation and
+   proof obligations for each supported construction.
 4. **Depend on an external collision library as the engine.** Rejected as the
    core design. It would lose entity lineage, the deviation accounting and
    deterministic results. ADR-0049 already allows such libraries as optional
@@ -56,16 +55,23 @@ configuration. It stores a triangle mesh, a BVH in body-local coordinates, and
 a map from each triangle to the originating face (ADR-0030). It may also
 store convex pieces for penetration-depth queries.
 
-Each proxy carries a deviation bound `e >= 0`, in model units, such that every
-point of the CAD boundary lies within `e` of the mesh and every point of the
-mesh lies within `e` of the CAD boundary. The bound is a certificate, not a
-tessellation setting:
+A proxy may carry a **boundary** deviation bound `e >= 0`, in model units:
+every point of the CAD boundary is within `e` of the mesh and vice versa.
+Supported constructions may prove it using closed-form chord and angular
+bounds, including trimming curves. A tessellation setting or a finite set of
+samples does not prove this bound. Boundary proximity does not certify which
+side is material, or preserve cavities, components or solid occupancy.
 
-- For supported analytic surfaces the bound comes from closed-form chord and
-  angular deviation, including trimming curves.
-- For other surfaces no certificate exists until a bounding method is accepted
-  under a later stage. Such proxies are uncertified and are only valid in the
-  interactive mode of section 3.
+A separate **occupancy certificate** may provide either or both closed sets
+`S_in` and `S_out` for the actual closed CAD solid `S`, proving
+`S_in ⊆ S ⊆ S_out` for whichever bounds are available. Analytic envelopes
+or cells proved inside or enclosing the solid are possible constructions;
+a watertight mesh, its winding, or offsetting by `e` is not sufficient on
+its own. A construction must prove inclusion for the declared supported
+domain, including any cavities and disconnected material. Preserve inclusion
+under the query transform and numerical uncertainty; if that cannot be
+proved, the affected certificate is unavailable for that query. Missing or
+empty inner bounds provide no finite distance upper bound or overlap witness.
 
 The deviation bound, the model tolerance (ADR-0050), the numerical error of
 the query and any required clearance stay separate quantities (ADR-0028).
@@ -73,21 +79,33 @@ Results report each; none is hidden inside an inflated epsilon.
 
 ### 2. Query pipeline
 
-1. **Broad phase.** A dynamic bounding-box tree over world-space bounds. Bounds
-   enclose geometry, the deviation bound and transform uncertainty. A pair is
-   discarded only when separation beyond the requested threshold is proved.
-2. **Proxy phase.** BVH traversal and a narrow-phase strategy produce a mesh
-   distance `dm` for the pair, with witness triangles.
-3. **Decision against the certificate.** With deviation bounds `ea` and `eb`,
-   the true distance satisfies `dm - ea - eb <= d <= dm + ea + eb`. This
-   enclosure is returned in the form ADR-0049 requires.
-   - If the lower end exceeds the clearance `c`, the outcome is Clear.
-   - If mesh interpenetration exceeds `ea + eb`, the outcome is Interference.
-   - Otherwise the pair is a candidate and is passed to ADR-0049 refinement on
-     trimmed geometry (the escalation step), or is Unresolved if refinement is
-     not available within the work budget.
-   No proxy result becomes Contact; contact needs the shared classification
-   predicates.
+1. **Broad phase.** A dynamic tree of world-space boxes certified to
+   enclose the CAD solids, including transform and evaluation uncertainty.
+   Discard a pair only when separation beyond the required clearance is proved.
+2. **Proxy phase.** BVH traversal and triangle tests prioritize candidates
+   and suggest witness locations for validation. The boundary Hausdorff
+   estimate bounds only boundary-to-boundary distance; neither triangle
+   separation nor proxy penetration classifies the CAD solids.
+3. **Decision against occupancy certificates.** For closed CAD solids
+   `A` and `B`, let `d` be their unsigned minimum distance. Where the
+   respective bounds are available,
+   `dist(A_out, B_out) <= d <= dist(A_in, B_in)`. Use a certified lower
+   bound on the left and a certified upper bound on the right, rounded
+   conservatively. Validated points on the original solids can also give a
+   feasible upper bound. Do not use an unavailable bound or an unvalidated
+   mesh witness to close an interval.
+   - **Clear:** the lower bound strictly exceeds the required clearance `c`.
+   - **ClearanceViolation:** a positive lower bound proves disjointness and
+     a certified upper bound establishes `d <= c`.
+   - **Interference:** prove a common point in the interiors of both inner
+     solids (or use an independent CAD interior witness). This proves
+     `d = 0` but does not bound penetration depth. Outer-volume overlap
+     and inner-boundary contact do not prove interference.
+   - **Contact** needs ADR-0049 classification. Refine with ADR-0049 when
+     evidence is missing or inconclusive, or the requested distance
+     enclosure is still too wide. If refinement cannot settle the request
+     within the work budget, return ADR-0049's Unresolved outcome with any
+     valid partial bounds. Never substitute a mesh verdict.
 4. **Strategies.** The narrow-phase strategy is selected through the capability
    mechanism of ADR-0003 (external polymorphism), not inheritance. Planned
    strategies are BVH triangle tests and convex-piece distance with
@@ -125,11 +143,12 @@ as such. The proxy adds no new motion semantics.
 
 - Repeated pose queries can run against a compact local-space structure and
   reach exact geometry only for ambiguous pairs.
-- Every certified answer states how much of it rests on mesh deviation, so the
-  gain in speed cannot silently weaken the guarantee.
-- Certified proxies are limited at first to surface classes with a deviation
-  bound. Freeform surfaces stay interactive-only until a bounding method is
-  accepted.
+- Every definitive proxy answer records the inclusion proof and query bound
+  or interior witness that justified it. Boundary-only evidence can guide
+  refinement but cannot weaken the guarantee.
+- Definitive proxy decisions are limited to supported occupancy proofs.
+  Other geometry still uses ADR-0049 refinement or explicitly approximate
+  interactive results.
 - The proxy is a second representation that must stay consistent with the
   B-rep, which adds revision tracking and memory cost.
 - This ADR establishes no real-time guarantee or speed advantage over any
@@ -141,16 +160,32 @@ as such. The proxy adds no new motion semantics.
 Prototype on the analytic domain used for ADR-0049 stage 1 and publish
 revision-bound evidence under ADR-0041.
 
-- **Certificate oracle:** for every supported surface class, the sampled
-  two-sided deviation between mesh and surface never exceeds the claimed `e`.
-  A violation fails the proxy build or the test.
-- **No false Clear:** separated, tangent, overlapping and fully contained
-  analytic solids, with clearance below, at and above `c`, including cases where
-  the proxy distance is positive but the exact distance is zero or negative.
-  Every outcome is correct or explicitly Unresolved.
+- **Certificate oracles:** validate the declared inclusion construction
+  independently on the claimed domain, including cavities, multiple
+  components, and transformed instances. Samples may find violations but
+  do not substitute for proof. Check any claimed boundary deviation
+  separately from occupancy.
+- **Contained solid (false Clear guard):** concentric filled cubes with
+  half-widths 2 and 1 and exact boundary meshes have triangle distance 1
+  but CAD solid distance 0. Require Interference with a valid interior
+  proof, otherwise refine or return Unresolved; never Clear.
+- **Filled cavity (false Interference guard):** take a closed cubical shell
+  with inner and outer half-widths 1.75 and 2, and a centered filled cube
+  of half-width 1. A filled outer-cube proxy for the shell has two-sided
+  boundary deviation 0.25, yet overlaps the other proxy while the CAD
+  clearance is 0.75. An occupancy proof must reject any inner proxy that
+  fills the cavity. Require Clear for `c < 0.75` and ClearanceViolation
+  for `c >= 0.75` if resolved; otherwise Unresolved. Never Interference;
+  any reported CAD distance enclosure must contain 0.75.
+- **Threshold and evidence checks:** exercise both operand orders, missing
+  inner and outer certificates, tangency, and disjoint pairs with clearance
+  below, at and above `c`. Do not return Contact from a zero-containing
+  interval or return a distance tighter than the available evidence.
 - **Agreement with ADR-0049:** on every pair both paths accept, the proxy path
-  and the exact path give compatible outcomes and the proxy enclosure contains
-  the exact enclosure.
+  and the exact path give compatible outcomes and their distance enclosures
+  are consistent. Where an independent exact distance is available, each
+  reported enclosure must contain it. Neither enclosure has to contain
+  the other.
 - **Interactive labelling:** an uncertified proxy never yields Clear or
   Interference, and the label survives serialisation and journals.
 - **Pose independence:** results after N pose updates equal results for a fresh
@@ -162,5 +197,6 @@ revision-bound evidence under ADR-0041.
   Unresolved rate, with hardware, compiler and thread count (ADR-0043).
   Compare like-for-like with the exact path of ADR-0049 at the same assurance.
 
-Acceptance requires the certificate oracle and the no-false-Clear gate on the
-declared analytic domain before any claim of certified proxy support.
+Acceptance requires independent occupancy and distance checks and both
+false-classification guards on the declared domain before any claim of
+certified proxy support.
