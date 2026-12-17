@@ -1135,8 +1135,8 @@ BSplineSurface CuspGraph(const double offset = 0.0)
     std::vector<Point3> poles;
     for (std::size_t i = 0; i < cube.size(); ++i) {
         for (std::size_t j = 0; j < square.size(); ++j) {
-            poles.push_back({static_cast<double>(i), static_cast<double>(j),
-                             square[j] - cube[i] + offset});
+            const double z = square[j] - cube[i] + offset;
+            poles.push_back({static_cast<double>(i), static_cast<double>(j), z});
         }
     }
     const std::vector<double> u{0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0};
@@ -1149,9 +1149,7 @@ BSplineSurface CuspGraph(const double offset = 0.0)
 /// Construct an affine cover extending beyond the cusp graph.
 BSplineSurface CuspCover()
 {
-    return Mapped(Flat(0.0), [](Point3 p) {
-        return Point3{5.0 * p.X - 1.0, 4.0 * p.Y - 1.0, p.Z};
-    });
+    return Mapped(Flat(0.0), [](Point3 p) { return Point3{5.0 * p.X - 1.0, 4.0 * p.Y - 1.0, p.Z}; });
 }
 
 /// Two half-branches ending at the cusp and opposite boundary corners.
