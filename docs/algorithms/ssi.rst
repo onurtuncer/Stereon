@@ -96,6 +96,23 @@ Sign-changing or merely semidefinite quartics, noncentral zeros,
 rational or trimmed charts and general nonpolynomial heights are
 not qualified by this path.
 
+An ordinary triple node has three distinct tangent directions and six
+incident half-branches. The restricted `TripleNode.hpp` handler proves
+the original biquadratic vector chart is exactly
+:math:`P+Ux+Vy+Wxy(x\pm y)` in centered parameters. The affine
+part lies in an exactly affine cover and is injective, and the cubic
+vector has nonzero normal component. The factored support determinant
+therefore has precisely three lines of zeros on the whole domain.
+Their images are affine; each half-line shares the same stored node
+and ends at a distinct resolved boundary point. The exact affine
+inverse encloses all endpoints strictly within the cover, so all six
+segments lie in both charts. Interval endpoint residuals bound the
+entire 3D curve and its two degree-one pcurves by convexity, with a
+common knot vector. No branch is published unless all six certify.
+Exact midpoint refinements on either operand are admitted only if
+all stored pieces reconstruct the same polynomial. Other cubic
+directions, curved branches, other charts and trims are not qualified.
+
 Method references: :cite:p:`hoffmann1989geometric,patrikalakis2002shape,krawczyk1969newton,snyder1992interval`.
 
 Detailed treatment: :doc:`/intersection`.
@@ -134,3 +151,4 @@ Implementation notes
    src/intersect/NodeOnCut.hpp
    src/intersect/TouchPoint.hpp
    src/intersect/TorusNode.hpp
+   src/intersect/TripleNode.hpp

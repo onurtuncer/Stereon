@@ -978,3 +978,148 @@ TEST_CASE("what is not a proved transverse node on a knot line or seam fails clo
         RequireFailsClosed(Surface{FullTurn(false)}, Surface{open}, tolerance);
     }
 }
+
+namespace {
+
+/// Exact biquadratic Bernstein form of xy(x-y), x=2u-1, y=2v-1.
+BSplineSurface TripleGraph(const double offset = 0.0)
+{
+    constexpr std::array<double, 3> l{-1.0, 0.0, 1.0};
+    constexpr std::array<double, 3> q{1.0, -1.0, 1.0};
+    return Graph([=](std::size_t i, std::size_t j) { return q[i] * l[j] - l[i] * q[j] + offset; });
+}
+
+/// Construct a strictly wider affine plane covering the triple-node graph.
+BSplineSurface TripleCover()
+{
+    return Mapped(Flat(0.0), [](Point3 p) { return Point3{3.0 * p.X - 1.0, 3.0 * p.Y - 1.0, p.Z}; });
+}
+
+/// Independent six-endpoint oracle, not derived from the solver.
+void CheckTriple(const Stereon::SurfaceSurfaceIntersection& r, const Surface& a,
+                 const Surface& b, const Motion& motion, const double resolution)
+{
+    const Point3 node{0.5, 0.5, 0.0};
+    const std::array<Point3, 6> ends{{
+        {0.0, 0.5, 0.0},
+        {1.0, 0.5, 0.0},
+        {0.5, 0.0, 0.0},
+        {0.5, 1.0, 0.0},
+        {0.0, 0.0, 0.0},
+        {1.0, 1.0, 0.0},
+    }};
+    std::array<bool, 6> matched{};
+    const double reach = 4.0 * resolution / motion.Scale;
+    REQUIRE(r.Points.empty());
+    REQUIRE(r.Overlaps.empty());
+    REQUIRE(r.Branches.size() == ends.size());
+    REQUIRE(IntersectTest::ConnectivityOf(r, 1e-9 * motion.Scale).Curves == 1);
+    for (const auto& branch : r.Branches) {
+        REQUIRE(branch.IsCertified());
+        REQUIRE(branch.Bound <= resolution);
+        REQUIRE(branch.Contact == Stereon::ContactType::Crossing);
+        REQUIRE(IntersectTest::PcurveDeviation(branch, a, b, 64) <=
+                branch.Bound + 1e-12 * motion.Scale);
+        Point3 first = motion.Back(Eval(branch.Curve3d, branch.Range.GetLower()));
+        Point3 last = motion.Back(Eval(branch.Curve3d, branch.Range.GetUpper()));
+        if (Distance(last, node) < Distance(first, node)) {
+            std::swap(first, last);
+        }
+        REQUIRE(Distance(first, node) <= reach);
+        bool found = false;
+        for (std::size_t i = 0; i < ends.size(); ++i) {
+            if (!matched[i] && Distance(last, ends[i]) <= reach) {
+                matched[i] = found = true;
+                break;
+            }
+        }
+        REQUIRE(found);
+        for (double t : IntersectTest::SamplesOf(branch.Range, 64)) {
+            const Point3 p = motion.Back(Eval(branch.Curve3d, t));
+            REQUIRE(std::abs(p.Z) <= reach);
+            const double distance =
+                std::min({std::abs(p.X - 0.5), std::abs(p.Y - 0.5), std::abs(p.X - p.Y)});
+            REQUIRE(distance <= reach);
+        }
+    }
+}
+
+/// Check the independent node oracle after motion and in both operand orders.
+void CheckTripleMoved(const BSplineSurface& graph, const BSplineSurface& cover,
+                      const Motion& motion)
+{
+    const auto move = [&](const Point3& p) { return motion.Forward(p); };
+    const Surface a{Mapped(graph, move)};
+    const Surface b{Mapped(cover, move)};
+    const Context scaled = Scaled(motion.Scale);
+    for (bool swapped : {false, true}) {
+        const auto& s = swapped ? b : a;
+        const auto& c = swapped ? a : b;
+        const auto result = Intersect(s, Box2::Everything(), c, Box2::Everything(),
+                                      tolerance * motion.Scale, scaled);
+        INFO(IntersectTest::ErrorText(result));
+        REQUIRE(result.has_value());
+        CheckTriple(*result, s, c, motion, scaled.GetResolution());
+    }
+}
+
+} // namespace
+
+/// The three exact crossing lines must yield six certified incident halves.
+TEST_CASE("an exact cubic triple node has six certified half branches",
+          "[intersect][generic][node][higher-order][triple-node]")
+{
+    CheckTripleMoved(TripleGraph(), TripleCover(), {});
+}
+
+namespace {
+
+/// Insert the exact central knot in both parameter directions.
+BSplineSurface TripleRefined(BSplineSurface s)
+{
+    for (const auto dir : {Stereon::ParameterDirection::U, Stereon::ParameterDirection::V}) {
+        const auto refined = Stereon::InsertKnot(s, dir, 0.5);
+        REQUIRE(refined.has_value());
+        s = *refined;
+    }
+    return s;
+}
+
+} // namespace
+
+/// Verify invariance under chart changes, motion and exact midpoint refinement.
+TEST_CASE("triple nodes survive exact transformations and knot refinements",
+          "[intersect][generic][node][higher-order][triple-node][metamorphic]")
+{
+    const auto s = TripleGraph();
+    const auto p = TripleCover();
+    CheckTripleMoved(Transposed(ReversedU(s)), p, {});
+    CheckTripleMoved(s, Transposed(p), {8.0, {16.0, -32.0, 8.0}});
+    CheckTripleMoved(TripleRefined(s), TripleRefined(p), {});
+}
+
+/// A nonzero height perturbation must not publish the old singular node.
+TEST_CASE("a perturbed triple node cannot retain the false central vertex",
+          "[intersect][generic][node][higher-order][triple-node][near-event]")
+{
+    const Surface s{TripleGraph(0.015625)};
+    const Surface p{TripleCover()};
+    for (const bool swapped : {false, true}) {
+        const auto& a = swapped ? p : s;
+        const auto& b = swapped ? s : p;
+        const auto r = Intersect(a, Box2::Everything(), b, Box2::Everything(), tolerance, ctx);
+        if (!r) {
+            REQUIRE(r.error().GetCode() == ErrorCode::IntersectionFailed);
+            continue;
+        }
+        REQUIRE(r->Points.empty());
+        REQUIRE(r->Overlaps.empty());
+        REQUIRE_FALSE(r->Branches.empty());
+        const Point3 node{0.5, 0.5, 0.0};
+        for (const auto& branch : r->Branches) {
+            for (const double t : IntersectTest::SamplesOf(branch.Range, 32)) {
+                REQUIRE(Distance(Eval(branch.Curve3d, t), node) > 4.0 * ctx.GetResolution());
+            }
+        }
+    }
+}

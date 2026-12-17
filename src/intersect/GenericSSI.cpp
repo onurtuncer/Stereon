@@ -2767,6 +2767,9 @@ CollapsedPoleContact(const BSplineSurface& s, const Box2& requested, const BSpli
 // Shares the reduced polynomial and witness helpers.
 #include "QuarticTouch.hpp"
 
+// Shares the higher-order polynomial reconstruction helpers.
+#include "TripleNode.hpp"
+
 /// Try the point certificates in both operand orders.
 [[nodiscard]] std::optional<IntersectionPoint>
 SupportPointInEitherOrder(const BSplineSurface& a, const Box2& domainA, const BSplineSurface& b,
@@ -2821,7 +2824,7 @@ SpecialSSI(const Surface& a, const Box2& domainA, const Surface& b, const Box2& 
         result.Points.push_back(*pole);
         return result;
     }
-    return std::nullopt;
+    return TripleInEitherOrder(sa, domainA, sb, domainB, ctx);
 }
 
 [[nodiscard]] Result<std::vector<PatchPair>> AllPairs(const std::vector<Patch>& a,
