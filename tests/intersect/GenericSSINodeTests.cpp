@@ -986,17 +986,13 @@ BSplineSurface TripleGraph(const double offset = 0.0)
 {
     constexpr std::array<double, 3> l{-1.0, 0.0, 1.0};
     constexpr std::array<double, 3> q{1.0, -1.0, 1.0};
-    return Graph([=](std::size_t i, std::size_t j) {
-        return q[i] * l[j] - l[i] * q[j] + offset;
-    });
+    return Graph([=](std::size_t i, std::size_t j) { return q[i] * l[j] - l[i] * q[j] + offset; });
 }
 
 /// Construct a strictly wider affine plane covering the triple-node graph.
 BSplineSurface TripleCover()
 {
-    return Mapped(Flat(0.0), [](Point3 p) {
-        return Point3{3.0 * p.X - 1.0, 3.0 * p.Y - 1.0, p.Z};
-    });
+    return Mapped(Flat(0.0), [](Point3 p) { return Point3{3.0 * p.X - 1.0, 3.0 * p.Y - 1.0, p.Z}; });
 }
 
 /// Independent six-endpoint oracle, not derived from the solver.
@@ -1004,9 +1000,14 @@ void CheckTriple(const Stereon::SurfaceSurfaceIntersection& r, const Surface& a,
                  const Surface& b, const Motion& motion, const double resolution)
 {
     const Point3 node{0.5, 0.5, 0.0};
-    const std::array<Point3, 6> ends{{{0.0, 0.5, 0.0}, {1.0, 0.5, 0.0},
-                                     {0.5, 0.0, 0.0}, {0.5, 1.0, 0.0},
-                                     {0.0, 0.0, 0.0}, {1.0, 1.0, 0.0}}};
+    const std::array<Point3, 6> ends{{
+        {0.0, 0.5, 0.0},
+        {1.0, 0.5, 0.0},
+        {0.5, 0.0, 0.0},
+        {0.5, 1.0, 0.0},
+        {0.0, 0.0, 0.0},
+        {1.0, 1.0, 0.0},
+    }};
     std::array<bool, 6> matched{};
     const double reach = 4.0 * resolution / motion.Scale;
     REQUIRE(r.Points.empty());
@@ -1036,14 +1037,16 @@ void CheckTriple(const Stereon::SurfaceSurfaceIntersection& r, const Surface& a,
         for (double t : IntersectTest::SamplesOf(branch.Range, 64)) {
             const Point3 p = motion.Back(Eval(branch.Curve3d, t));
             REQUIRE(std::abs(p.Z) <= reach);
-            REQUIRE(std::min({std::abs(p.X - 0.5), std::abs(p.Y - 0.5),
-                              std::abs(p.X - p.Y)}) <= reach);
+            const double distance =
+                std::min({std::abs(p.X - 0.5), std::abs(p.Y - 0.5), std::abs(p.X - p.Y)});
+            REQUIRE(distance <= reach);
         }
     }
 }
 
 /// Check the independent node oracle after motion and in both operand orders.
-void CheckTripleMoved(const BSplineSurface& graph, const BSplineSurface& cover, const Motion& motion)
+void CheckTripleMoved(const BSplineSurface& graph, const BSplineSurface& cover,
+                      const Motion& motion)
 {
     const auto move = [&](const Point3& p) { return motion.Forward(p); };
     const Surface a{Mapped(graph, move)};
