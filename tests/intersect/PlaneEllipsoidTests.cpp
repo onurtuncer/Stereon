@@ -471,17 +471,17 @@ TEST_CASE("plane ellipsoid pole contacts survive restricted longitude boxes",
     }
 }
 
+/// CI seed 8908293537530491705: frame rounding moves the mathematical tangent
+/// outside the exact ellipsoid while the sphere's tolerance declares contact.
 TEST_CASE("equal-axis ellipsoid exact separation and sphere tolerant contact are distinct",
           "[intersect][ellipsoid][plane-ellipsoid][regression]")
 {
-    // CI seed 8908293537530491705, its shrunk dyadic construction. The
-    // mathematical plane is tangent; rounding its frame puts it just
-    // outside the exact ellipsoid while the sphere declares contact.
     const Point3 center{-2.0, -2.0, -2.0};
-    const Plane plane = IntersectTest::PlaneWithNormal(center + Vec3{-11.0 / 16.0, -0.75, -0.375},
-                                                       Vec3{-0.25, -0.75, -0.375});
-    const auto exact =
-        Intersect(Surface{plane}, Surface{Ellipsoid{center, 1.0, 1.0, 1.0, X, Y}}, ctx);
+    const Vec3 offset{-11.0 / 16.0, -0.75, -0.375};
+    const Vec3 normal{-0.25, -0.75, -0.375};
+    const Plane plane = IntersectTest::PlaneWithNormal(center + offset, normal);
+    const Surface ellipsoid{Ellipsoid{center, 1.0, 1.0, 1.0, X, Y}};
+    const auto exact = Intersect(Surface{plane}, ellipsoid, ctx);
     const auto tolerant = Intersect(Surface{plane}, Surface{Sphere{center, 1.0, X, Y}}, ctx);
     REQUIRE(exact.has_value());
     REQUIRE(tolerant.has_value());
