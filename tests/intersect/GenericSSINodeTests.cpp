@@ -991,6 +991,7 @@ BSplineSurface TripleGraph(const double offset = 0.0)
     });
 }
 
+/// Construct a strictly wider affine plane covering the triple-node graph.
 BSplineSurface TripleCover()
 {
     return Mapped(Flat(0.0), [](Point3 p) {
@@ -1041,6 +1042,7 @@ void CheckTriple(const Stereon::SurfaceSurfaceIntersection& r, const Surface& a,
     }
 }
 
+/// Check the independent node oracle after motion and in both operand orders.
 void CheckTripleMoved(const BSplineSurface& graph, const BSplineSurface& cover, const Motion& motion)
 {
     const auto move = [&](const Point3& p) { return motion.Forward(p); };
@@ -1060,6 +1062,7 @@ void CheckTripleMoved(const BSplineSurface& graph, const BSplineSurface& cover, 
 
 } // namespace
 
+/// The three exact crossing lines must yield six certified incident halves.
 TEST_CASE("an exact cubic triple node has six certified half branches",
           "[intersect][generic][node][higher-order][triple-node]")
 {
@@ -1068,6 +1071,7 @@ TEST_CASE("an exact cubic triple node has six certified half branches",
 
 namespace {
 
+/// Insert the exact central knot in both parameter directions.
 BSplineSurface TripleRefined(BSplineSurface s)
 {
     for (const auto dir : {Stereon::ParameterDirection::U, Stereon::ParameterDirection::V}) {
@@ -1080,6 +1084,7 @@ BSplineSurface TripleRefined(BSplineSurface s)
 
 } // namespace
 
+/// Verify invariance under chart changes, motion and exact midpoint refinement.
 TEST_CASE("triple nodes survive exact transformations and knot refinements",
           "[intersect][generic][node][higher-order][triple-node][metamorphic]")
 {
@@ -1090,6 +1095,7 @@ TEST_CASE("triple nodes survive exact transformations and knot refinements",
     CheckTripleMoved(TripleRefined(s), TripleRefined(p), {});
 }
 
+/// A nonzero height perturbation must not publish the old singular node.
 TEST_CASE("a perturbed triple node cannot retain the false central vertex",
           "[intersect][generic][node][higher-order][triple-node][near-event]")
 {
