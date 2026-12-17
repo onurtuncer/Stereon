@@ -58,8 +58,8 @@ void QuarticAccumulate(QuarticHeight& h, const ReducedScalar& value, const Reduc
 
 /// ReducedCoefficients places v first for degree-(4,4). Use that order
 /// consistently for refinement; the two blow-up charts are symmetric.
-[[nodiscard]] std::optional<QuarticHeight>
-QuarticGlobalHeight(const BSplineSurface& s, const BSplineSurface& plane)
+[[nodiscard]] std::optional<QuarticHeight> QuarticGlobalHeight(const BSplineSurface& s,
+                                                               const BSplineSurface& plane)
 {
     ReducedNet net = ReducedCoefficients(s, plane);
     ReducedRaise(net, s.KnotsV, 4, true);
@@ -228,7 +228,7 @@ RankZeroContact(const BSplineSurface& s, const Box2& requested, const BSplineSur
 /// Keep the established rank-one solver before the rank-zero certificate.
 [[nodiscard]] std::optional<IntersectionPoint>
 HigherOrderContact(const BSplineSurface& s, const Box2& requested, const BSplineSurface& plane,
-                    const Box2& planeRequested, const double tolerance, const Context& ctx)
+                   const Box2& planeRequested, const double tolerance, const Context& ctx)
 {
     if (auto p = RankOneContact(s, requested, plane, planeRequested, tolerance, ctx)) {
         return p;
