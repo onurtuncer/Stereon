@@ -205,9 +205,9 @@ struct CuspPoles {
 /// propagation of graph pcurve rounding. Convexity bounds the errors
 /// of the entire cubic; no singular derivative inversion is required.
 [[nodiscard]] bool CuspAddPole(CuspPoles& poles, const CuspFrame& f,
-                                const BSplineSurface& plane, const Vec3& normal,
-                                const std::array<Interval, 2>& xy, const bool alongU,
-                                const Context& ctx)
+                               const BSplineSurface& plane, const Vec3& normal,
+                               const std::array<Interval, 2>& xy, const bool alongU,
+                               const Context& ctx)
 {
     const Bounds box = CuspSpatial(f, xy);
     if (!SeamFootInside(plane, box)) {
@@ -252,7 +252,7 @@ struct CuspPoles {
 /// the signed tangent-plane determinant along each is t^3 times its
 /// endpoint determinant. The endpoints and tangent must be resolved.
 [[nodiscard]] bool CuspConnected(const CuspPoles& a, const CuspPoles& b, const Vec3& normal,
-                                  const Context& ctx)
+                                 const Context& ctx)
 {
     if (!std::ranges::equal(a.Space.begin(), a.Space.begin() + 3, b.Space.begin(),
                             b.Space.begin() + 3) ||
@@ -270,8 +270,7 @@ struct CuspPoles {
         !(DistanceBetween(SeamOffset(a.Space[3], b.Space[3])).GetLower() > reach)) {
         return false;
     }
-    return (l.GetLower() > 0.0 && r.GetUpper() < 0.0) ||
-           (r.GetLower() > 0.0 && l.GetUpper() < 0.0);
+    return (l.GetLower() > 0.0 && r.GetUpper() < 0.0) || (r.GetLower() > 0.0 && l.GetUpper() < 0.0);
 }
 
 /// Cubic space and pcurves share an exact unit knot vector. The bounds
@@ -314,8 +313,7 @@ CuspPieces(const CuspVectorPoly& h, const BSplineSurface& plane, const Vec3& nor
 /// Require the exact supported polynomial degrees and full requested domain.
 [[nodiscard]] bool CuspLayout(const BSplineSurface& s, const Box2& requested)
 {
-    const bool degrees = (s.DegreeU == 3 && s.DegreeV == 2) ||
-                         (s.DegreeU == 2 && s.DegreeV == 3);
+    const bool degrees = (s.DegreeU == 3 && s.DegreeV == 2) || (s.DegreeU == 2 && s.DegreeV == 3);
     return degrees && s.Weights.empty() && SearchedDomain(s, requested) == Domain(s) &&
            ReducedKnots(s.KnotsU, s.DegreeU) && ReducedKnots(s.KnotsV, s.DegreeV);
 }
