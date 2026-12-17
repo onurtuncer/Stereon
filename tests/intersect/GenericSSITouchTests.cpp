@@ -889,8 +889,8 @@ BSplineSurface HigherGraph(const HigherKind kind)
     std::vector<Point3> poles;
     for (std::size_t i = 0; i <= static_cast<std::size_t>(du); ++i) {
         for (std::size_t j = 0; j <= static_cast<std::size_t>(dv); ++j) {
-            poles.push_back({static_cast<double>(i) / du, static_cast<double>(j) / dv,
-                             height(i, j)});
+            const double z = height(i, j);
+            poles.push_back({static_cast<double>(i) / du, static_cast<double>(j) / dv, z});
         }
     }
     std::vector<double> u(static_cast<std::size_t>(du + 1), 0.0);
@@ -944,8 +944,8 @@ void CheckHigherGraph(const HigherKind kind, const BSplineSurface& graph,
     for (const bool swapped : {false, true}) {
         const Surface& first = swapped ? b : a;
         const Surface& second = swapped ? a : b;
-        const auto r = Intersect(first, Box2::Everything(), second, Box2::Everything(), tolerance,
-                                 ctx);
+        const auto all = Box2::Everything();
+        const auto r = Intersect(first, all, second, all, tolerance, ctx);
         INFO(IntersectTest::ErrorText(r));
         REQUIRE(r.has_value());
         REQUIRE(r->Points.empty());
@@ -962,14 +962,14 @@ void CheckHigherGraph(const HigherKind kind, const BSplineSurface& graph,
             const bool fromNode = Distance(p, BowlBottom) <= eps;
             REQUIRE(fromNode != (Distance(q, BowlBottom) <= eps));
             const Point3 end = fromNode ? q : p;
-            const auto it = std::ranges::find_if(ends, [&](const Point3& e) {
-                return Distance(e, end) <= eps;
-            });
+            const auto matches = [&](const Point3& e) { return Distance(e, end) <= eps; };
+            const auto it = std::ranges::find_if(ends, matches);
             REQUIRE(it != ends.end());
             ++hits[static_cast<std::size_t>(it - ends.begin())];
             const bool tangent = kind == HigherKind::Mixed && std::abs(end.X - 0.5) <= eps;
-            REQUIRE(branch.Contact == (tangent ? Stereon::ContactType::Tangential
-                                              : Stereon::ContactType::Crossing));
+            const auto contact =
+                tangent ? Stereon::ContactType::Tangential : Stereon::ContactType::Crossing;
+            REQUIRE(branch.Contact == contact);
             tangencies += tangent ? 1U : 0U;
             for (const double fraction : {0.0, 0.25, 0.5, 0.75, 1.0}) {
                 const double t = lo + fraction * (hi - lo);
@@ -994,8 +994,9 @@ TEST_CASE("rank-zero positive binary quartic has one isolated contact",
     const auto bowl = HigherGraph(HigherKind::Quartic);
     CheckMoved(bowl, Wide(0.0), BowlBottom, {});
     CheckMoved(Transposed(ReversedU(bowl)), Wide(0.0), BowlBottom, {8.0, {16, -32, 8}});
-    CheckMoved(WithKnots(bowl, {0.5}, {0.5}), WithKnots(Wide(0.0), {0.5}, {0.5}),
-               BowlBottom, {});
+    const auto refined = WithKnots(bowl, {0.5}, {0.5});
+    const auto cover = WithKnots(Wide(0.0), {0.5}, {0.5});
+    CheckMoved(refined, cover, BowlBottom, {});
 }
 
 /// The three distinct linear factors yield six half-branches incident at the shared node.
