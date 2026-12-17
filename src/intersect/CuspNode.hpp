@@ -49,6 +49,7 @@ using CuspVectorPoly = std::array<std::array<SeamExact3, 5>, 5>;
     return h;
 }
 
+/// Recover one exact coordinate polynomial consistently across all refined pieces.
 [[nodiscard]] std::optional<QuarticHeight> CuspGlobalCoordinate(const ReducedNet& net)
 {
     const auto h = CuspPatch(net, 0, 0);
@@ -87,6 +88,7 @@ using CuspVectorPoly = std::array<std::array<SeamExact3, 5>, 5>;
     return i + j <= 1 || (i == 0 && j == 2) || (i == 3 && j == 0);
 }
 
+/// Reject coefficients outside the supported semicubical cusp monomials.
 [[nodiscard]] bool CuspSparse(const CuspVectorPoly& h)
 {
     for (std::size_t i = 0; i < h.size(); ++i) {
@@ -163,6 +165,7 @@ struct CuspFrame {
     return {Interval{direction} * square[k], Interval{k == 3 ? side : 0.0}};
 }
 
+/// Enclose the spatial position obtained from the certified affine cusp chart.
 [[nodiscard]] Bounds CuspSpatial(const CuspFrame& f, const std::array<Interval, 2>& xy)
 {
     Bounds p{};
@@ -180,6 +183,7 @@ struct CuspParameter {
     Interval Error;
 };
 
+/// Convert a centered interval to unit parameters with an explicit rounding bound.
 [[nodiscard]] CuspParameter CuspParam(const Interval& x)
 {
     const Interval unit = (x + Interval{1.0}) * Interval{0.5};
@@ -307,6 +311,7 @@ CuspPieces(const CuspVectorPoly& h, const BSplineSurface& plane, const Vec3& nor
     return result;
 }
 
+/// Require the exact supported polynomial degrees and full requested domain.
 [[nodiscard]] bool CuspLayout(const BSplineSurface& s, const Box2& requested)
 {
     const bool degrees = (s.DegreeU == 3 && s.DegreeV == 2) ||
