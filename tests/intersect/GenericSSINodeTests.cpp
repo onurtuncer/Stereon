@@ -1143,6 +1143,7 @@ BSplineSurface CuspGraph(const double offset = 0.0)
     return *made;
 }
 
+/// Construct an affine cover extending beyond the cusp graph.
 BSplineSurface CuspCover()
 {
     return Mapped(Flat(0.0), [](Point3 p) {
@@ -1194,6 +1195,7 @@ void CheckCusp(const Stereon::SurfaceSurfaceIntersection& r, const Surface& a, c
     }
 }
 
+/// Verify the cusp oracle after motion and in both operand orders.
 void CheckCuspMoved(const BSplineSurface& graph, const BSplineSurface& cover, const Motion& motion)
 {
     const auto move = [&](const Point3& p) { return motion.Forward(p); };
@@ -1213,12 +1215,14 @@ void CheckCuspMoved(const BSplineSurface& graph, const BSplineSurface& cover, co
 
 } // namespace
 
+/// The exact semicubical cusp must have two certified incident half-branches.
 TEST_CASE("an exact semicubical cusp has two certified incident half branches",
           "[intersect][generic][node][higher-order][cusp]")
 {
     CheckCuspMoved(CuspGraph(), CuspCover(), {});
 }
 
+/// Check chart transformations and exact knot refinement against the same oracle.
 TEST_CASE("semicubical cusps survive chart transformations and refinement",
           "[intersect][generic][node][higher-order][cusp][metamorphic]")
 {
@@ -1229,6 +1233,7 @@ TEST_CASE("semicubical cusps survive chart transformations and refinement",
     CheckCuspMoved(TripleRefined(s), TripleRefined(p), {});
 }
 
+/// A nonzero perturbation must not retain the former singular endpoint.
 TEST_CASE("a nonzero cusp offset cannot retain the false singular endpoint",
           "[intersect][generic][node][higher-order][cusp][near-event]")
 {
