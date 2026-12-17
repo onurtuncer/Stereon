@@ -276,18 +276,20 @@ TEST_CASE("a plane made through a pole and rounded off it fails closed, as on th
     CHECK(onSphere.error().GetCode() == ErrorCode::IntersectionFailed);
 }
 
+/// Windows debug CI seed 1797433043: the unnormalised plane passes through
+/// the south pole, but its stored frame is rounded. Either handler may refuse.
 TEST_CASE("equal semi-axis pole-adjacent handlers may independently refuse",
           "[intersect][ellipsoid][plane-ellipsoid]")
 {
-    // Windows debug CI seed 1797433043, shrunk input. The unnormalised
-    // plane passes through the south pole; its stored frame is rounded.
     const Point3 center{0.125, -0.25, -2.0};
     const double r = 0.75;
-    const Plane plane = IntersectTest::PlaneWithNormal(
-        center + Vec3{-0.8125, -0.8125, -0.75}, Vec3{0.5, -0.5, -0.375});
+    const Vec3 offset{-0.8125, -0.8125, -0.75};
+    const Vec3 normal{0.5, -0.5, -0.375};
+    const Plane plane = IntersectTest::PlaneWithNormal(center + offset, normal);
     const Surface flat{plane};
-    for (const Surface& s : {Surface{Ellipsoid{center, r, r, r, X, Y}},
-                             Surface{Sphere{center, r, X, Y}}}) {
+    const Surface ellipsoid{Ellipsoid{center, r, r, r, X, Y}};
+    const Surface sphere{Sphere{center, r, X, Y}};
+    for (const Surface& s : {ellipsoid, sphere}) {
         const auto result = Intersect(flat, s, ctx);
         if (!result) {
             REQUIRE(result.error().GetCode() == ErrorCode::IntersectionFailed);
