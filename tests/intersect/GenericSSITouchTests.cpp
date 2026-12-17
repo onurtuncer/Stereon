@@ -863,6 +863,7 @@ namespace {
 /// the cusp is y^2=2x^3, and the mixed node has a repeated line factor.
 enum class HigherKind { Quartic, Triple, Cusp, Mixed };
 
+/// Construct exact dyadic Bernstein fixtures for the supported singularity classes.
 BSplineSurface HigherGraph(const HigherKind kind)
 {
     constexpr std::array<double, 3> l2{-0.5, 0.0, 0.5};
@@ -901,6 +902,7 @@ BSplineSurface HigherGraph(const HigherKind kind)
     return *made;
 }
 
+/// Evaluate the independent canonical implicit polynomial at a spatial witness.
 double HigherResidual(const HigherKind kind, const Point3& p)
 {
     const double x = p.X - 0.5;
@@ -917,6 +919,7 @@ double HigherResidual(const HigherKind kind, const Point3& p)
     }
 }
 
+/// Enumerate the expected distinct boundary endpoints of the canonical branches.
 std::vector<Point3> HigherEnds(const HigherKind kind)
 {
     if (kind == HigherKind::Cusp) {
@@ -984,6 +987,7 @@ void CheckHigherGraph(const HigherKind kind, const BSplineSurface& graph,
 
 } // namespace
 
+/// A positive binary quartic has only its center as a zero, including under chart changes.
 TEST_CASE("rank-zero positive binary quartic has one isolated contact",
           "[intersect][generic][touch][higher-order]")
 {
@@ -994,6 +998,7 @@ TEST_CASE("rank-zero positive binary quartic has one isolated contact",
                BowlBottom, {});
 }
 
+/// The three distinct linear factors yield six half-branches incident at the shared node.
 TEST_CASE("a triple transverse node has six distinct incident half-branches",
           "[intersect][generic][node][higher-order]")
 {
@@ -1002,6 +1007,7 @@ TEST_CASE("a triple transverse node has six distinct incident half-branches",
     CheckHigherGraph(HigherKind::Triple, Transposed(ReversedU(graph)), Wide(0.0));
 }
 
+/// The semicubical cusp has two half-branches and two distinct boundary endpoints.
 TEST_CASE("a semicubical cusp has two half-branches ending at its singularity",
           "[intersect][generic][node][higher-order]")
 {
@@ -1010,6 +1016,7 @@ TEST_CASE("a semicubical cusp has two half-branches ending at its singularity",
     CheckHigherGraph(HigherKind::Cusp, Transposed(ReversedU(graph)), Wide(0.0));
 }
 
+/// The repeated linear factor produces tangent branches while the simple factor crosses.
 TEST_CASE("a mixed repeated-factor node has two tangent and two crossing half-branches",
           "[intersect][generic][node][higher-order]")
 {
