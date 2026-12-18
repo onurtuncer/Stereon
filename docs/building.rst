@@ -29,6 +29,9 @@ Apple Clang.
 The first build
 ---------------
 
+A guided version of these steps, with what to expect at each, is the
+tutorial :doc:`tutorials/first-build`.
+
 .. code-block:: bash
 
    git clone https://github.com/onurtuncer/Stereon.git
