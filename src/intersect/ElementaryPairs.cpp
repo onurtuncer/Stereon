@@ -1285,46 +1285,9 @@ private:
                                            const Circle& circle, const Axis3& axis, const Meet& m,
                                            const Context& ctx)
 {
-    const auto attempt = [&](const Circle& candidate, const bool split) {
-        SurfaceSurfaceIntersection local;
-        const CircleSide a = SideOf(p.A, p.ErasedA, p.BoxA, p.B, candidate, axis, p.Slack);
-        const CircleSide b = SideOf(p.B, p.ErasedB, p.BoxB, p.A, candidate, axis, p.Slack);
-        auto status = KeepFittedPieces(local, p, candidate, m, a, b, split, ctx);
-        if (status) {
-            for (auto& branch : local.Branches) {
-                result.Branches.push_back(std::move(branch));
-            }
-        }
-        return status;
-    };
-    auto status = attempt(circle, false);
-    // A different phase can move the sampling grid away from a nearly
-    // singular longitude. Signed axis permutations preserve the circle
-    // exactly; all pcurves and certificates are rebuilt, never transferred.
-    // Restrict this retry to complete plane-sphere sections.
-    const bool planeSphere = (IsPlane(p.A) && IsSphere(p.B)) || (IsSphere(p.A) && IsPlane(p.B));
-    if (status || status.error().GetCode() != ErrorCode::IntersectionFailed || !planeSphere ||
-        m.Tangent ||
-        (IsPlane(p.A) ? p.BoxA.X != Interval::Everything() || p.BoxA.Y != Interval::Everything()
-                      : !WholeChart(p.A, p.BoxA)) ||
-        (IsPlane(p.B) ? p.BoxB.X != Interval::Everything() || p.BoxB.Y != Interval::Everything()
-                      : !WholeChart(p.B, p.BoxB))) {
-        return status;
-    }
-    const std::array<Circle, 3> phases{
-        Circle{circle.Center, circle.Radius, circle.YAxis, -circle.XAxis},
-        Circle{circle.Center, circle.Radius, -circle.XAxis, -circle.YAxis},
-        Circle{circle.Center, circle.Radius, -circle.YAxis, circle.XAxis}};
-    for (const Circle& phase : phases) {
-        auto retry = attempt(phase, true);
-        if (retry) {
-            return retry;
-        }
-        if (retry.error().GetCode() != ErrorCode::IntersectionFailed) {
-            return retry;
-        }
-    }
-    return status;
+    const CircleSide a = SideOf(p.A, p.ErasedA, p.BoxA, p.B, circle, axis, p.Slack);
+    const CircleSide b = SideOf(p.B, p.ErasedB, p.BoxB, p.A, circle, axis, p.Slack);
+    return KeepFittedPieces(result, p, circle, m, a, b, false, ctx);
 }
 
 [[nodiscard]] Result<void> AddCircle(SurfaceSurfaceIntersection& result, const Pair& p,
