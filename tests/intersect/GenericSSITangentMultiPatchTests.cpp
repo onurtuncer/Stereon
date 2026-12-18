@@ -684,3 +684,110 @@ TEST_CASE("multi-patch tangencies outside the declared geometry fail closed",
         CheckRefused(QuarterCircleValley(), Wide(0.0));
     }
 }
+
+// --- A valley along the seam of a closed chart -------------------------------
+
+namespace {
+
+/// The nine poles and weights of the unit circle in four quarter arcs, from
+/// the angle quarter * 90 degrees once around: exact in doubles, the first
+/// and last poles the same, so the chart closes on its seam there.
+struct Ring {
+    std::array<std::array<double, 2>, 9> Poles;
+    std::array<double, 9> Weights;
+};
+
+Ring RingFrom(const std::size_t quarter)
+{
+    constexpr std::array<std::array<double, 2>, 8> cycle{{{1.0, 0.0},
+                                                          {1.0, 1.0},
+                                                          {0.0, 1.0},
+                                                          {-1.0, 1.0},
+                                                          {-1.0, 0.0},
+                                                          {-1.0, -1.0},
+                                                          {0.0, -1.0},
+                                                          {1.0, -1.0}}};
+    Ring r{};
+    for (std::size_t i = 0; i < r.Poles.size(); ++i) {
+        r.Poles.at(i) = cycle.at((2 * quarter + i) % cycle.size());
+        r.Weights.at(i) = i % 2 == 0 ? 1.0 : 0.5 * std::numbers::sqrt2;
+    }
+    return r;
+}
+
+/// Four quarter arcs joined at double knots.
+const std::vector<double> RingKnots{0.0, 0.0, 0.0, 0.25, 0.25, 0.5, 0.5, 0.75, 0.75, 1.0, 1.0, 1.0};
+
+/// The unit cylinder about the x axis, x in [0, 1], a full turn of (y, z)
+/// from the bottom (0, -1): it lies on z = -1 along y = 0, its seam.
+BSplineSurface SeamOnValleyCylinder()
+{
+    const Ring ring = RingFrom(3);
+    std::vector<Point3> poles;
+    std::vector<double> weights;
+    for (std::size_t i = 0; i < ring.Poles.size(); ++i) {
+        for (const double x : {0.0, 1.0}) {
+            const auto [y, z] = ring.Poles.at(i);
+            poles.push_back({x, y, z});
+            weights.push_back(ring.Weights.at(i));
+        }
+    }
+    const std::vector<double> knotsV{0.0, 0.0, 1.0, 1.0};
+    const auto made = Stereon::MakeBSplineSurface(2, 1, RingKnots, knotsV, poles, weights);
+    REQUIRE(made.has_value());
+    return *made;
+}
+
+constexpr double TorusR = 2.0;
+constexpr double Torusr = 0.5;
+
+/// The torus about the z axis, major radius 2 and minor 1/2, a quarter turn
+/// about the axis in u and the whole minor circle in v from its top: it lies
+/// on z = 1/2 along x^2 + y^2 = 4, the seam of its closed v chart. Not a
+/// ruled surface, so the valley is a circle, not a ruling.
+BSplineSurface SeamOnValleyTorus()
+{
+    const CircleArc turn = ArcOf(0.0, Pi / 2.0);
+    const Ring minor = RingFrom(1);
+    std::vector<Point3> poles;
+    std::vector<double> weights;
+    for (std::size_t i = 0; i < 3; ++i) {
+        for (std::size_t j = 0; j < minor.Poles.size(); ++j) {
+            const auto [cx, cy] = turn.Poles.at(i);
+            const auto [rho, z] = minor.Poles.at(j);
+            const double radius = TorusR + Torusr * rho;
+            poles.push_back({radius * cx, radius * cy, Torusr * z});
+            weights.push_back(turn.Weights.at(i) * minor.Weights.at(j));
+        }
+    }
+    const std::vector<double> knotsU{0.0, 0.0, 0.0, 1.0, 1.0, 1.0};
+    const auto made = Stereon::MakeBSplineSurface(2, 2, knotsU, RingKnots, poles, weights);
+    REQUIRE(made.has_value());
+    return *made;
+}
+
+/// The torus's top circle x^2 + y^2 = 4 at z = 1/2, a quarter turn.
+Expected TorusCircle()
+{
+    return {{Point3{TorusR, 0.0, Torusr}, Point3{0.0, TorusR, Torusr}}, [](const Point3& p) {
+                return std::max(std::abs(std::hypot(p.X, p.Y) - TorusR), std::abs(p.Z - Torusr));
+            }};
+}
+
+} // namespace
+
+/// Case 4: the valley lies on the seam of a closed chart of its own surface:
+/// the chart's two ends meet along the valley, each side a different end of
+/// the parameter domain.
+TEST_CASE("a tangency along the seam of its own surface's closed chart",
+          "[intersect][generic][tangent][multipatch][seam]")
+{
+    SECTION("a full turn of the rational cylinder, its seam on the bottom line")
+    {
+        CheckMoved(SeamOnValleyCylinder(), Wide(-1.0), CylinderLine());
+    }
+    SECTION("a quarter of the rational torus, the minor circle's seam on its top circle")
+    {
+        CheckMoved(SeamOnValleyTorus(), Wide(Torusr), TorusCircle());
+    }
+}

@@ -37,6 +37,7 @@ using Stereon::BSplineSurface;
 using Stereon::Context;
 using Stereon::ErrorCode;
 using Stereon::Interval;
+using Stereon::ParameterDirection;
 using Stereon::Point2;
 using Stereon::Point3;
 using Stereon::Surface;
@@ -452,5 +453,118 @@ TEST_CASE("nodes on cuts the proof does not settle fail closed",
     {
         const Box2 bowlLeft{Interval{-0.5, 0.5}, Interval{-0.5, 1.5}};
         failsClosed(Surface{Crossing()}, LeftHalf, Surface{Bowl()}, bowlLeft);
+    }
+}
+
+// --- A node on a cut that is also a knot line or seam ----------------------
+
+namespace {
+
+/// The surface with the knot `value` inserted once along `dir` (Boehm's
+/// algorithm): the same surface, an extra knot line through it.
+BSplineSurface WithKnot(const BSplineSurface& s, const ParameterDirection dir, const double value)
+{
+    const auto inserted = Stereon::InsertKnot(s, dir, value);
+    REQUIRE(inserted.has_value());
+    return *inserted;
+}
+
+/// A full turn of the unit cylinder about x, (y, z) from (1, 0), over x in
+/// [-1, 1]: the nine-pole rational circle, its chart closed on the seam at
+/// angle zero, through the node (0, 1, 0) of CylinderCrossing.
+BSplineSurface LyingFullTurn()
+{
+    const std::array<std::array<double, 2>, 9> circle{{{1.0, 0.0},
+                                                       {1.0, 1.0},
+                                                       {0.0, 1.0},
+                                                       {-1.0, 1.0},
+                                                       {-1.0, 0.0},
+                                                       {-1.0, -1.0},
+                                                       {0.0, -1.0},
+                                                       {1.0, -1.0},
+                                                       {1.0, 0.0}}};
+    const double middle = 0.5 * std::numbers::sqrt2;
+    std::vector<Point3> poles;
+    std::vector<double> weights;
+    for (std::size_t i = 0; i < circle.size(); ++i) {
+        for (const double along : {-1.0, 1.0}) {
+            const auto [c, s] = circle.at(i);
+            poles.push_back(Point3{along, c, s});
+            weights.push_back(i % 2 == 0 ? 1.0 : middle);
+        }
+    }
+    const std::vector<double> knotsU{0.0, 0.0,  0.0,  0.25, 0.25, 0.5,
+                                     0.5, 0.75, 0.75, 1.0,  1.0,  1.0};
+    const std::vector<double> knotsV{0.0, 0.0, 1.0, 1.0};
+    const auto made = Stereon::MakeBSplineSurface(2, 1, knotsU, knotsV, poles, weights);
+    REQUIRE(made.has_value());
+    return *made;
+}
+
+const Box2 UpperTurn{Interval{0.0, 0.5}, Interval{0.0, 1.0}};
+const Box2 LowerTurn{Interval{0.5, 1.0}, Interval{0.0, 1.0}};
+
+} // namespace
+
+/// The cut of the request lies on a knot line through the node: of the cut
+/// surface itself, of the other surface, or of both. Each answer is the same
+/// closed form as the cut without a knot line.
+TEST_CASE("a node on a cut that is also a knot line answers the half-branches inside it",
+          "[intersect][generic][node][cut][knot]")
+{
+    const auto left = [](const Point3& p) { return p.X < 0.5; };
+    const auto right = [](const Point3& p) { return p.X > 0.5; };
+    const auto lower = [](const Point3& p) { return p.Y < 0.5; };
+    const BSplineSurface knottedU = WithKnot(Crossing(), ParameterDirection::U, 0.5);
+    // The bowl runs over [-1/2, 3/2]: its parameter 1/2 is x or y = 1/2.
+    const BSplineSurface bowlU = WithKnot(Bowl(), ParameterDirection::U, 0.5);
+    SECTION("a knot line of the cut surface on the cut")
+    {
+        CheckMoved(knottedU, LeftHalf, Bowl(), Everything, QuadricCrossing(left), {});
+        CheckMoved(knottedU, RightHalf, Bowl(), Everything, QuadricCrossing(right), {});
+    }
+    SECTION("a knot line of the cut surface across the cut, through the node")
+    {
+        const BSplineSurface knottedV = WithKnot(Crossing(), ParameterDirection::V, 0.5);
+        CheckMoved(knottedV, LeftHalf, Bowl(), Everything, QuadricCrossing(left), {});
+        CheckMoved(WithKnot(Crossing(), ParameterDirection::U, 0.5), LowerHalf, Bowl(), Everything,
+                   QuadricCrossing(lower), {});
+    }
+    SECTION("a knot line of the other surface along the cut")
+    {
+        CheckMoved(Crossing(), LeftHalf, bowlU, Everything, QuadricCrossing(left), {});
+    }
+    SECTION("knot lines of both surfaces along the cut")
+    {
+        CheckMoved(knottedU, LeftHalf, bowlU, Everything, QuadricCrossing(left), {});
+    }
+}
+
+/// Rational: the upright cylinder cut at the node's angle on the knot line
+/// between its two arcs; and the node on the seam of the lying cylinder's
+/// full turn, the upright one cut there, or the full turn's request ending
+/// on its own seam.
+TEST_CASE("a node on a cut that is also a rational knot line or a seam answers the "
+          "half-branches inside it",
+          "[intersect][generic][node][cut][knot][seam][rational]")
+{
+    const BSplineSurface upright = Cylinder(ArcOf(Pi / 4.0, 3.0 * Pi / 4.0), false);
+    const BSplineSurface lying = Cylinder(ArcOf(-Pi / 3.0, Pi / 3.0), true);
+    const auto east = [](const Point3& p) { return p.X > 0.0; };
+    SECTION("a rational knot line on the cut, at the node")
+    {
+        CheckMoved(WithKnot(upright, ParameterDirection::U, 0.5), LeftHalf, lying, Everything,
+                   CylinderCrossing(east), {});
+    }
+    SECTION("a cut through the node on the seam of the other surface")
+    {
+        CheckMoved(upright, LeftHalf, LyingFullTurn(), Everything, CylinderCrossing(east), {});
+    }
+    SECTION("a request ending on the surface's own seam, at the node")
+    {
+        CheckMoved(upright, Everything, LyingFullTurn(), UpperTurn,
+                   CylinderCrossing([](const Point3& p) { return p.Z > 0.0; }), {});
+        CheckMoved(upright, Everything, LyingFullTurn(), LowerTurn,
+                   CylinderCrossing([](const Point3& p) { return p.Z < 0.0; }), {});
     }
 }
