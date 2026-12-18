@@ -2,6 +2,8 @@
 
 See the [roadmap and versioning plan](docs/planning/roadmap-and-versioning.md) for the M1 foundation milestone, early persistence staging and downstream release gates. This checklist remains the Phase 0 implementation gate.
 
+For the independent Compiler Explorer engineering and public-library track, see [CE_TODO.md](CE_TODO.md) and [ADR-0064](docs/adr/0064-compiler-explorer-integration.md).
+
 **Goal:** a building, tested skeleton of Stereon with robust predicates, type-erased geometry scaffolding and the Phase 0 ADRs settled.
 **Duration:** ~12 weeks (8–10 with AI-assisted development).
 **Exit gate:** see the [last section](#exit-gate).
