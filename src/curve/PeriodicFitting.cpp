@@ -615,4 +615,13 @@ std::vector<Point3> WrappedPoles(const std::span<const Point3> poles, const int 
     return wrapped;
 }
 
+Result<std::vector<Point3>> PeriodicPolesThrough(const std::span<const Point3> points,
+                                                 const std::span<const double> parameters,
+                                                 const std::span<const double> knots,
+                                                 const int degree)
+{
+    return PolesFrom(PeriodicInterpolatingPoles(points, parameters, knots, degree),
+                     "PeriodicPolesThrough");
+}
+
 } // namespace Stereon::Detail

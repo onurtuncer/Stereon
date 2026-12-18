@@ -2353,10 +2353,20 @@ transition. An inconclusive bound leaves the ordinary patch search in charge.
 
 Arcs join at shared seeds into branches, every free end on a boundary of the
 domains or at a node, where four branches end. Each transverse arc is marched by Newton's method on :math:`S_A = S_B` and
-:math:`L \cdot S_A = s`, halving chords until they hold, and the polylines in
-space and on both surfaces are certified by ``CertifyDeviation``, tightened
-until they pass. They are polylines because a fitted cubic pcurve can leave a
-surface's domain.
+:math:`L \cdot S_A = s`, halving chords until they hold. The samples are
+interpolated by cubic B-splines in space and on both surfaces, on one
+chord-length parameter and one knot vector: clamped and :math:`C^2` for an
+open branch, its ends the end samples exactly, so that a node or a boundary
+point is shared bit for bit by the branches that meet there; periodic and
+:math:`C^2` across the closure for a loop that no seam cuts. A pcurve's poles
+are clamped into the surface's domain, so the pcurve stays in it by the
+convex hull property. The fit is a construction, not a proof: the three
+curves are certified by ``CertifyDeviation`` against both surfaces over the
+whole range (ADR-0009 section 4), within the resolution (a tangency along a
+curve within its declared tolerance), and the samples are
+tightened until they pass (``tests/intersect/GenericSSIFittedTests.cpp``
+checks every branch against Newton projections onto both surfaces and onto
+the intersection).
 
 Whatever cannot be settled fails: an isolated touch or a tangency along a
 curve outside the cases above, a branch point not proved a transverse node (a
