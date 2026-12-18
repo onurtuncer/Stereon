@@ -25,21 +25,50 @@ Stereon
    *Open documentation tasks* below. The design decisions are recorded as
    ADRs in `docs/adr <https://github.com/onurtuncer/Stereon/tree/main/docs/adr>`_.
 
+The manual follows the Diátaxis framework (ADR-0062). **Tutorials** teach
+by doing, **How-to guides** give the steps of one task, **Reference** lists
+the facts to look up, and **Explanation** says how the kernel works and why.
+New to Stereon? Read :doc:`intro`, then start with the tutorials.
+
 .. toctree::
    :maxdepth: 2
-   :caption: Getting started
+   :caption: Tutorials
 
-   intro
+   tutorials/index
+
+.. toctree::
+   :maxdepth: 2
+   :caption: How-to guides
+
+   how-to/index
    building
    examples
+   debugging
+   how-to/run-verification
+   how-to/reproduce-benchmarks
 
 .. toctree::
    :maxdepth: 2
-   :caption: Kernel guide
+   :caption: Reference
 
+   api
+   algorithms/index
+   python
+   reference/build-configuration
+   reference/error-codes
+   reference/native-file-format
+   reference/topology-operators
+   references
+
+.. toctree::
+   :maxdepth: 2
+   :caption: Explanation
+
+   intro
    architecture
    tolerances
    predicates
+   errors
    geometry
    analytic
    nurbs
@@ -49,25 +78,14 @@ Stereon
    fitting
    properties
    sensitivity
-   performance
    topology
    intersection
    modeling
    imprinting
    meshing
    data_exchange
-   errors
-
-.. toctree::
-   :maxdepth: 2
-   :caption: Reference
-
-   python
-   api
-   algorithms/index
    testing
-   debugging
-   references
+   performance
 
 Planning
 --------

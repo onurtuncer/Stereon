@@ -306,6 +306,8 @@ Each point of a converted conic satisfies the equation up to rounding.
 largest coefficient, measures that independently of the scaling, and the
 tests check it along every converted conic.
 
+.. _howto-iges-conic:
+
 From the entity to a trimmed curve
 ----------------------------------
 

@@ -76,3 +76,4 @@ Open questions that have to be researched before they can be decided live in [`d
 | [0058](0058-public-geometric-api-ergonomics.md) | Ergonomics of public geometric operations | 2 | Proposed |
 | [0059](0059-sdk-distribution-channels-and-release-rollout.md) | SDK distribution channels and release rollout | Release 0.5.0 to 1.0.0 | Proposed |
 | [0060](0060-equivalent-intersection-benchmarks.md) | Equivalent intersection workloads and assurance-aware benchmarks | 2 (v0.2), staged | Proposed |
+| [0062](0062-diataxis-documentation-structure.md) | Diátaxis as the structure of the user manual | 0 | Proposed |
