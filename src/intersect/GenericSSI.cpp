@@ -2310,6 +2310,7 @@ struct Columns {
     std::vector<Point3> OnB;
 };
 
+/// The first `count` samples as columns.
 [[nodiscard]] Columns ColumnsOf(const std::vector<Sample>& samples, const std::size_t count)
 {
     Columns c;

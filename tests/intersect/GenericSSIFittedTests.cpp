@@ -140,6 +140,7 @@ BSplineSurface Oblique()
     return Sheet(Point3{-1.5, 0.1 - 0.45 - 0.3, -1.5}, Vec3{3.0, 0.9, 0.0}, Vec3{0.0, 0.6, 3.0});
 }
 
+/// The B-spline surface's parameter domain.
 [[nodiscard]] Box2 DomainOf(const Surface& s)
 {
     const BSplineSurface* spline = s.Target<BSplineSurface>();
@@ -147,6 +148,7 @@ BSplineSurface Oblique()
     return Domain(*spline);
 }
 
+/// The point moved into the box, coordinate by coordinate.
 [[nodiscard]] Point2 ClampedInto(const Point2& p, const Box2& box)
 {
     return {std::clamp(p.X, box.X.GetLower(), box.X.GetUpper()),
@@ -385,6 +387,7 @@ std::vector<SurfaceSurfaceIntersection> BothWays(const Surface& a, const Surface
 
 } // namespace
 
+/// A closed transverse branch: a periodic C^2 cubic on its closed form.
 TEST_CASE("a transverse generic SSI loop is a certified periodic cubic",
           "[intersect][generic][fitted]")
 {
@@ -402,6 +405,7 @@ TEST_CASE("a transverse generic SSI loop is a certified periodic cubic",
     }
 }
 
+/// MR: knot insertion leaves the fitted branch on the same closed form.
 TEST_CASE("a fitted SSI branch is the same across inserted knot lines",
           "[intersect][generic][fitted][knot]")
 {
@@ -417,6 +421,7 @@ TEST_CASE("a fitted SSI branch is the same across inserted knot lines",
     }
 }
 
+/// A near-tangent transverse loop is still a certified C^2 cubic.
 TEST_CASE("a small loop near the paraboloid's bottom is a certified cubic",
           "[intersect][generic][fitted][near-tangent]")
 {
@@ -426,6 +431,7 @@ TEST_CASE("a small loop near the paraboloid's bottom is a certified cubic",
     BothWays(Surface{Flat(h)}, Surface{Paraboloid()}, 1);
 }
 
+/// Fitted half-branches share their node's point exactly.
 TEST_CASE("open fitted branches end exactly where their nodes are",
           "[intersect][generic][fitted][node]")
 {
@@ -457,6 +463,7 @@ TEST_CASE("open fitted branches end exactly where their nodes are",
     }
 }
 
+/// A rational surface, its seam and double knots: fitted cubic pieces.
 TEST_CASE("a rational cylinder's section across its seam is fitted on both sides",
           "[intersect][generic][fitted][seam][rational]")
 {
@@ -487,6 +494,7 @@ TEST_CASE("a rational cylinder's section across its seam is fitted on both sides
     }
 }
 
+/// A fitted branch moved back from about the origin stays certified.
 TEST_CASE("a fitted branch far from the origin keeps its certificate",
           "[intersect][generic][fitted][translation]")
 {
