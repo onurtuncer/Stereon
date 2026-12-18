@@ -697,6 +697,8 @@ struct Ring {
     std::array<double, 9> Weights;
 };
 
+/// The unit circle as a Ring whose seam sits at the angle quarter * 90
+/// degrees.
 Ring RingFrom(const std::size_t quarter)
 {
     constexpr std::array<std::array<double, 2>, 8> cycle{{{1.0, 0.0},
