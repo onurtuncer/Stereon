@@ -2879,6 +2879,88 @@ Assembled(const Findings& found, const Marcher& marcher, const Box2& domainA, co
     return i == 0 ? p.X : (i == 1 ? p.Y : p.Z);
 }
 
+/// Verify a proposed unrefined polynomial control line by exact forward
+/// Boehm insertion. No rounded knot-removal tolerance is accepted.
+[[nodiscard]] bool ExactMidpointLine(const std::vector<Point3>& line,
+                                     const std::vector<Point3>& coarse,
+                                     std::vector<double> knots, const std::size_t degree)
+{
+    const std::size_t count = line.size() - coarse.size();
+    for (std::size_t coordinate = 0; coordinate < 3; ++coordinate) {
+        std::vector<ReducedScalar> values;
+        for (const Point3& pole : coarse) {
+            values.push_back(SeamExactOffset(pole, Point3{})[coordinate]);
+        }
+        auto refinedKnots = knots;
+        for (std::size_t k = 0; k < count; ++k) {
+            values = ReducedInsert(values, refinedKnots, degree);
+            refinedKnots.insert(std::ranges::upper_bound(refinedKnots, 0.5), 0.5);
+        }
+        for (std::size_t k = 0; k < line.size(); ++k) {
+            if (!Difference(values[k], SeamExactOffset(line[k], Point3{})[coordinate]).IsZero()) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+/// Remove a representational midpoint from a degree-one or degree-two
+/// polynomial chart, only if every stored control line is exactly recovered.
+[[nodiscard]] std::optional<BSplineSurface> WithoutMidpoint(const BSplineSurface& s,
+                                                           const bool alongU)
+{
+    const int d = alongU ? s.DegreeU : s.DegreeV;
+    const auto& knots = alongU ? s.KnotsU : s.KnotsV;
+    if ((d != 1 && d != 2) || !s.Weights.empty() || !ReducedKnots(knots, d) ||
+        std::ranges::count(knots, 0.5) == 0 || !ReducedExactDomain(s, s)) {
+        return std::nullopt;
+    }
+    const auto degree = static_cast<std::size_t>(d);
+    const auto nu = PoleCountU(s);
+    const auto nv = PoleCountV(s);
+    const auto count = alongU ? nv : nu;
+    const auto length = alongU ? nu : nv;
+    std::vector<double> coarseKnots(degree + 1, 0.0);
+    coarseKnots.insert(coarseKnots.end(), degree + 1, 1.0);
+    const std::size_t newNv = alongU ? nv : degree + 1;
+    std::vector<Point3> poles(count * (degree + 1));
+    for (std::size_t j = 0; j < count; ++j) {
+        std::vector<Point3> line;
+        for (std::size_t k = 0; k < length; ++k) {
+            line.push_back(s.Poles[alongU ? k * nv + j : j * nv + k]);
+        }
+        std::vector<Point3> coarse{line.front()};
+        if (degree == 2) {
+            // The first inserted pole is (P0 + P1)/2. A rounded inverse
+            // is merely a proposal; exact forward verification decides.
+            const Point3& a = line.front();
+            const Point3& b = line[1];
+            coarse.push_back({std::fma(2.0, b.X, -a.X), std::fma(2.0, b.Y, -a.Y),
+                              std::fma(2.0, b.Z, -a.Z)});
+        }
+        coarse.push_back(line.back());
+        if (!ExactMidpointLine(line, coarse, coarseKnots, degree)) {
+            return std::nullopt;
+        }
+        for (std::size_t k = 0; k < coarse.size(); ++k) {
+            poles[alongU ? k * newNv + j : j * newNv + k] = coarse[k];
+        }
+    }
+    BSplineSurface result = s;
+    result.Poles = std::move(poles);
+    (alongU ? result.KnotsU : result.KnotsV) = std::move(coarseKnots);
+    return ValidNet(result) ? std::optional<BSplineSurface>{std::move(result)} : std::nullopt;
+}
+
+/// Strip only certified representation-only midpoint knots.
+[[nodiscard]] std::optional<BSplineSurface> UnrefinedForCut(const BSplineSurface& s)
+{
+    auto u = WithoutMidpoint(s, true);
+    auto v = WithoutMidpoint(u ? *u : s, false);
+    return v ? std::move(v) : std::move(u);
+}
+
 /// Whether every pole of both surfaces moves by -by along axis i exactly.
 [[nodiscard]] bool MovesExactly(const BSplineSurface& a, const BSplineSurface& b,
                                 const std::size_t i, const double by)
@@ -2951,6 +3033,22 @@ struct ShiftedSearch {
     return ShiftedSearch{std::move(pairs), shift, std::move(onA), std::move(onB)};
 }
 
+/// Search and assemble on the supplied parameter-identical chart.
+[[nodiscard]] Result<SurfaceSurfaceIntersection>
+SearchAndAssemble(const BSplineSurface& sa, const Box2& domainA, const BSplineSurface& sb,
+                  const Box2& domainB, const double tolerance, const Context& ctx)
+{
+    STEREON_TRY(ShiftedSearch search, SearchAbout(sa, domainA, sb, domainB));
+    const SearchSettings settings{tolerance, 0x1p-7 * ctx.GetResolution(), &search.OnA,
+                                  &search.OnB};
+    STEREON_TRY(Findings found, SearchPairs(std::move(search.Pairs), settings));
+    const Surface localA{Moved(sa, search.Shift)};
+    const Surface localB{Moved(sb, search.Shift)};
+    const Marcher marcher{localA, localB, search.Shift, 0.25 * ctx.GetResolution(), tolerance};
+    return Assembled(found, marcher, SearchedDomain(sa, domainA), SearchedDomain(sb, domainB),
+                     settings, ctx);
+}
+
 } // namespace
 
 using SSIResult = Result<SurfaceSurfaceIntersection>;
@@ -2969,15 +3067,24 @@ SSIResult NurbsHull(const Surface& a, const Box2& domainA, const Surface& b, con
     if (auto special = SpecialSSI(a, domainA, b, domainB, *sa, *sb, tolerance, ctx)) {
         return std::move(*special);
     }
-    STEREON_TRY(ShiftedSearch search, SearchAbout(*sa, domainA, *sb, domainB));
-    const SearchSettings settings{tolerance, 0x1p-7 * ctx.GetResolution(), &search.OnA,
-                                  &search.OnB};
-    STEREON_TRY(Findings found, SearchPairs(std::move(search.Pairs), settings));
-    const Surface localA{Moved(*sa, search.Shift)};
-    const Surface localB{Moved(*sb, search.Shift)};
-    const Marcher marcher{localA, localB, search.Shift, 0.25 * ctx.GetResolution(), tolerance};
-    return Assembled(found, marcher, SearchedDomain(*sa, domainA), SearchedDomain(*sb, domainB),
-                     settings, ctx);
+    auto result = SearchAndAssemble(*sa, domainA, *sb, domainB, tolerance, ctx);
+    if (result || result.error().GetCode() != ErrorCode::IntersectionFailed ||
+        (SearchedDomain(*sa, domainA) == Domain(*sa) &&
+         SearchedDomain(*sb, domainB) == Domain(*sb))) {
+        return result;
+    }
+    // On a requested cut, a redundant midpoint can hide the node from a
+    // single-cell proof. Retry only with exactly identical polynomial maps.
+    const auto ua = UnrefinedForCut(*sa);
+    const auto ub = UnrefinedForCut(*sb);
+    if (ua || ub) {
+        auto retry = SearchAndAssemble(ua ? *ua : *sa, domainA, ub ? *ub : *sb, domainB,
+                                       tolerance, ctx);
+        if (retry) {
+            return retry;
+        }
+    }
+    return result;
 }
 
 } // namespace Stereon::Detail
