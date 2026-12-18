@@ -138,6 +138,10 @@ vjp(x̄) = Jᵀ · x̄
 
 Each stage declares its supported operations and products. Existing operations are classified `NotSupported` while they are brought into compliance; no claim of complete kernel differentiability is made.
 
+### 10. Permanent release qualification
+
+[ADR-0061](0061-permanent-ad-release-gate.md) makes AD compatibility a mandatory, cumulative release gate from v0.2 onward. Its acceptance does not imply acceptance of every proposed stage of this ADR or complete differentiability of all operations.
+
 ## Consequences
 
 - Geometry operations can take part in CAD-to-analysis optimisation without a later redesign of their inputs and outputs.
