@@ -16,7 +16,7 @@ starts with what the library is for and where to begin, then shows how its
 types fit together and how its module is divided, and ends with the full
 reference, generated from the source comments.
 
-The chapters of the *Kernel guide* explain the mathematics and the design
+The *Explanation* chapters give the mathematics and the design
 decisions; this part answers "what is it called, what does it take, and
 what does it return". Each library page links to the chapters behind it.
 

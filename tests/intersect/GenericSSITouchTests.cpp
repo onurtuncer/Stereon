@@ -931,3 +931,173 @@ TEST_CASE("rank-zero nonisolated zero sets cannot become one point",
         }
     }
 }
+
+namespace {
+
+/// Independent dyadic Bernstein fixtures for the remaining singularities.
+/// The quartic is positive definite, the cubic factors into three lines,
+/// the cusp is y^2=2x^3, and the mixed node has a repeated line factor.
+enum class HigherKind { Quartic, Triple, Cusp, Mixed };
+
+/// Construct exact dyadic Bernstein fixtures for the supported singularity classes.
+BSplineSurface HigherGraph(const HigherKind kind)
+{
+    constexpr std::array<double, 3> l2{-0.5, 0.0, 0.5};
+    constexpr std::array<double, 3> q2{0.25, -0.25, 0.25};
+    constexpr std::array<double, 5> q4{0.75, 0.0, -0.25, 0.0, 0.75};
+    constexpr std::array<double, 5> c4{-0.125, 0.0625, 0.0, -0.0625, 0.125};
+    constexpr std::array<double, 5> f4{0.0625, -0.0625, 0.0625, -0.0625, 0.0625};
+    const int du = kind == HigherKind::Quartic || kind == HigherKind::Cusp ? 4 : 2;
+    const int dv = kind == HigherKind::Quartic ? 4 : 2;
+    const auto height = [&](std::size_t i, std::size_t j) {
+        switch (kind) {
+        case HigherKind::Quartic:
+            return f4[i] + f4[j] + q4[i] * q4[j];
+        case HigherKind::Triple:
+            return q2[i] * l2[j] - l2[i] * q2[j];
+        case HigherKind::Cusp:
+            return q2[j] - 2.0 * c4[i];
+        case HigherKind::Mixed:
+            return q2[i] * l2[j];
+        }
+        return 0.0;
+    };
+    std::vector<Point3> poles;
+    for (std::size_t i = 0; i <= static_cast<std::size_t>(du); ++i) {
+        for (std::size_t j = 0; j <= static_cast<std::size_t>(dv); ++j) {
+            const double z = height(i, j);
+            poles.push_back({static_cast<double>(i) / du, static_cast<double>(j) / dv, z});
+        }
+    }
+    std::vector<double> u(static_cast<std::size_t>(du + 1), 0.0);
+    u.insert(u.end(), static_cast<std::size_t>(du + 1), 1.0);
+    std::vector<double> v(static_cast<std::size_t>(dv + 1), 0.0);
+    v.insert(v.end(), static_cast<std::size_t>(dv + 1), 1.0);
+    const auto made = Stereon::MakeBSplineSurface(du, dv, u, v, poles, {});
+    REQUIRE(made.has_value());
+    return *made;
+}
+
+/// Evaluate the independent canonical implicit polynomial at a spatial witness.
+double HigherResidual(const HigherKind kind, const Point3& p)
+{
+    const double x = p.X - 0.5;
+    const double y = p.Y - 0.5;
+    switch (kind) {
+    case HigherKind::Triple:
+        return x * y * (x - y);
+    case HigherKind::Cusp:
+        return y * y - 2.0 * x * x * x;
+    case HigherKind::Mixed:
+        return x * x * y;
+    default:
+        return x * x * x * x + y * y * y * y + 9.0 * x * x * y * y;
+    }
+}
+
+/// Enumerate the expected distinct boundary endpoints of the canonical branches.
+std::vector<Point3> HigherEnds(const HigherKind kind)
+{
+    if (kind == HigherKind::Cusp) {
+        return {{1, 0, 0}, {1, 1, 0}};
+    }
+    std::vector<Point3> ends{{0, 0.5, 0}, {1, 0.5, 0}, {0.5, 0, 0}, {0.5, 1, 0}};
+    if (kind == HigherKind::Triple) {
+        ends.insert(ends.end(), {{0, 0, 0}, {1, 1, 0}});
+    }
+    return ends;
+}
+
+/// Verify every distinct external endpoint and every half-branch's common
+/// singular endpoint, its contact type and the original pcurve witnesses.
+void CheckHigherGraph(const HigherKind kind, const BSplineSurface& graph,
+                      const BSplineSurface& plane)
+{
+    const Surface a{graph};
+    const Surface b{plane};
+    const auto ends = HigherEnds(kind);
+    const double eps = 8.0 * ctx.GetResolution();
+    for (const bool swapped : {false, true}) {
+        const Surface& first = swapped ? b : a;
+        const Surface& second = swapped ? a : b;
+        const auto all = Box2::Everything();
+        const auto r = Intersect(first, all, second, all, tolerance, ctx);
+        INFO(IntersectTest::ErrorText(r));
+        REQUIRE(r.has_value());
+        REQUIRE(r->Points.empty());
+        REQUIRE(r->Overlaps.empty());
+        REQUIRE(r->Branches.size() == ends.size());
+        std::vector<std::size_t> hits(ends.size(), 0);
+        std::size_t tangencies = 0;
+        for (const auto& branch : r->Branches) {
+            REQUIRE(branch.Bound <= ctx.GetResolution());
+            const double lo = branch.Range.GetLower();
+            const double hi = branch.Range.GetUpper();
+            const auto p = Eval(branch.Curve3d, lo);
+            const auto q = Eval(branch.Curve3d, hi);
+            const bool fromNode = Distance(p, BowlBottom) <= eps;
+            REQUIRE(fromNode != (Distance(q, BowlBottom) <= eps));
+            const Point3 end = fromNode ? q : p;
+            const auto matches = [&](const Point3& e) { return Distance(e, end) <= eps; };
+            const auto it = std::ranges::find_if(ends, matches);
+            REQUIRE(it != ends.end());
+            ++hits[static_cast<std::size_t>(it - ends.begin())];
+            const bool tangent = kind == HigherKind::Mixed && std::abs(end.X - 0.5) <= eps;
+            const auto contact =
+                tangent ? Stereon::ContactType::Tangential : Stereon::ContactType::Crossing;
+            REQUIRE(branch.Contact == contact);
+            tangencies += tangent ? 1U : 0U;
+            for (const double fraction : {0.0, 0.25, 0.5, 0.75, 1.0}) {
+                const double t = lo + fraction * (hi - lo);
+                const auto at = Eval(branch.Curve3d, t);
+                REQUIRE(std::abs(HigherResidual(kind, at)) <= eps);
+                REQUIRE(std::abs(at.Z) <= eps);
+                REQUIRE(Distance(Eval(first, Eval(branch.OnA, t)), at) <= eps);
+                REQUIRE(Distance(Eval(second, Eval(branch.OnB, t)), at) <= eps);
+            }
+        }
+        REQUIRE(std::ranges::all_of(hits, [](std::size_t n) { return n == 1; }));
+        REQUIRE(tangencies == (kind == HigherKind::Mixed ? 2U : 0U));
+    }
+}
+
+} // namespace
+
+/// A positive binary quartic has only its center as a zero, including under chart changes.
+TEST_CASE("rank-zero positive binary quartic has one isolated contact",
+          "[intersect][generic][touch][higher-order]")
+{
+    const auto bowl = HigherGraph(HigherKind::Quartic);
+    CheckMoved(bowl, Wide(0.0), BowlBottom, {});
+    CheckMoved(Transposed(ReversedU(bowl)), Wide(0.0), BowlBottom, {8.0, {16, -32, 8}});
+    const auto refined = WithKnots(bowl, {0.5}, {0.5});
+    const auto cover = WithKnots(Wide(0.0), {0.5}, {0.5});
+    CheckMoved(refined, cover, BowlBottom, {});
+}
+
+/// The three distinct linear factors yield six half-branches incident at the shared node.
+TEST_CASE("a triple transverse node has six distinct incident half-branches",
+          "[intersect][generic][node][higher-order]")
+{
+    const auto graph = HigherGraph(HigherKind::Triple);
+    CheckHigherGraph(HigherKind::Triple, graph, Wide(0.0));
+    CheckHigherGraph(HigherKind::Triple, Transposed(ReversedU(graph)), Wide(0.0));
+}
+
+/// The semicubical cusp has two half-branches and two distinct boundary endpoints.
+TEST_CASE("a semicubical cusp has two half-branches ending at its singularity",
+          "[intersect][generic][node][higher-order]")
+{
+    const auto graph = HigherGraph(HigherKind::Cusp);
+    CheckHigherGraph(HigherKind::Cusp, graph, Wide(0.0));
+    CheckHigherGraph(HigherKind::Cusp, Transposed(ReversedU(graph)), Wide(0.0));
+}
+
+/// The repeated linear factor produces tangent branches while the simple factor crosses.
+TEST_CASE("a mixed repeated-factor node has two tangent and two crossing half-branches",
+          "[intersect][generic][node][higher-order]")
+{
+    const auto graph = HigherGraph(HigherKind::Mixed);
+    CheckHigherGraph(HigherKind::Mixed, graph, Wide(0.0));
+    CheckHigherGraph(HigherKind::Mixed, Transposed(ReversedU(graph)), Wide(0.0));
+}

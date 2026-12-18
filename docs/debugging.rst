@@ -14,6 +14,8 @@ debugger that shows raw members: a handle is a bare integer, a ``Curve`` is
 pointers. ADR-0004 therefore makes pretty-printers part of the design, and
 ``tools/debugger/`` provides them for GDB and LLDB.
 
+.. _howto-debugger-printers:
+
 Loading the printers
 --------------------
 
@@ -109,6 +111,8 @@ violations print the function and the problem the same way. A breakpoint on
 ADR-0023 records what an operation was called with, so a failure can be
 replayed in isolation.
 
+.. _howto-dumps:
+
 Dumps
 -----
 
@@ -152,6 +156,8 @@ serves display only and never reaches modelling code. B-spline polylines
 pass through every distinct knot. Unbounded geometry is drawn over a range
 that the caller supplies.
 
+.. _howto-stn-dump:
+
 stn-dump
 --------
 
@@ -167,6 +173,8 @@ line, so two versions of a file diff line by line:
    diff before.json after.json
 
 It is built with the kernel unless ``STEREON_BUILD_TOOLS=OFF``.
+
+.. _howto-debug-viewer:
 
 The debug viewer
 ----------------

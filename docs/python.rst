@@ -29,6 +29,8 @@ That is all it exports so far. The bindings of the geometry, topology and
 operation APIs are planned, following the rules below; until they exist,
 Stereon is used from C++.
 
+.. _howto-python-module:
+
 Building and importing
 ----------------------
 

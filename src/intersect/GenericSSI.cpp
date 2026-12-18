@@ -1612,6 +1612,7 @@ struct Placed {
 #include "TangentBranch.hpp"
 #include "TouchPoint.hpp"
 #include "NodeOnCut.hpp"
+#include "CutSeamNode.hpp"
 // clang-format on
 
 namespace Stereon::Detail {
@@ -1628,8 +1629,8 @@ namespace {
                                   std::vector<PatchPair>& stack)
 {
     if (SettleNode(pair, s, found, stack) || SettleSeamNode(pair, s, found, stack) ||
-        SettleCutNode(pair, s, found, stack) || SettleTangent(pair, s, found, stack) ||
-        SettleTouchPoint(pair, s, found, stack)) {
+        SettleCutNode(pair, s, found, stack) || SettleCutSeamNode(pair, s, found, stack) ||
+        SettleTangent(pair, s, found, stack) || SettleTouchPoint(pair, s, found, stack)) {
         return Settled::Done;
     }
     return Settled::Cut;
@@ -2838,6 +2839,27 @@ CollapsedPoleContact(const BSplineSurface& s, const Box2& requested, const BSpli
 // Shares the higher-order polynomial reconstruction helpers.
 #include "TripleNode.hpp"
 
+// Shares exact reconstruction and affine-node proofs.
+#include "CuspNode.hpp"
+
+// Shares the exact reduced polynomial and affine-cover machinery.
+#include "HigherOrderSSI.hpp"
+
+/// Higher-order point certificates, tried in both operand orders.
+[[nodiscard]] std::optional<IntersectionPoint>
+HigherPointInEitherOrder(const BSplineSurface& a, const Box2& domainA, const BSplineSurface& b,
+                         const Box2& domainB, const double tolerance, const Context& ctx)
+{
+    if (auto point = HigherIsolated(a, domainA, b, domainB, tolerance, ctx)) {
+        return point;
+    }
+    auto point = HigherIsolated(b, domainB, a, domainA, tolerance, ctx);
+    if (point) {
+        std::swap(point->OnA, point->OnB);
+    }
+    return point;
+}
+
 /// Try the point certificates in both operand orders.
 [[nodiscard]] std::optional<IntersectionPoint>
 SupportPointInEitherOrder(const BSplineSurface& a, const Box2& domainA, const BSplineSurface& b,
@@ -2865,7 +2887,22 @@ SupportPointInEitherOrder(const BSplineSurface& a, const Box2& domainA, const BS
     if (higherOrder) {
         std::swap(higherOrder->OnA, higherOrder->OnB);
     }
-    return higherOrder;
+    return higherOrder ? higherOrder
+                       : HigherPointInEitherOrder(a, domainA, b, domainB, tolerance, ctx);
+}
+
+/// Higher-order graphs have their own complete factorization and
+/// all-or-nothing native branch certification.
+[[nodiscard]] std::optional<SurfaceSurfaceIntersection>
+HigherGraphInEitherOrder(const BSplineSurface& a, const Box2& domainA, const BSplineSurface& b,
+                         const Box2& domainB, const Context& ctx)
+{
+    if (auto graph = HigherGraph(a, domainA, b, domainB, ctx)) {
+        return graph;
+    }
+    auto graph = HigherGraph(b, domainB, a, domainA, ctx);
+    return graph ? std::optional<SurfaceSurfaceIntersection>{Swapped(std::move(*graph))}
+                 : std::nullopt;
 }
 
 /// The singular cases with a global certificate bypass generic tracing.
@@ -2892,7 +2929,10 @@ SpecialSSI(const Surface& a, const Box2& domainA, const Surface& b, const Box2& 
         result.Points.push_back(*pole);
         return result;
     }
-    return TripleInEitherOrder(sa, domainA, sb, domainB, ctx);
+    if (auto node = HigherOrderNodes(sa, domainA, sb, domainB, ctx)) {
+        return node;
+    }
+    return HigherGraphInEitherOrder(sa, domainA, sb, domainB, ctx);
 }
 
 [[nodiscard]] Result<std::vector<PatchPair>> AllPairs(const std::vector<Patch>& a,

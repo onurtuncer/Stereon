@@ -1124,3 +1124,140 @@ TEST_CASE("a perturbed triple node cannot retain the false central vertex",
         }
     }
 }
+
+namespace {
+
+/// Exact graph of y^2-x^3 in centered coordinates x=2u-1, y=2v-1.
+/// The physical chart is (3u,2v), avoiding rounded thirds in the poles.
+BSplineSurface CuspGraph(const double offset = 0.0)
+{
+    constexpr std::array<double, 4> cube{-1.0, 1.0, -1.0, 1.0};
+    constexpr std::array<double, 3> square{1.0, -1.0, 1.0};
+    std::vector<Point3> poles;
+    for (std::size_t i = 0; i < cube.size(); ++i) {
+        for (std::size_t j = 0; j < square.size(); ++j) {
+            const double z = square[j] - cube[i] + offset;
+            poles.push_back({static_cast<double>(i), static_cast<double>(j), z});
+        }
+    }
+    const std::vector<double> u{0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0};
+    const std::vector<double> v{0.0, 0.0, 0.0, 1.0, 1.0, 1.0};
+    const auto made = Stereon::MakeBSplineSurface(3, 2, u, v, poles, {});
+    REQUIRE(made.has_value());
+    return *made;
+}
+
+/// Construct an affine cover extending beyond the cusp graph.
+BSplineSurface CuspCover()
+{
+    const auto expand = [](Point3 p) { return Point3{5.0 * p.X - 1.0, 4.0 * p.Y - 1.0, p.Z}; };
+    return Mapped(Flat(0.0), expand);
+}
+
+/// Two half-branches ending at the cusp and opposite boundary corners.
+/// Verify the analytic locus, all endpoints, both witnesses and connectivity.
+void CheckCusp(const Stereon::SurfaceSurfaceIntersection& r, const Surface& a, const Surface& b,
+               const Motion& motion, const double resolution)
+{
+    const Point3 node{1.5, 1.0, 0.0};
+    const std::array<Point3, 2> ends{{{3.0, 0.0, 0.0}, {3.0, 2.0, 0.0}}};
+    std::array<bool, 2> matched{};
+    const double reach = 4.0 * resolution / motion.Scale;
+    REQUIRE(r.Points.empty());
+    REQUIRE(r.Overlaps.empty());
+    REQUIRE(r.Branches.size() == ends.size());
+    REQUIRE(IntersectTest::ConnectivityOf(r, 1e-9 * motion.Scale).Curves == 1);
+    for (const auto& branch : r.Branches) {
+        REQUIRE(branch.IsCertified());
+        REQUIRE(branch.Bound <= resolution);
+        REQUIRE(branch.Contact == Stereon::ContactType::Crossing);
+        REQUIRE(IntersectTest::PcurveDeviation(branch, a, b, 64) <=
+                branch.Bound + 1e-12 * motion.Scale);
+        Point3 first = motion.Back(Eval(branch.Curve3d, branch.Range.GetLower()));
+        Point3 last = motion.Back(Eval(branch.Curve3d, branch.Range.GetUpper()));
+        if (Distance(last, node) < Distance(first, node)) {
+            std::swap(first, last);
+        }
+        REQUIRE(Distance(first, node) <= reach);
+        bool found = false;
+        for (std::size_t i = 0; i < ends.size(); ++i) {
+            if (!matched[i] && Distance(last, ends[i]) <= reach) {
+                matched[i] = found = true;
+                break;
+            }
+        }
+        REQUIRE(found);
+        for (double t : IntersectTest::SamplesOf(branch.Range, 64)) {
+            const auto p = motion.Back(Eval(branch.Curve3d, t));
+            const double x = 2.0 * p.X / 3.0 - 1.0;
+            const double y = p.Y - 1.0;
+            REQUIRE(x >= -reach);
+            REQUIRE(std::abs(p.Z) <= reach);
+            REQUIRE(std::abs(y * y - x * x * x) <= 8.0 * reach);
+        }
+    }
+}
+
+/// Verify the cusp oracle after motion and in both operand orders.
+void CheckCuspMoved(const BSplineSurface& graph, const BSplineSurface& cover, const Motion& motion)
+{
+    const auto move = [&](const Point3& p) { return motion.Forward(p); };
+    const Surface a{Mapped(graph, move)};
+    const Surface b{Mapped(cover, move)};
+    const Context scaled = Scaled(motion.Scale);
+    for (const bool swapped : {false, true}) {
+        const auto& s = swapped ? b : a;
+        const auto& c = swapped ? a : b;
+        const auto result = Intersect(s, Box2::Everything(), c, Box2::Everything(),
+                                      tolerance * motion.Scale, scaled);
+        INFO(IntersectTest::ErrorText(result));
+        REQUIRE(result.has_value());
+        CheckCusp(*result, s, c, motion, scaled.GetResolution());
+    }
+}
+
+} // namespace
+
+/// The exact semicubical cusp must have two certified incident half-branches.
+TEST_CASE("an exact semicubical cusp has two certified incident half branches",
+          "[intersect][generic][node][higher-order][cusp]")
+{
+    CheckCuspMoved(CuspGraph(), CuspCover(), {});
+}
+
+/// Check chart transformations and exact knot refinement against the same oracle.
+TEST_CASE("semicubical cusps survive chart transformations and refinement",
+          "[intersect][generic][node][higher-order][cusp][metamorphic]")
+{
+    const auto s = CuspGraph();
+    const auto p = CuspCover();
+    CheckCuspMoved(Transposed(ReversedU(s)), p, {});
+    CheckCuspMoved(s, Transposed(p), {8.0, {16.0, -32.0, 8.0}});
+    CheckCuspMoved(TripleRefined(s), TripleRefined(p), {});
+}
+
+/// A nonzero perturbation must not retain the former singular endpoint.
+TEST_CASE("a nonzero cusp offset cannot retain the false singular endpoint",
+          "[intersect][generic][node][higher-order][cusp][near-event]")
+{
+    const Surface s{CuspGraph(0.015625)};
+    const Surface p{CuspCover()};
+    for (const bool swapped : {false, true}) {
+        const auto& a = swapped ? p : s;
+        const auto& b = swapped ? s : p;
+        const auto r = Intersect(a, Box2::Everything(), b, Box2::Everything(), tolerance, ctx);
+        if (!r) {
+            REQUIRE(r.error().GetCode() == ErrorCode::IntersectionFailed);
+            continue;
+        }
+        REQUIRE(r->Points.empty());
+        REQUIRE(r->Overlaps.empty());
+        REQUIRE_FALSE(r->Branches.empty());
+        const Point3 node{1.5, 1.0, 0.0};
+        for (const auto& branch : r->Branches) {
+            for (const double t : IntersectTest::SamplesOf(branch.Range, 32)) {
+                REQUIRE(Distance(Eval(branch.Curve3d, t), node) > 4.0 * ctx.GetResolution());
+            }
+        }
+    }
+}

@@ -1288,19 +1288,5 @@ its own (#160), so that row waits for those repairs.
 Reproducing the numbers
 -----------------------
 
-With OCCT installed by ``tools/occt/build_occt.sh``:
-
-.. code-block:: console
-
-   cmake -S . -B build/bench-occt -G Ninja -DCMAKE_BUILD_TYPE=Release \
-         -DSTEREON_BUILD_BENCH=ON -DSTEREON_WITH_OCCT=ON \
-         -DSTEREON_CONTRACT_SEMANTIC=ignore -DSTEREON_HOT_CONTRACTS=OFF \
-         -DCMAKE_PREFIX_PATH=<occt install prefix>
-   cmake --build build/bench-occt --target stereon_occt_bench
-   build/bench-occt/bench/stereon_occt_bench --benchmark_repetitions=5 \
-         --benchmark_report_aggregates_only=true
-
-``--benchmark_filter=B1.6`` runs one group, ``--benchmark_filter=B0.2``
-the dispatch rows, about a second per row. The ``length_mm`` counter of
-the arc-length rows prints each library's result, so the accuracy check
-travels with the timing.
+The commands that build the harness and run it are in
+:doc:`how-to/reproduce-benchmarks`.
