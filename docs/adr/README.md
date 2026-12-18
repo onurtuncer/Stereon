@@ -78,3 +78,4 @@ Open questions that have to be researched before they can be decided live in [`d
 | [0060](0060-equivalent-intersection-benchmarks.md) | Equivalent intersection workloads and assurance-aware benchmarks | 2 (v0.2), staged | Proposed |
 | [0061](0061-collision-proxy-tier.md) | Collision proxy tier with certified approximation bounds | M7 (staged) | Proposed |
 | [0062](0062-diataxis-documentation-structure.md) | Diátaxis as the structure of the user manual | 0 | Proposed |
+| [0063](0063-permanent-ad-release-gate.md) | Automatic differentiation compatibility as a permanent release gate | All releases from v0.2 | Accepted |
