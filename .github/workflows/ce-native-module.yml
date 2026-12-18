@@ -7,6 +7,7 @@ on:
   pull_request:
     paths:
       - 'probes/compiler_explorer/modules/**'
+      - 'tools/compiler_explorer/**'
       - '.github/workflows/ce-native-module.yml'
   workflow_dispatch:
 
@@ -68,3 +69,32 @@ jobs:
             build/ce-module-evidence/
             build/ce-module/compile_commands.json
           if-no-files-found: error
+
+  public-module:
+    needs: native-module
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.head_ref == 'ce/public-module-build-spike')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Offline tests
+        run: python3 -m unittest discover -s tools/compiler_explorer -p 'test_*.py'
+      - name: Require live language evidence on the same revision
+        run: python3 tools/compiler_explorer/run_probes.py --compiler g162 --output build/ce/language.json
+      - name: Submit bounded public CMake project
+        run: |
+          python3 tools/compiler_explorer/run_module_probe.py \
+            --language-evidence build/ce/language.json --output build/ce/module.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ce-public-module-${{ github.sha }}
+          path: build/ce/
+          if-no-files-found: warn
