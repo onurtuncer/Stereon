@@ -180,10 +180,13 @@ def plane_torus():
     yield regime("meridian", plane_x(0.0), T, curves=2, witnesses=[(0.0, 4.0, 0.0), (0.0, -2.0, 0.0)])
     y = math.sqrt(9.0 - 1.0)
     yield regime("two-ovals", plane_x(1.0), T, curves=2, witnesses=[(1.0, y, 1.0), (1.0, -y, 1.0)])
-    yield regime("node", plane_x(2.0), T, curves=1, hard=TANGENT_REASON, witnesses=[(2.0, 0.0, 0.0)])
+    # The exact inner node (#414) on the dyadic placements; the tilted
+    # placement rounds the plane off the node and still fails closed.
+    yield regime("node", plane_x(2.0), T, curves=1, witnesses=[(2.0, 0.0, 0.0)], placements=EXACT_ONLY)
+    yield regime("node", plane_x(2.0), T, curves=1, hard=TANGENT_REASON, witnesses=[(2.0, 0.0, 0.0)], placements=("tilted",))
     y, z = math.sqrt(9.0 - 6.25), math.sqrt(0.75)
     yield regime("one-oval", plane_x(2.5), T, curves=1, witnesses=[(2.5, y, 1.0), (2.5, 0.0, z), (2.5, 0.0, -z)])
-    yield regime("touching", plane_x(4.0), T, points=1, witnesses=[(4.0, 0.0, 0.0)], hard=TANGENT_REASON)
+    yield regime("touching", plane_x(4.0), T, points=1, witnesses=[(4.0, 0.0, 0.0)])
     yield regime("apart", plane_x(4.5), T)
 
 
@@ -195,7 +198,7 @@ def plane_ellipsoid():
         yield regime(f"x-{d}".replace(".", "p"), plane_x(d), E, curves=1, witnesses=on_ellipsoid_line((d, 0.0, 0.0), EY, axes), hard=hard)
     # The section is decided exactly on the doubles, so a rotation's rounding
     # would make this tangency a small ellipse or a miss.
-    yield regime("x-touching", plane_x(4.0), E, points=1, witnesses=[(4.0, 0.0, 0.0)], hard=TANGENT_REASON, placements=EXACT_ONLY)
+    yield regime("x-touching", plane_x(4.0), E, points=1, witnesses=[(4.0, 0.0, 0.0)], placements=EXACT_ONLY)
     yield regime("x-apart", plane_x(4.5), E)
     yield regime("y-1", plane_y(1.0), E, curves=1, witnesses=on_ellipsoid_line((0.0, 1.0, 0.0), EX, axes))
     yield regime("y-apart", plane_y(3.5), E)
