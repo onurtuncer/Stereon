@@ -17,7 +17,9 @@ from urllib.request import Request, urlopen
 ROOT = Path(__file__).resolve().parents[2]
 PROBES = ROOT / "probes" / "compiler_explorer"
 BASE_URL = "https://godbolt.org/api"
-FLAGS = "-std=c++26 -O2 -freflection -fcontracts -ffp-contract=off"
+FLAGS = ("-std=c++26 -O2 -freflection -fcontracts "
+         "-fcontract-evaluation-semantic=enforce -ffp-contract=off")
+PROBE_NAMES = ("contracts", "reflection")
 TIMEOUT = 30
 MAX_RESPONSE = 8 * 1024 * 1024
 
@@ -87,6 +89,8 @@ def revision():
 
 
 def probe_record(compiler, name, commit):
+    if name not in PROBE_NAMES:
+        raise CEError(f"probe is not approved for public submission: {name}")
     path = PROBES / (name + ".cpp")
     # Only the two explicitly approved public language probes can be sent.
     source_bytes = subprocess.check_output(
@@ -122,6 +126,7 @@ def main():
     parser.add_argument("--compiler", help="exact CE compiler ID; omit to discover only")
     parser.add_argument("--output", required=True, type=Path, help="output JSON path")
     args = parser.parse_args()
+    commit = None
     try:
         commit = revision()
         inventory = compilers()
@@ -130,11 +135,15 @@ def main():
                                        "status": "discovered", "compilers": inventory})
             return 0
         compiler = select_compiler(inventory, args.compiler)
-        records = [probe_record(compiler, name, commit) for name in ("contracts", "reflection")]
+        records = [probe_record(compiler, name, commit) for name in PROBE_NAMES]
+        print(f"CE compiler: {compiler['id']} ({compiler.get('name', 'unknown name')})")
+        for row in records:
+            print(f"{row['probe']}: {row['status']}")
         write_record(args.output, {"revision": commit, "records": records})
         return 0 if all(row["status"] == "compiled" for row in records) else 1
     except (CEError, OSError, subprocess.CalledProcessError, UnicodeError) as error:
-        write_record(args.output, {"status": "unavailable", "error": str(error)})
+        write_record(args.output, {"revision": commit, "service": BASE_URL,
+                                   "status": "unavailable", "error": str(error)})
         print(error, file=sys.stderr)
         return 1
 
