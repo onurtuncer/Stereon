@@ -119,9 +119,9 @@ struct CutSpans {
         return std::nullopt;
     }
     const CutSides sides = CutSidesOf(atlas, own.Parameters);
-    return RequestedCut(atlas, alongU, high) && sides.at((alongU ? 0 : 2) + (high ? 1 : 0))
-               ? std::optional<bool>{high}
-               : std::nullopt;
+    const std::size_t side = (alongU ? std::size_t{0} : std::size_t{2}) + (high ? 1U : 0U);
+    return RequestedCut(atlas, alongU, high) && sides.at(side) ? std::optional<bool>{high}
+                                                               : std::nullopt;
 }
 
 [[nodiscard]] std::optional<CutSpans> CutSpansAlong(const Atlas& atlas, const Patch& found,
