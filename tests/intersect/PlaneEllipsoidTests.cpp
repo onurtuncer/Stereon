@@ -311,6 +311,46 @@ TEST_CASE("equal semi-axis pole-adjacent handlers may independently refuse",
     }
 }
 
+// #424: the rounded frame must retain the complete section, not merely
+// permit an independent refusal. The oracle uses the original operands.
+TEST_CASE("the pole-adjacent plane-sphere section is complete in either operand order",
+          "[intersect][sphere][pole]")
+{
+    const Point3 center{0.125, -0.25, -2.0};
+    const double r = 0.75;
+    const Plane plane = IntersectTest::PlaneWithNormal(
+        center + Vec3{-0.8125, -0.8125, -0.75}, Vec3{0.5, -0.5, -0.375});
+    const Surface flat{plane};
+    const Surface sphere{Sphere{center, r, X, Y}};
+    const Vec3 n = Cross(plane.XAxis, plane.YAxis);
+    const double h = Dot(plane.Origin - center, n) / Length(n);
+    const double radius = std::sqrt(r * r - h * h);
+    for (const bool reverse : {false, true}) {
+        const Surface& a = reverse ? sphere : flat;
+        const Surface& b = reverse ? flat : sphere;
+        const auto result = Intersect(a, b, ctx);
+        INFO(IntersectTest::ErrorText(result));
+        REQUIRE(result.has_value());
+        REQUIRE(result->Points.empty());
+        REQUIRE(result->Overlaps.empty());
+        REQUIRE_FALSE(result->Branches.empty());
+        double covered = 0.0;
+        for (const auto& branch : result->Branches) {
+            REQUIRE(branch.IsCertified());
+            REQUIRE(branch.Bound <= ctx.GetResolution());
+            covered += branch.Range.GetUpper() - branch.Range.GetLower();
+            for (const double t : IntersectTest::SamplesOf(branch.Range, 16)) {
+                const Point3 p = Eval(branch.Curve3d, t);
+                CHECK(std::abs(Distance(p, center) - r) <= ctx.GetResolution());
+                CHECK(std::abs(Dot(p - plane.Origin, n)) / Length(n) <= ctx.GetResolution());
+                CHECK(Distance(Eval(a, Eval(branch.OnA, t)), p) <= ctx.GetResolution());
+                CHECK(Distance(Eval(b, Eval(branch.OnB, t)), p) <= ctx.GetResolution());
+            }
+        }
+        CHECK(radius * std::abs(covered - 2.0 * std::numbers::pi) <= ctx.GetResolution());
+    }
+}
+
 TEST_CASE("with equal semi-axes a plane's section lies on the sphere",
           "[intersect][ellipsoid][plane-ellipsoid][property]")
 {

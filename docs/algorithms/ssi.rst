@@ -217,6 +217,7 @@ Implementation notes
    src/intersect/TangentBranch.hpp
    src/intersect/TangentPieces.hpp
    src/intersect/NodeOnCut.hpp
+   src/intersect/CutSeamNode.hpp
    src/intersect/TouchPoint.hpp
    src/intersect/TorusNode.hpp
    src/intersect/TripleNode.hpp
