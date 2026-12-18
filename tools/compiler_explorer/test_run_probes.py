@@ -41,6 +41,14 @@ class CompilerExplorerTests(unittest.TestCase):
         with self.assertRaises(ce.CEError):
             ce.compile_probe("gcc-test", "int f();")
 
+    @patch.object(ce.subprocess, "check_output")
+    @patch.object(ce, "compile_probe")
+    def test_unapproved_probe_never_reads_or_uploads(self, compile_probe, git):
+        with self.assertRaises(ce.CEError):
+            ce.probe_record({"id": "g162"}, "../private", "abc")
+        git.assert_not_called()
+        compile_probe.assert_not_called()
+
     @patch.object(ce.subprocess, "check_output", return_value=b"int f();")
     @patch.object(ce, "compile_probe", return_value={"code": 1})
     def test_refusal_with_provenance(self, compile_probe, git):
