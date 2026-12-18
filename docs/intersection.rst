@@ -540,8 +540,51 @@ midpoint, and is then resolved in one of three ways:
   :math:`33/64`, along its longer side in space, so that children's corners
   avoid the symmetric points of symmetric configurations.
 
-A box still unresolved at depth 56, or after :math:`2^{18}` boxes, ends the
-search with ``IntersectionFailed`` naming it. That happens at a tangency, at
+*Isolated contacts.* A box still unresolved at depth 20, with an analytic
+carrier, is tried as an isolated contact before it is split again. Newton's
+method on :math:`\nabla f` gives a candidate critical point :math:`c`, and
+squares about it, from a sixty-fourth of the search box down to
+:math:`2^{-40}` of it, are tested in turn. Here :math:`H` is the Hessian of
+:math:`f`, by the chain rule
+:math:`f_{uu} = L(S_u)^\top \nabla^2 F\, L(S_u) + \nabla F \cdot L(S_{uu})`
+and its kin. A square is a proof when four conditions hold:
+
+- :math:`s H` is positive definite over the whole square, :math:`s` the
+  sign of :math:`f_{uu}`, with least eigenvalue at least
+  :math:`\lambda = \det H / \operatorname{tr} H`;
+- the minimum of :math:`s f` lies within :math:`|\nabla f(c)|/\lambda` of
+  :math:`c`, inside the square;
+- :math:`s f` is positive on the square's edges, by strong convexity from
+  :math:`f(c)`, so nothing crosses them;
+- when :math:`s f` may vanish inside, every zero lies within
+  :math:`|H^{-1}\nabla f(c)| + \sqrt{2 d\, (H^{-1})_{ii}}` of :math:`c` in
+  each parameter, :math:`d` the depth of the minimum below zero. That
+  reach, times the carrier's speeds, plus the distance from :math:`S(c)`
+  to the implicit side, is at most the pair's tolerance.
+
+The square then holds one closed convex piece of the zero set, or none, and
+it is owned: no other box inside it is searched. A piece is reported as an
+``IntersectionPoint`` at :math:`S(c)`, its bound that reach, declared
+within the tolerance as the closed forms declare a touch (ADR-0029). A loop
+smaller than the tolerance is therefore one point, and a loop larger than
+it fails the last condition and is traced. A square that proves
+:math:`s f > 0` throughout is a proved miss. The trace runs with the
+implicit side's origin moved to the origin of space, so that far out the
+rounding of a point does not widen :math:`f`, and moves its result back,
+each branch certified again against the surfaces as given. After a refusal,
+a sphere or an ellipsoid whose whole chart is searched is tried again in
+its chart turned a quarter turn about its X axis, where a contact at a pole
+lies on the equator; only a result of points carries back.
+
+The test needs :math:`f(c)` to the precision of the contact. At the larger
+corpus scale, 1e-5 at 400 mm, the enclosure of the ellipsoid's
+:math:`F` there is a few units wide against :math:`F \approx 6\times
+10^{14}`. A tangency turns that into a reach of about :math:`10^{-5}`, so
+those contacts still fail closed.
+
+A box still unresolved at depth 56 (80 once a contact owns a square), or
+after :math:`2^{18}` boxes, ends the search with ``IntersectionFailed``
+naming it. That happens at a tangency along a curve or of higher order, at
 a singular point of the curve such as the node of a lemniscate, or for a
 branch through a pole of a parametrisation, and never yields an unproved
 result.

@@ -219,4 +219,5 @@ Implementation notes
    src/intersect/NodeOnCut.hpp
    src/intersect/TouchPoint.hpp
    src/intersect/TorusNode.hpp
+   src/intersect/TraceEntry.hpp
    src/intersect/TripleNode.hpp
