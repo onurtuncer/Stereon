@@ -1,0 +1,70 @@
+# SPDX-FileCopyrightText: 2026 Onur Tuncer and Stereon contributors
+# SPDX-License-Identifier: MPL-2.0
+
+name: CE native module feasibility
+
+on:
+  pull_request:
+    paths:
+      - 'probes/compiler_explorer/modules/**'
+      - '.github/workflows/ce-native-module.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native-module:
+    runs-on: ubuntu-24.04
+    container:
+      image: gcc:16.2
+    timeout-minutes: 10
+    steps:
+      - name: Install reference build tools
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends cmake ninja-build git
+      - uses: actions/checkout@v7
+      - name: Record revision and toolchain
+        shell: bash
+        run: |
+          mkdir -p build/ce-module-evidence
+          {
+            git rev-parse HEAD
+            g++ --version
+            g++ -dumpmachine
+            cmake --version
+            ninja --version
+          } > build/ce-module-evidence/toolchain.txt
+          cat build/ce-module-evidence/toolchain.txt
+      - name: Configure
+        shell: bash
+        run: |
+          set -o pipefail
+          cmake -S probes/compiler_explorer/modules -B build/ce-module -G Ninja \
+            -DCMAKE_CXX_COMPILER=g++ -DCMAKE_BUILD_TYPE=Release \
+            2>&1 | tee build/ce-module-evidence/configure.log
+      - name: Build and link
+        shell: bash
+        run: |
+          set -o pipefail
+          cmake --build build/ce-module --verbose \
+            2>&1 | tee build/ce-module-evidence/build.log
+      - name: Execute linked consumer
+        shell: bash
+        run: |
+          set -o pipefail
+          ctest --test-dir build/ce-module --output-on-failure --no-tests=error \
+            2>&1 | tee build/ce-module-evidence/test.log
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ce-native-module-${{ github.sha }}
+          path: |
+            build/ce-module-evidence/
+            build/ce-module/compile_commands.json
+          if-no-files-found: error
