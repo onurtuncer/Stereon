@@ -47,8 +47,8 @@
 //
 // Not settled, and failing closed: a cut along a direction the Hessian's
 // form does not keep of one sign (a branch along the cut), a node on cuts of
-// both surfaces at once, a node on a knot line or seam as well as a cut, and
-// a window wider than the resolution allows.
+// both surfaces at once, and a window wider than the resolution allows. A
+// node on a knot line or seam as well as a cut is CutSeamNode.hpp's.
 
 namespace Stereon::Detail {
 namespace {

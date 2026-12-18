@@ -73,6 +73,8 @@ The line crosses the sphere where :math:`x^2 + 0.6^2 = 1`, at
 :math:`z(s) = -1 + 8s - 8s^2`, which vanishes at
 :math:`s = \tfrac12 \mp \tfrac{\sqrt 2}{4}`, that is 0.146447 and 0.853553.
 
+.. _howto-read-intersection-outcomes:
+
 Reading intersection outcomes
 -----------------------------
 

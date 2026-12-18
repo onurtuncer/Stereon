@@ -62,9 +62,6 @@ axial component fixed; tensor-product weights are the products of profile
 and circle weights. This supports rational, non-planar profiles as well
 as conventional planar meridians (The NURBS Book, section 8.5).
 
-Limits and validation
----------------------
-
 The wrapper types
 -----------------
 
