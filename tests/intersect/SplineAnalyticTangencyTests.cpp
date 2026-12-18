@@ -57,17 +57,20 @@ struct Motion {
     double Scale = 1.0;
     Vec3 Shift{0.0, 0.0, 0.0};
     std::array<std::array<double, 3>, 3> R{{{1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {0.0, 0.0, 1.0}}};
+    /// Rotated direction.
     [[nodiscard]] Vec3 Dir(const Vec3& v) const
     {
         return {R[0][0] * v.X + R[0][1] * v.Y + R[0][2] * v.Z,
                 R[1][0] * v.X + R[1][1] * v.Y + R[1][2] * v.Z,
                 R[2][0] * v.X + R[2][1] * v.Y + R[2][2] * v.Z};
     }
+    /// Moved point: rotated, scaled and shifted.
     [[nodiscard]] Point3 Of(const Point3& p) const
     {
         const Vec3 r = Dir(Vec3{p.X, p.Y, p.Z});
         return {Scale * r.X + Shift.X, Scale * r.Y + Shift.Y, Scale * r.Z + Shift.Z};
     }
+    /// Point moved back: the inverse of Of.
     [[nodiscard]] Point3 Back(const Point3& p) const
     {
         const Vec3 d{(p.X - Shift.X) / Scale, (p.Y - Shift.Y) / Scale, (p.Z - Shift.Z) / Scale};
@@ -75,6 +78,7 @@ struct Motion {
                 R[0][1] * d.X + R[1][1] * d.Y + R[2][1] * d.Z,
                 R[0][2] * d.X + R[1][2] * d.Y + R[2][2] * d.Z};
     }
+    /// Policy with the tolerance scaled with the motion.
     [[nodiscard]] Context Policy() const
     {
         const Context base = Context::Default();
@@ -85,6 +89,7 @@ struct Motion {
     }
 };
 
+/// Point offset from p by x a + y b + z c.
 [[nodiscard]] Point3 Along(const Point3& p, const Vec3& a, const double x, const Vec3& b,
                            const double y, const Vec3& c, const double z)
 {
@@ -92,6 +97,7 @@ struct Motion {
             p.Z + x * a.Z + y * b.Z + z * c.Z};
 }
 
+/// B-spline surface from degrees, knots and poles (weights optional).
 [[nodiscard]] BSplineSurface Made(const int pu, const int pv, const std::vector<double>& ku,
                                   const std::vector<double>& kv, const std::vector<Point3>& poles,
                                   const std::vector<double>& weights, const Motion& m)
@@ -457,6 +463,7 @@ std::vector<Case> TangentCases()
     return out;
 }
 
+/// All fixtures: touches, then tangencies.
 std::vector<Case> Cases()
 {
     std::vector<Case> out = TouchCases();
@@ -483,6 +490,7 @@ std::string Outcome(const Stereon::Result<Stereon::SurfaceSurfaceIntersection>& 
     return s;
 }
 
+/// Intersection of a fixture under a motion, in either operand order.
 [[nodiscard]] Stereon::Result<Stereon::SurfaceSurfaceIntersection>
 Run(const Case& c, const Motion& m, const bool swapped)
 {
@@ -574,6 +582,7 @@ bool Refused(const Case& c)
 
 } // namespace
 
+/// Each answered fixture matches its closed form in both orders.
 TEST_CASE("B-spline against analytic tangencies answer as their closed forms say",
           "[intersect][spline-analytic][tangent]")
 {
@@ -588,6 +597,7 @@ TEST_CASE("B-spline against analytic tangencies answer as their closed forms say
     }
 }
 
+/// Answered fixtures under translation, rotation and scaling (MR-01, MR-03).
 TEST_CASE("B-spline against analytic tangencies move with the surfaces",
           "[intersect][spline-analytic][tangent][metamorphic]")
 {
@@ -620,6 +630,7 @@ TEST_CASE("B-spline against analytic tangencies move with the surfaces",
     }
 }
 
+/// Fixtures not settled yet refuse with IntersectionFailed.
 TEST_CASE("B-spline against analytic tangencies not settled yet fail closed",
           "[intersect][spline-analytic][tangent]")
 {
@@ -637,6 +648,7 @@ TEST_CASE("B-spline against analytic tangencies not settled yet fail closed",
     }
 }
 
+/// Hidden: prints the outcome of every fixture in both orders.
 TEST_CASE("inventory of B-spline against analytic tangencies", "[.inventory]")
 {
     for (const Case& c : Cases()) {
@@ -748,6 +760,7 @@ void CheckNearTangency(const std::function<Answer(double, bool)>& run)
     }
 }
 
+/// Intersection of a spline and another surface in either order.
 Answer Pair(const Surface& spline, const Surface& other, const bool swapped)
 {
     const Box2 all = Box2::Everything();
@@ -758,6 +771,7 @@ Answer Pair(const Surface& spline, const Surface& other, const bool swapped)
 
 } // namespace
 
+/// Touches moved within and beyond the tolerance, either way.
 TEST_CASE("near a B-spline touching an analytic surface: declared within the tolerance",
           "[intersect][spline-analytic][tangent][near-event]")
 {
@@ -784,6 +798,7 @@ TEST_CASE("near a B-spline touching an analytic surface: declared within the tol
     }
 }
 
+/// Tangencies moved within and beyond the tolerance, either way.
 TEST_CASE("near a B-spline tangent to an analytic surface along a curve",
           "[intersect][spline-analytic][tangent][near-event]")
 {

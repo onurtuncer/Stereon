@@ -127,6 +127,7 @@ struct ChartMap {
     return std::clamp(t, a.Requested.GetLower(), a.Requested.GetUpper());
 }
 
+/// Analytic parameters of a chart point, both axes (`SurfaceParameter`).
 [[nodiscard]] Point2 SurfaceParameters(const ChartMap& m, const Point2& s)
 {
     return {SurfaceParameter(m.U, s.X), SurfaceParameter(m.V, s.Y)};
@@ -252,6 +253,8 @@ struct Components {
     std::vector<Interval> W;
 };
 
+/// Homogeneous components of an axis's poles: cosine and sine pairs with the
+/// middle weight cos(Step/2) for an angle, an affine ramp for a length.
 [[nodiscard]] Components ComponentsOf(const ChartAxis& a)
 {
     Components c;
@@ -283,6 +286,7 @@ struct Components {
     return a.Angle ? 3 : 2;
 }
 
+/// Chart parameter interval of span k of an axis.
 [[nodiscard]] Interval SpanOf(const ChartAxis& a, const std::size_t k)
 {
     return a.Angle ? Interval{static_cast<double>(k), static_cast<double>(k + 1)} : a.Own;
@@ -299,16 +303,20 @@ struct ChartFrame {
     Bounds Z;
 };
 
+/// Interval box of a point, each coordinate a degenerate interval.
 [[nodiscard]] Bounds BoundsOf(const Point3& p)
 {
     return {Interval{p.X}, Interval{p.Y}, Interval{p.Z}};
 }
 
+/// Interval box of a vector, each component a degenerate interval.
 [[nodiscard]] Bounds BoundsOf(const Vec3& v)
 {
     return {Interval{v.X}, Interval{v.Y}, Interval{v.Z}};
 }
 
+/// Interval frame from an origin and two axes; Z is their enclosed cross
+/// product, negated for a left-handed frame.
 [[nodiscard]] ChartFrame FrameOf(const Point3& origin, const Vec3& x, const Vec3& y,
                                  const bool rightHanded)
 {
@@ -369,11 +377,13 @@ struct ChartPlan {
     return DotOf(MinusOf(box, f.O), f.Z) / DotOf(f.Z, f.Z);
 }
 
+/// Latitudes requested of a sphere-like chart, clipped to the pole band.
 [[nodiscard]] Interval LatitudeOf(const Interval& requested)
 {
     return Intersection(requested, Interval{-SpherePoleLatitude, SpherePoleLatitude});
 }
 
+/// Chart plan of a plane: lengths along its axes over the reach of the spline's box.
 [[nodiscard]] Result<std::optional<ChartPlan>> PlanOf(const Plane& p, const Box2& box,
                                                       const Bounds& near, const double tolerance,
                                                       [[maybe_unused]] const int rotated)
@@ -406,6 +416,7 @@ struct ChartPlan {
         }}};
 }
 
+/// Chart plan of a cylinder: angle about its axis by height along it.
 [[nodiscard]] Result<std::optional<ChartPlan>> PlanOf(const Cylinder& c, const Box2& box,
                                                       const Bounds& near, const double tolerance,
                                                       [[maybe_unused]] const int rotated)
@@ -426,6 +437,8 @@ struct ChartPlan {
         }}};
 }
 
+/// Chart plan of a cone: angle about its axis by distance along the generator;
+/// refused if the half-angle's cosine is not proved positive.
 [[nodiscard]] Result<std::optional<ChartPlan>> PlanOf(const Cone& c, const Box2& box,
                                                       const Bounds& near, const double tolerance,
                                                       [[maybe_unused]] const int rotated)
@@ -453,6 +466,7 @@ struct ChartPlan {
         }}};
 }
 
+/// Chart plan of a sphere: longitude by latitude within the pole band.
 [[nodiscard]] Result<std::optional<ChartPlan>> PlanOf(const Sphere& s, const Box2& box,
                                                       const Bounds&, const double,
                                                       [[maybe_unused]] const int rotated)
@@ -473,6 +487,7 @@ struct ChartPlan {
         }}};
 }
 
+/// Chart plan of a torus: longitude by tube angle.
 [[nodiscard]] Result<std::optional<ChartPlan>> PlanOf(const Torus& t, const Box2& box,
                                                       const Bounds&, const double,
                                                       [[maybe_unused]] const int rotated)
@@ -495,6 +510,8 @@ struct ChartPlan {
         }}};
 }
 
+/// Chart plan of an ellipsoid: longitude by latitude within the pole band,
+/// poles scaled by the three semi-axes.
 [[nodiscard]] Result<std::optional<ChartPlan>> PlanOf(const Ellipsoid& e, const Box2& box,
                                                       const Bounds&, const double,
                                                       [[maybe_unused]] const int rotated)
@@ -576,6 +593,7 @@ using AnalyticSurface = std::variant<Plane, Cylinder, Cone, Sphere, Torus, Ellip
     return e;
 }
 
+/// The analytic surface held in the variant, as a Surface.
 [[nodiscard]] Surface SurfaceOf(const AnalyticSurface& e)
 {
     return std::visit([](const auto& g) { return Surface{g}; }, e);
@@ -638,6 +656,8 @@ struct AnalyticChart {
     return MakePatch(Box2{SpanOf(plan.Map.U, ku), SpanOf(plan.Map.V, kv)}, std::move(net));
 }
 
+/// Interval rational Bezier patches of a plan, clipped to the spline's box,
+/// with the nominal B-spline the marcher follows.
 [[nodiscard]] Result<AnalyticChart> ChartOf(const ChartPlan& plan)
 {
     const Components cu = ComponentsOf(plan.Map.U);

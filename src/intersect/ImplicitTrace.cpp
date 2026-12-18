@@ -1638,6 +1638,8 @@ namespace {
 
 } // namespace
 
+/// Parametric-implicit trace of a B-spline against an analytic surface; where
+/// the trace refuses, the generic search on the analytic chart.
 Result<SurfaceSurfaceIntersection> SplineAnalytic(const Surface& a, const Box2& boxA,
                                                   const Surface& b, const Box2& boxB,
                                                   const double tolerance, const Context& ctx)

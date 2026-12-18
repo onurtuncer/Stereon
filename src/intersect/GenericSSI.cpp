@@ -3169,6 +3169,8 @@ namespace {
 
 } // namespace
 
+/// Generic search of a B-spline against an analytic surface enclosed by its
+/// own rational Bezier chart; either operand order.
 SSIResult SplineAnalyticTangency(const Surface& a, const Box2& domainA, const Surface& b,
                                  const Box2& domainB, const double tolerance, const Context& ctx)
 {
