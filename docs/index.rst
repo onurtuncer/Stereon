@@ -35,6 +35,9 @@ New to Stereon? Read :doc:`intro`, then start with the tutorials.
    :caption: Tutorials
 
    tutorials/index
+   tutorials/first-build
+   tutorials/first-solid
+   tutorials/first-intersection
 
 .. toctree::
    :maxdepth: 2
