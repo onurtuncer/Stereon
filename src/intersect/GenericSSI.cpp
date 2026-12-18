@@ -2770,6 +2770,9 @@ CollapsedPoleContact(const BSplineSurface& s, const Box2& requested, const BSpli
 // Shares the higher-order polynomial reconstruction helpers.
 #include "TripleNode.hpp"
 
+// Shares exact reconstruction and affine-node proofs.
+#include "CuspNode.hpp"
+
 // Shares the exact reduced polynomial and affine-cover machinery.
 #include "HigherOrderSSI.hpp"
 
@@ -2857,8 +2860,8 @@ SpecialSSI(const Surface& a, const Box2& domainA, const Surface& b, const Box2& 
         result.Points.push_back(*pole);
         return result;
     }
-    if (auto triple = TripleInEitherOrder(sa, domainA, sb, domainB, ctx)) {
-        return triple;
+    if (auto node = HigherOrderNodes(sa, domainA, sb, domainB, ctx)) {
+        return node;
     }
     return HigherGraphInEitherOrder(sa, domainA, sb, domainB, ctx);
 }

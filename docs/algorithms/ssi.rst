@@ -161,6 +161,24 @@ a near-event classifier. The prior generic search retains its
 fail-closed behavior and the existing tolerances.
 
 
+For the exact semicubical cusp, `CuspNode.hpp` reconstructs the
+full vector polynomial :math:`P+Ux+Vy+W(y^2-dx^3)`, with
+:math:`d=\pm1`. The affine part is planar and injective, and
+the remaining vector is transverse to the cover. The complete
+zero set is the union of :math:`x=dt^2,y=\pm t^3`,
+:math:`0\le t\le1`. There is no Newton step at the singular
+endpoint. Each half is represented by synchronized cubic Bezier
+space and chart curves. Outward interval control-pole errors and
+global derivative bounds in the unit chart certify the entire
+curve against the original graph; affine cover residuals use
+convexity. A common first three stored controls and opposite
+strict tangent determinants certify that the output cubics meet
+only at the shared cusp. Both pieces must certify before
+publication. This handles full polynomial degree-(3,2) and
+transposed charts with exact midpoint refinement; arbitrary
+cusps, tangential valley termination, rational and trimmed
+charts remain outside this certificate.
+
 Method references: :cite:p:`hoffmann1989geometric,patrikalakis2002shape,krawczyk1969newton,snyder1992interval`.
 
 Detailed treatment: :doc:`/intersection`.
@@ -175,6 +193,7 @@ Implementation notes
    src/intersect/Capabilities.cppm
    src/intersect/CylinderCylinder.cpp
    src/intersect/CylinderCylinderSkew.cpp
+   src/intersect/CuspNode.hpp
    src/intersect/DegenerateTouch.hpp
    src/intersect/Dispatch.cpp
    src/intersect/Dispatch.cppm
