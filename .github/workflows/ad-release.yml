@@ -1,0 +1,79 @@
+# SPDX-FileCopyrightText: 2026 Onur Tuncer and Stereon contributors
+# SPDX-License-Identifier: MPL-2.0
+#
+# ADR-0063: candidate-bound automated evidence, not the final owner sign-off.
+name: AD release evidence
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/ad-release.yml'
+      - 'tools/check_ad_release.py'
+      - 'tools/check_capabilities.py'
+      - 'tools/check_dependencies.py'
+      - 'src/**'
+      - 'tests/**'
+      - 'cmake/**'
+      - 'CMakeLists.txt'
+      - 'CMakePresets.json'
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CMAKE_BUILD_PARALLEL_LEVEL: "4"
+  CTEST_OUTPUT_ON_FAILURE: "1"
+
+jobs:
+  ad-evidence:
+    name: ADR-0063 reference Linux evidence
+    runs-on: ubuntu-24.04
+    container: gcc:16.2
+    timeout-minutes: 90
+    steps:
+      - name: Install build tools
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends cmake ninja-build git python3 gdb lldb
+      - uses: actions/checkout@v7
+      - name: Record candidate and toolchain
+        run: |
+          mkdir -p build/ad-release
+          {
+            echo "revision=$(git rev-parse HEAD)"
+            echo "workflow_sha=$GITHUB_SHA"
+            echo "ref=$GITHUB_REF"
+            g++ --version
+            cmake --version
+          } > build/ad-release/candidate.txt
+      - name: Capability registration and dependency policy
+        run: |
+          python3 tools/check_capabilities.py --self-test
+          python3 tools/check_capabilities.py
+          python3 tools/check_dependencies.py --self-test
+          python3 tools/check_dependencies.py
+          python3 tools/check_ad_release.py --self-test
+      - name: Configure and build CppAD-enabled candidate
+        run: |
+          cmake --preset gcc16-release -DSTEREON_WARNINGS_AS_ERRORS=ON -DSTEREON_WITH_CPPAD=ON
+          grep -Fx 'STEREON_WITH_CPPAD:BOOL=ON' build/gcc16-release/CMakeCache.txt
+          cmake --build --preset gcc16-release
+      - name: Run all native tests and CppAD integration
+        run: |
+          ctest --preset gcc16-release --no-tests=error --output-junit "$PWD/build/ad-release/results.xml"
+      - name: Reject missing or skipped mandatory AD evidence
+        run: python3 tools/check_ad_release.py build/ad-release/results.xml
+      - name: Upload revision-bound evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ad-release-${{ github.sha }}
+          path: build/ad-release/
+          if-no-files-found: error
