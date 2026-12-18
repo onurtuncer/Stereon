@@ -992,12 +992,13 @@ BSplineSurface TripleGraph(const double offset = 0.0)
 /// Construct a strictly wider affine plane covering the triple-node graph.
 BSplineSurface TripleCover()
 {
-    return Mapped(Flat(0.0), [](Point3 p) { return Point3{3.0 * p.X - 1.0, 3.0 * p.Y - 1.0, p.Z}; });
+    const auto expand = [](Point3 p) { return Point3{3.0 * p.X - 1.0, 3.0 * p.Y - 1.0, p.Z}; };
+    return Mapped(Flat(0.0), expand);
 }
 
 /// Independent six-endpoint oracle, not derived from the solver.
-void CheckTriple(const Stereon::SurfaceSurfaceIntersection& r, const Surface& a,
-                 const Surface& b, const Motion& motion, const double resolution)
+void CheckTriple(const Stereon::SurfaceSurfaceIntersection& r, const Surface& a, const Surface& b,
+                 const Motion& motion, const double resolution)
 {
     const Point3 node{0.5, 0.5, 0.0};
     const std::array<Point3, 6> ends{{
@@ -1149,7 +1150,8 @@ BSplineSurface CuspGraph(const double offset = 0.0)
 /// Construct an affine cover extending beyond the cusp graph.
 BSplineSurface CuspCover()
 {
-    return Mapped(Flat(0.0), [](Point3 p) { return Point3{5.0 * p.X - 1.0, 4.0 * p.Y - 1.0, p.Z}; });
+    const auto expand = [](Point3 p) { return Point3{5.0 * p.X - 1.0, 4.0 * p.Y - 1.0, p.Z}; };
+    return Mapped(Flat(0.0), expand);
 }
 
 /// Two half-branches ending at the cusp and opposite boundary corners.
