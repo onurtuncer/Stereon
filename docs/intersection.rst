@@ -2172,8 +2172,18 @@ its end, and the node, on the domain's boundary, may join fewer than four.
 Not covered, and failing closed: a cut along a direction on which the
 Hessian's form is not of one sign (a branch along the cut, as the saddle's
 line :math:`x = 1/2` on the cut :math:`u = 1/2`), a node on cuts of both
-surfaces at once, a node on a knot line or seam and a cut together, and a
-window wider than the resolution allows.
+surfaces at once, and a window wider than the resolution allows.
+
+A node on a cut that is also on a knot line or seam of either surface
+(``src/intersect/CutSeamNode.hpp``) is settled on the charts of a node on a
+knot line or seam, S's chart laid across its cut with S's own patch continued
+past it as above. The proof on the charts holds as written: four arcs, one
+per sector, outside a box D about the node within which the surfaces are
+within the tolerance of each other. The cut through the corner is then proved
+to keep the height off zero outside D, by the charts' model integrated along
+the line from the corner, so no arc crosses the cut outside D. The arcs whose
+ends lie in the searched domain are reported from the node, which lies on the
+cut. C's chart is never continued: cuts of both surfaces still fail closed.
 
 The node is proved within the pair tolerance of both surfaces, not on them: a
 gap within the tolerance (ADR-0050) is not told apart from a crossing, so two
