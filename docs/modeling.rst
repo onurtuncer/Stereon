@@ -10,6 +10,8 @@ Modeling operations
 
 Primitives, extrude, revolve, sweep, loft, sewing, Boolean operations, blends and operation history.
 
+.. _howto-primitive-solids:
+
 Primitive solids
 ----------------
 

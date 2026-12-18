@@ -195,6 +195,8 @@ so two of them coincide when their distance is at most the sum.
 ``Stereon::Coincident(distance, a, b)`` and ``Stereon::PairTolerance(a, b)``
 in ``Stereon.Core`` are the test and the value, the sum rounded up.
 
+.. _howto-grow-tolerance:
+
 Growing a tolerance
 -------------------
 

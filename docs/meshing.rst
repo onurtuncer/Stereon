@@ -129,6 +129,8 @@ range it is refused, since the scene, not the geometry, knows how far to
 draw it. A periodic curve or surface is sampled over its period unless a
 range says otherwise.
 
+.. _howto-sample-for-display:
+
 Using it
 --------
 

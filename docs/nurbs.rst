@@ -856,6 +856,8 @@ way, and every point of the original's range must project onto the
 conversion at distance zero, which also exercises the curve and surface
 projections on rational input.
 
+.. _howto-nurbs-checked-construction:
+
 Checked construction
 --------------------
 
