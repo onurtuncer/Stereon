@@ -1610,6 +1610,7 @@ struct Placed {
 #include "TangentBranch.hpp"
 #include "TouchPoint.hpp"
 #include "NodeOnCut.hpp"
+#include "CutSeamNode.hpp"
 // clang-format on
 
 namespace Stereon::Detail {
@@ -1626,8 +1627,8 @@ namespace {
                                   std::vector<PatchPair>& stack)
 {
     if (SettleNode(pair, s, found, stack) || SettleSeamNode(pair, s, found, stack) ||
-        SettleCutNode(pair, s, found, stack) || SettleTangent(pair, s, found, stack) ||
-        SettleTouchPoint(pair, s, found, stack)) {
+        SettleCutNode(pair, s, found, stack) || SettleCutSeamNode(pair, s, found, stack) ||
+        SettleTangent(pair, s, found, stack) || SettleTouchPoint(pair, s, found, stack)) {
         return Settled::Done;
     }
     return Settled::Cut;
