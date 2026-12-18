@@ -108,8 +108,12 @@ the torus's stored +X side, exact signed Cartesian frames for both surfaces,
 whole charts, and R - r >= r. It builds the four pieces, certifies each span
 and refuses the whole result if any proof fails.
 
-Not covered, and refused by the trace: the node at another longitude (the
--X, +Y and -Y sides included), other frames, R - r < r, a bounded plane box,
-and the two rounded tilted fixtures, which need the reviewed policy above.
+Not covered by the closed form: the node at another longitude (the -X, +Y
+and -Y sides included), other frames, R - r < r and a bounded plane box.
+The trace answers these through its node test, a node declared within the
+tolerance (`docs/intersection.rst`, *Nodes*), its four branches joined at
+the tolerance rather than exactly. The two rounded tilted fixtures, whose
+saddle the rounding moves off zero, are still refused by the trace and
+need the reviewed policy above.
 Seam relocation is therefore unmet, and rigid motions are met only for
 signed Cartesian frames. The question stays open until these are decided.
