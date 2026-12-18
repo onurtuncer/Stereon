@@ -112,8 +112,7 @@ using CuspVectorPoly = std::array<std::array<SeamExact3, 5>, 5>;
 }
 
 /// Certify the complete scalar support equation, not just its Taylor jet.
-[[nodiscard]] std::optional<double> CuspDirection(const CuspVectorPoly& h,
-                                                   const SeamExact3& normal)
+[[nodiscard]] std::optional<double> CuspDirection(const CuspVectorPoly& h, const SeamExact3& normal)
 {
     if (!CuspSparse(h) || !CuspAffine(h, normal) || TripleDot(h[0][2], normal).IsZero()) {
         return std::nullopt;
@@ -233,9 +232,10 @@ struct CuspPoles {
 }
 
 /// The four cubic controls, all certified in the original charts.
-[[nodiscard]] std::optional<CuspPoles>
-CuspControls(const CuspFrame& f, const BSplineSurface& plane, const Vec3& normal, const bool alongU,
-             const double direction, const double side, const Context& ctx)
+[[nodiscard]] std::optional<CuspPoles> CuspControls(const CuspFrame& f, const BSplineSurface& plane,
+                                                    const Vec3& normal, const bool alongU,
+                                                    const double direction, const double side,
+                                                    const Context& ctx)
 {
     CuspPoles poles;
     for (std::size_t k = 0; k < 4; ++k) {
