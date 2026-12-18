@@ -445,6 +445,41 @@ template <typename G>
     }};
 }
 
+/// A cone's jet from one enclosure each of cos u, sin u, sin a, cos a and
+/// its axis, where Eval and Deriv evaluated partial by partial enclose
+/// them again for every partial (issue #155: the generic jet dominated the
+/// certificates of traced cylinder-cone branches). The expressions and
+/// their order are Eval's and Deriv's, so every enclosure is the same: the
+/// u-partials turn the radial direction (RadialDirection), the cone is
+/// linear in v, and every partial of order 2 or more in v is zero.
+[[nodiscard]] SurfaceTrace SurfaceOf(const BasicCone<IntervalScalar>& g)
+{
+    return {[g](const IPoint2& uv, const int top) {
+        const IntervalScalar cu = Cos(uv.X);
+        const IntervalScalar su = Sin(uv.X);
+        const IntervalScalar sa = Sin(g.SemiAngle);
+        const IntervalScalar ca = Cos(g.SemiAngle);
+        const IVec3 axis = Axis(g);
+        const auto radial = [&](const int n) {
+            const BasicCosSin<IntervalScalar> turned = QuarterTurned(cu, su, n);
+            return turned.Cos * g.XAxis + turned.Sin * g.YAxis;
+        };
+        const IntervalScalar radius = g.Radius + uv.Y * sa;
+        SurfaceJet jet{g.Origin + radius * radial(0) + (uv.Y * ca) * axis, {}};
+        for (int du = 0; du <= top; ++du) {
+            const IVec3 turned = radial(du);
+            const auto u = static_cast<std::size_t>(du);
+            if (du != 0) {
+                jet.Partial[u][0] = (g.Radius + uv.Y * sa) * turned;
+            }
+            if (du + 1 <= top) {
+                jet.Partial[u][1] = du != 0 ? sa * turned : sa * turned + ca * axis;
+            }
+        }
+        return jet;
+    }};
+}
+
 /// A sphere's mixed partials reuse the four quarter turns of its longitude
 /// and latitude enclosures. This is the same expression as Sphere::Eval and
 /// Sphere::Deriv, including the separate position expression and the
