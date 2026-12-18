@@ -270,8 +270,8 @@ TEST_CASE("a sphere at a principal radius of a triaxial ellipsoid resolves in bo
 
 /// The exact inner support section of a ring torus has two lobes joined
 /// at one degree-four node. Check both sides of each lobe, not just the node
-/// witness. The four exact axis-aligned corpus placements use dyadic input;
-/// rounded tilted placements need a separate topology-declaration decision.
+/// witness. The four exact axis-aligned corpus placements use dyadic input
+/// and carry no mark; the rounded tilted placement is still marked.
 TEST_CASE("an exact inner-radius plane section of a ring torus has one node",
           "[intersect][surface-surface][corpus][torus-node]")
 {
@@ -283,6 +283,7 @@ TEST_CASE("an exact inner-radius plane section of a ring torus has one node",
         }
         const auto c = StereonTest::ReadJsonFile(file);
         INFO(c["id"].AsString());
+        REQUIRE_FALSE(c["expected"].Has("may_fail_closed"));
         const auto& input = c["inputs"];
         const auto& surfaces = input["surfaces"];
         const auto& torus = surfaces[1];
@@ -335,6 +336,7 @@ TEST_CASE("a ring torus outer support plane has exactly one contact",
         }
         const auto c = StereonTest::ReadJsonFile(file);
         INFO(c["id"].AsString());
+        REQUIRE_FALSE(c["expected"].Has("may_fail_closed"));
         const auto& input = c["inputs"];
         const auto& surfaces = input["surfaces"];
         const double tolerance = input["tolerance"].AsNumber();
@@ -358,6 +360,29 @@ TEST_CASE("a ring torus outer support plane has exactly one contact",
         ++count;
     }
     REQUIRE(count == 6);
+}
+
+/// The plane x = a touches the ellipsoid of semi-axes a, b and c at the end
+/// of its long axis, (a, 0, 0) in its frame, and nowhere else: x / a = 1
+/// leaves y = z = 0. The exact placements (the tilted one would round the
+/// touch into a small ellipse or a miss) answer one point, in both orders.
+TEST_CASE("a plane at the end of an ellipsoid's long axis touches it once",
+          "[intersect][surface-surface][corpus]")
+{
+    std::size_t count = 0;
+    for (const auto& file : CaseFiles("curved-ssi/plane-ellipsoid")) {
+        if (!file.stem().string().starts_with("x-touching-")) {
+            continue;
+        }
+        const auto c = StereonTest::ReadJsonFile(file);
+        INFO(c["id"].AsString());
+        REQUIRE_FALSE(c["expected"].Has("may_fail_closed"));
+        REQUIRE(c["expected"]["points"].AsNumber() == 1.0);
+        CheckCase(c, false);
+        CheckCase(c, true);
+        ++count;
+    }
+    REQUIRE(count == 4);
 }
 
 /// Do not collapse a resolved inward section or an outward gap to one point.
