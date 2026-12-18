@@ -50,8 +50,7 @@ void HigherAdd(HigherPower& h, const ReducedScalar& value, const ReducedBasis& u
 /// Recover a piece's global centered power coefficients, with common
 /// positive scaling 2^(p+q). All conversion coefficients are integers.
 [[nodiscard]] HigherPower HigherPatch(const ReducedNet& net, const std::size_t p,
-                                      const std::size_t q, const std::size_t a,
-                                      const std::size_t b)
+                                      const std::size_t q, const std::size_t a, const std::size_t b)
 {
     HigherPower h{};
     for (std::size_t i = 0; i <= p; ++i) {
@@ -187,8 +186,7 @@ struct HigherChart {
 }
 
 /// Positive and negative monomials of the three exact reference forms.
-[[nodiscard]] int HigherReference(const HigherFactor kind, const std::size_t i,
-                                  const std::size_t j)
+[[nodiscard]] int HigherReference(const HigherFactor kind, const std::size_t i, const std::size_t j)
 {
     const std::array<std::size_t, 2> term{i, j};
     if (kind == HigherFactor::Cusp) {
