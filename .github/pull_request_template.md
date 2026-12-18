@@ -29,7 +29,7 @@ Fixes #<!-- issue number, if any -->
 - [ ] Any new dependency has an MPL-compatible licence, named here: <!-- dependency + licence -->
 - [ ] New or changed algorithms, including private helpers, have a Sphinx method description, applicable academic reference or specification, and documented assumptions and failure conditions
 - [ ] Public behaviour changes are documented
-- [ ] AD compatibility reviewed (ADR-0061): capability declarations, active inputs, tracking, regularity/status and affected derivative tests; document any reviewed out-of-scope limitation or why this change is not applicable
+- [ ] AD compatibility reviewed (ADR-0063): capability declarations, active inputs, tracking, regularity/status and affected derivative tests; document any reviewed out-of-scope limitation or why this change is not applicable
 - [ ] Every commit is signed off (`git commit -s`)
 
 ## AI disclosure (ADR-0015)

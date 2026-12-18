@@ -53,7 +53,7 @@ python tools/check_literals.py
 - [ ] No new contract violations in the observe-mode corpus run.
 - [ ] The MPL-2.0 header on every new source file (see [Licence headers](#licence-headers)).
 - [ ] Documentation updated if public behaviour changes.
-- [ ] New or changed geometric algorithms preserve AD compatibility and declare derivative capabilities, active inputs, tracking and status semantics; affected products have independent regression evidence, or an explicit reviewed out-of-scope limitation (ADR-0061).
+- [ ] New or changed geometric algorithms preserve AD compatibility and declare derivative capabilities, active inputs, tracking and status semantics; affected products have independent regression evidence, or an explicit reviewed out-of-scope limitation (ADR-0063).
 - [ ] Every commit signed off (see [Developer Certificate of Origin](#developer-certificate-of-origin)).
 - [ ] The AI-disclosure checkbox in the pull request template filled in honestly.
 

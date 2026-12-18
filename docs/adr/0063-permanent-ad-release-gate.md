@@ -1,4 +1,4 @@
-# ADR-0061: Automatic differentiation compatibility as a permanent release gate
+# ADR-0063: Automatic differentiation compatibility as a permanent release gate
 
 - **Status:** Accepted (owner decision, 2026-12-18)
 - **Date:** 2026-12-18

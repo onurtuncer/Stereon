@@ -1,6 +1,6 @@
 # Stereon roadmap and versioning
 
-**Planning revision:** 0.7 • 18 December 2026 (permanent AD release qualification, ADR-0061)  
+**Planning revision:** 0.7 • 18 December 2026 (permanent AD release qualification, ADR-0063)  
 **Previous revision:** 0.6 • 11 November 2026 (computational-geometry convergence overlay, ADR-0055 assurance profiles and staged evidence gates)
 
 **Owner:** Onur Tuncer  
@@ -141,7 +141,7 @@ The book motivates these acceptance requirements, not an automatic change of ADR
 6. **C ABI version.** Version/capability queries and ABI-major compatibility follow ADR-0020 independently of product versions. Do not advertise a stable C ABI until its ownership, error and old-consumer compatibility gates pass. C ABI implementation is not a prerequisite for early geometry releases.
 7. **Planning versions.** This document's revision and the capability matrix's document version identify planning edits, not delivered software. Phase numbers, M1–M7 milestone IDs and R0–R5 capability stages must never be presented as package versions or completion percentages.
 
-8. **Permanent AD gate.** Starting with v0.2, every final major, minor and patch release must satisfy [ADR-0061](../adr/0061-permanent-ad-release-gate.md). Qualify the cumulative supported derivative domain, capability declarations, optional CppAD compatibility, native products, regularity/status semantics and non-regression evidence at the candidate commit. Unsupported operations outside mandatory staged scope must be explicit and reviewed; the v0.2 intersection linearisation requirement is unchanged. A final tag is blocked until this gate passes.
+8. **Permanent AD gate.** Starting with v0.2, every final major, minor and patch release must satisfy [ADR-0063](../adr/0063-permanent-ad-release-gate.md). Qualify the cumulative supported derivative domain, capability declarations, optional CppAD compatibility, native products, regularity/status semantics and non-regression evidence at the candidate commit. Unsupported operations outside mandatory staged scope must be explicit and reviewed; the v0.2 intersection linearisation requirement is unchanged. A final tag is blocked until this gate passes.
 
 Use an acceptance ledger per release: milestone/subgate, supported domain, owner, required ADR decision, fixture IDs, implementation commit, result/report link and unresolved limitations. The [geometric assurance inventory](geometric-assurance-inventory.md) additionally records what is intended, implemented and independently verified for each supported geometric operation family, including exact comparator/CI revisions; it is not a substitute for a release acceptance ledger. All gates above are planned requirements; no new capability completion or audit grade is asserted by this document.
 
