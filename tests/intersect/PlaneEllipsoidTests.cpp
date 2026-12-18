@@ -318,8 +318,8 @@ TEST_CASE("the pole-adjacent plane-sphere section is complete in either operand 
 {
     const Point3 center{0.125, -0.25, -2.0};
     const double r = 0.75;
-    const Plane plane = IntersectTest::PlaneWithNormal(
-        center + Vec3{-0.8125, -0.8125, -0.75}, Vec3{0.5, -0.5, -0.375});
+    const Plane plane = IntersectTest::PlaneWithNormal(center + Vec3{-0.8125, -0.8125, -0.75},
+                                                       Vec3{0.5, -0.5, -0.375});
     const Surface flat{plane};
     const Surface sphere{Sphere{center, r, X, Y}};
     const Vec3 n = Cross(plane.XAxis, plane.YAxis);
