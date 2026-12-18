@@ -1,0 +1,60 @@
+# SPDX-FileCopyrightText: 2026 Onur Tuncer and Stereon contributors
+# SPDX-License-Identifier: MPL-2.0
+
+name: Compiler Explorer diagnostics
+
+on:
+  pull_request:
+    paths:
+      - 'tools/compiler_explorer/**'
+      - 'probes/compiler_explorer/**'
+      - '.github/workflows/compiler-explorer.yml'
+  workflow_dispatch:
+    inputs:
+      compiler:
+        description: 'Exact CE compiler ID; blank discovers available compilers only'
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  offline:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - run: python3 -m unittest discover -s tools/compiler_explorer -p 'test_*.py'
+  diagnostic:
+    if: github.event_name == 'workflow_dispatch'
+    needs: offline
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Discover or compile public language probes
+        env:
+          CE_COMPILER: ${{ inputs.compiler }}
+        run: |
+          if [[ -z "$CE_COMPILER" ]]; then
+            python3 tools/compiler_explorer/run_probes.py --output build/ce/result.json
+          else
+            python3 tools/compiler_explorer/run_probes.py --compiler="$CE_COMPILER" --output build/ce/result.json
+          fi
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ce-diagnostic-${{ github.sha }}
+          path: build/ce/result.json
+          if-no-files-found: error
