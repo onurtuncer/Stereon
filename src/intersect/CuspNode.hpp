@@ -17,7 +17,7 @@ using CuspVectorPoly = std::array<std::array<SeamExact3, 5>, 5>;
 
 /// Put the cubic coordinate first, independently of operand chart order.
 [[nodiscard]] ReducedNet CuspCoordinateNet(const BSplineSurface& s, const Point3& origin,
-                                            const std::size_t coordinate)
+                                           const std::size_t coordinate)
 {
     const bool alongU = s.DegreeU == 3;
     const std::size_t nu = PoleCountU(s);
@@ -113,7 +113,7 @@ using CuspVectorPoly = std::array<std::array<SeamExact3, 5>, 5>;
 
 /// Certify the complete scalar support equation, not just its Taylor jet.
 [[nodiscard]] std::optional<double> CuspDirection(const CuspVectorPoly& h,
-                                                  const SeamExact3& normal)
+                                                   const SeamExact3& normal)
 {
     if (!CuspSparse(h) || !CuspAffine(h, normal) || TripleDot(h[0][2], normal).IsZero()) {
         return std::nullopt;
@@ -152,8 +152,10 @@ struct CuspFrame {
     const auto w = DistanceBetween(CuspVector(h[0][2]));
     const auto p = CuspVector(h[0][0]);
     const auto base = Exactly(ToVec(origin));
-    return {{base[0] + p[0], base[1] + p[1], base[2] + p[2]}, u, v,
-            DistanceBetween(u) + Interval{3.0} * w, DistanceBetween(v) + Interval{2.0} * w};
+    const Bounds center{base[0] + p[0], base[1] + p[1], base[2] + p[2]};
+    const auto lu = DistanceBetween(u) + Interval{3.0} * w;
+    const auto lv = DistanceBetween(v) + Interval{2.0} * w;
+    return {center, u, v, lu, lv};
 }
 
 /// The ideal cubic Bezier controls of d*t^2 and +/-t^3.
@@ -204,10 +206,9 @@ struct CuspPoles {
 /// A control-pole enclosure of the ideal curve, plus the Lipschitz
 /// propagation of graph pcurve rounding. Convexity bounds the errors
 /// of the entire cubic; no singular derivative inversion is required.
-[[nodiscard]] bool CuspAddPole(CuspPoles& poles, const CuspFrame& f,
-                               const BSplineSurface& plane, const Vec3& normal,
-                               const std::array<Interval, 2>& xy, const bool alongU,
-                               const Context& ctx)
+[[nodiscard]] bool CuspAddPole(CuspPoles& poles, const CuspFrame& f, const BSplineSurface& plane,
+                               const Vec3& normal, const std::array<Interval, 2>& xy,
+                               const bool alongU, const Context& ctx)
 {
     const Bounds box = CuspSpatial(f, xy);
     if (!SeamFootInside(plane, box)) {
@@ -232,11 +233,9 @@ struct CuspPoles {
 }
 
 /// The four cubic controls, all certified in the original charts.
-[[nodiscard]] std::optional<CuspPoles> CuspControls(const CuspFrame& f,
-                                                    const BSplineSurface& plane,
-                                                    const Vec3& normal, const bool alongU,
-                                                    const double direction, const double side,
-                                                    const Context& ctx)
+[[nodiscard]] std::optional<CuspPoles>
+CuspControls(const CuspFrame& f, const BSplineSurface& plane, const Vec3& normal, const bool alongU,
+             const double direction, const double side, const Context& ctx)
 {
     CuspPoles poles;
     for (std::size_t k = 0; k < 4; ++k) {
@@ -341,8 +340,8 @@ CuspNode(const BSplineSurface& s, const Box2& requested, const BSplineSurface& p
 
 /// Preserve operand-specific pcurves, keeping the triple node path first.
 [[nodiscard]] std::optional<SurfaceSurfaceIntersection>
-HigherOrderNodes(const BSplineSurface& a, const Box2& da, const BSplineSurface& b,
-                 const Box2& db, const Context& ctx)
+HigherOrderNodes(const BSplineSurface& a, const Box2& da, const BSplineSurface& b, const Box2& db,
+                 const Context& ctx)
 {
     if (auto result = TripleInEitherOrder(a, da, b, db, ctx)) {
         return result;
