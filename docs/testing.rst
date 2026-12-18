@@ -22,13 +22,9 @@ outcomes must map. Independent fixtures check the expected result in each
 run. For example, reversing one of two identical spline arcs preserves the
 overlap and reverses its orientation.
 
-From the repository root, check the inventory and the four relations for
-each ordered handler pair with::
-
-   python tools/check_metamorphic.py --release --summary
-
-This command checks the evidence references, dispositions and historical
-sign-off. The **Intersection metamorphic evidence** workflow executes the
+``tools/check_metamorphic.py`` checks the inventory and the four relations
+for each ordered handler pair, and the evidence references, dispositions and
+historical sign-off (:doc:`how-to/run-verification`). The **Intersection metamorphic evidence** workflow executes the
 fault replays. The **Intersection release evidence** workflow checks release
 qualification. For the individual fixtures and their red and green results,
 see the `defect ledger <https://github.com/onurtuncer/Stereon/blob/main/docs/planning/intersection-metamorphic-backfill.md>`_
@@ -69,13 +65,8 @@ is measured by ``tests/support/ShapeMeasures.hpp``, Green's theorem over
 each face's loops in its parameter plane at two quadrature resolutions,
 which ``tests/boolean/MeasureTests.cpp`` checks against the fixtures' exact
 volumes and areas in every build. The OCCT job's summary shows the table.
-
-.. code-block:: bash
-
-   tools/occt/build_occt.sh "$HOME/occt"            # once; most of an hour
-   cmake --preset gcc16-release -DSTEREON_WITH_OCCT=ON -DCMAKE_PREFIX_PATH="$HOME/occt"
-   cmake --build --preset gcc16-release --target stereon_occt_tests
-   ctest --preset gcc16-release -R "^occt: "
+The commands that build and run the suites are in
+:doc:`how-to/run-verification`.
 
 OCCT is LGPL-2.1 with the OCCT exception. It is linked into the test and
 benchmark executables only, which are built on request and never
@@ -135,12 +126,8 @@ The **mutation score** is killed / (killed + survived + uncovered); the
 equivalent, invalid and inconclusive mutants are excluded and listed with
 their reasons. The harness writes ``report.json`` and ``report.md`` and
 exits non-zero if the baseline fails or a critical mutant is not killed
-with its declared diagnostic.
-
-.. code-block:: bash
-
-   python3 tools/mutate.py --catalogue tools/mutation/pilot.json
-   python3 tools/mutate.py --catalogue tools/mutation/pilot.json --only PRED-SIGN
+with its declared diagnostic. How to run it is in
+:doc:`how-to/run-verification`.
 
 The ``Mutation`` workflow runs the pilot catalogue weekly, as accepted
 ADR-0032 requires, and on request, off the pull-request path, and publishes
@@ -167,11 +154,8 @@ GCC has no libFuzzer, so ``tests/fuzz/StandaloneMain.cpp`` drives the targets
 instead. It runs a target over its seed corpus, then over mutations of it:
 flipped bits, boundary bytes, dropped, duplicated and inserted slices, and
 overwritten eight-byte words. The mutations come from a seeded generator, so
-a run can be repeated exactly:
-
-.. code-block:: sh
-
-   build/gcc16-asan/tests/stereon_fuzz_StnReadFuzz --runs 200000 --seed 20261020 tests/io/data
+a run can be repeated exactly (:doc:`how-to/run-verification`, *Run a
+fuzz target*).
 
 The driver counts contract violations and fails when there is one, writing
 the input to ``fuzz-finding-<n>.bin``. That is what makes the ``observe``

@@ -111,6 +111,8 @@ workspace. The caller owns it; it is separate from ``Context`` and never
 stored in a ``Shape``. It cannot be copied, so two contexts share no mutable
 state and evaluations in separate contexts can run concurrently.
 
+.. _howto-bspline-jvp:
+
 Products of B-spline curve evaluation
 -------------------------------------
 
@@ -713,6 +715,8 @@ plane only turns in itself: no point moves, and its :math:`(u, v)` moves by
 :math:`(y, -x)`. The sphere turned about its centre moves no sample. The
 Taylor and transpose properties run on every random case with both frames
 turning.
+
+.. _howto-cppad:
 
 The AD backend: CppAD
 ---------------------

@@ -328,6 +328,8 @@ optimality condition independent of how the system was solved.
    noise (0.065 mm). The interpolant through all 60 points reproduces the
    noise as wiggles. Dotted: the control polygon, whose poles the fit moves.
 
+.. _howto-fit-to-budget:
+
 Approximation to a budget
 -------------------------
 

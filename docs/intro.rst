@@ -206,29 +206,41 @@ and variable-radius blends.
 How this manual is organised
 ----------------------------
 
-The manual is written to be read in order, though each chapter states what
-it assumes.
+The manual follows the Diátaxis framework (ADR-0062): four parts, one for
+each thing a reader may need.
 
-- **Getting started** builds the kernel (:doc:`building`) and runs worked
-  examples (:doc:`examples`).
-- **Foundations** cover how the kernel is put together
-  (:doc:`architecture`), how it treats numbers: tolerances
-  (:doc:`tolerances`), exact predicates (:doc:`predicates`), and errors and
-  contracts (:doc:`errors`).
-- **Geometry** develops curves and surfaces from the analytic types
+- **Tutorials** are lessons for a newcomer, built from example programs that
+  CI runs (:doc:`tutorials/index`).
+- **How-to guides** give the steps of one task: building the kernel
+  (:doc:`building`), the worked example programs (:doc:`examples`),
+  debugging (:doc:`debugging`), running the verification suites
+  (:doc:`how-to/run-verification`) and reproducing the benchmarks
+  (:doc:`how-to/reproduce-benchmarks`). The task index
+  (:doc:`how-to/index`) also lists the task sections inside the
+  explanation chapters.
+- **Reference** has the API by library (:doc:`api`), the algorithm
+  reference (:doc:`algorithms/index`), the Python bindings (:doc:`python`),
+  the build configuration (:doc:`reference/build-configuration`), the error
+  codes (:doc:`reference/error-codes`), the native file format
+  (:doc:`reference/native-file-format`), the ring, split and merge operators
+  (:doc:`reference/topology-operators`) and the bibliography
+  (:doc:`references`).
+- **Explanation** says how the kernel works and why, and is written to be
+  read in order, though each chapter states what it assumes. The
+  foundations cover how the kernel is put together (:doc:`architecture`)
+  and how it treats numbers: tolerances (:doc:`tolerances`), exact
+  predicates (:doc:`predicates`), and errors and contracts
+  (:doc:`errors`). Geometry is developed from the analytic types
   (:doc:`geometry`, :doc:`analytic`) through B-splines and NURBS
   (:doc:`nurbs`) to trimmed and swept geometry (:doc:`trimmed`,
-  :doc:`swept`). It continues with conversion between them
-  (:doc:`interchange`), fitting (:doc:`fitting`), differential properties
-  (:doc:`properties`) and design sensitivities (:doc:`sensitivity`), and
-  ends with how all of it is made fast (:doc:`performance`).
-- **Topology and operations** cover the B-rep store and its validity
-  (:doc:`topology`), intersection (:doc:`intersection`), modelling
-  (:doc:`modeling`) and imprinting (:doc:`imprinting`), then meshes and
-  files (:doc:`meshing`, :doc:`data_exchange`).
-- **Reference** has the Python bindings (:doc:`python`), the API by library
-  (:doc:`api`), how the kernel is tested and debugged (:doc:`testing`,
-  :doc:`debugging`), and the bibliography (:doc:`references`).
+  :doc:`swept`), conversion between them (:doc:`interchange`), fitting
+  (:doc:`fitting`), differential properties (:doc:`properties`) and design
+  sensitivities (:doc:`sensitivity`). Topology and operations cover the
+  B-rep store and its validity (:doc:`topology`), intersection
+  (:doc:`intersection`), modelling (:doc:`modeling`) and imprinting
+  (:doc:`imprinting`), then meshes and files (:doc:`meshing`,
+  :doc:`data_exchange`). The part ends with how the kernel is tested
+  (:doc:`testing`) and how fast it is (:doc:`performance`).
 
 Each algorithm is named where it is used, with the literature it comes from
 and the file that implements it.

@@ -458,6 +458,8 @@ a torus or another ellipsoid the intersection goes through the
 parametric–implicit trace, with the ellipsoid's implicit equation
 :math:`(BC\,x)^2 + (AC\,y)^2 + (AB\,z)^2 = (ABC)^2` in its frame.
 
+.. _howto-analytic-checked-construction:
+
 Checked construction
 --------------------
 
