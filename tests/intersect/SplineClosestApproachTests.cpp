@@ -166,8 +166,10 @@ std::pair<double, double> Polish(const Bounded& a, const Bounded& b, double s, d
     return {s, t};
 }
 
-/// The oracle's minimum distance: a 160 x 160 grid, its best 24 samples
-/// polished.
+/// The oracle's minimum distance: polish every discrete local minimum of a
+/// 160 x 160 grid, including boundary minima, and its best 24 samples.
+/// The best samples alone can all belong to one basin and miss a narrower
+/// basin whose continuous minimum is lower.
 double OracleDistance(const Bounded& a, const Bounded& b)
 {
     constexpr int n = 160;
@@ -179,11 +181,35 @@ double OracleDistance(const Bounded& a, const Bounded& b)
             samples.push_back({Phi(a, b, s, t), {s, t}});
         }
     }
-    std::ranges::sort(samples, {}, [](const auto& x) { return x.first; });
     double best = std::numeric_limits<double>::infinity();
-    for (std::size_t k = 0; k < 24; ++k) {
-        const auto [s, t] = Polish(a, b, samples[k].second.first, samples[k].second.second);
+    const auto polish = [&](const auto& sample) {
+        const auto [s, t] = Polish(a, b, sample.second.first, sample.second.second);
         best = std::min(best, Phi(a, b, s, t));
+    };
+    const auto index = [](const int i, const int j) {
+        return static_cast<std::size_t>(i * (n + 1) + j);
+    };
+    for (int i = 0; i <= n; ++i) {
+        for (int j = 0; j <= n; ++j) {
+            const auto k = index(i, j);
+            bool minimum = true;
+            for (int u = std::max(0, i - 1); u <= std::min(n, i + 1); ++u) {
+                for (int v = std::max(0, j - 1); v <= std::min(n, j + 1); ++v) {
+                    const auto neighbour = index(u, v);
+                    if (samples[neighbour].first < samples[k].first ||
+                        (samples[neighbour].first == samples[k].first && neighbour < k)) {
+                        minimum = false;
+                    }
+                }
+            }
+            if (minimum) {
+                polish(samples[k]);
+            }
+        }
+    }
+    std::ranges::sort(samples, {}, [](const auto& x) { return x.first; });
+    for (std::size_t k = 0; k < 24; ++k) {
+        polish(samples[k]);
     }
     return std::sqrt(2.0 * best);
 }
@@ -359,6 +385,40 @@ TEST_CASE("B-spline closest approach input outside what is proved",
     REQUIRE(jvp.has_value());
     CHECK(jvp->GetStatus() == DerivativeStatus::NotSupported);
     CHECK_FALSE(jvp->GetValues().has_value());
+}
+
+/// Windows RapidCheck seed 1797698561: two distinct basins, with the
+/// narrower global minimum missed by the best 24 grid samples.
+TEST_CASE("the closest approach oracle visits a narrower competing basin",
+          "[intersect][closest-approach][spline]")
+{
+    const Bounded a{
+        Curve{Spline(3, {0, 0, 0, 0, 0.5, 1, 1, 1, 1},
+                     {{-0.625, 1.5, -0.25},
+                      {1.25, -1.5, 0.125},
+                      {0.625, -0.875, -1.625},
+                      {0.625, 0.25, -0.125},
+                      {0.125, -1.5, 1.0}})},
+        0.0, 1.0};
+    const Bounded b{
+        Curve{Spline(3, {0, 0, 0, 0, 0.25, 0.5, 0.75, 1, 1, 1, 1},
+                     {{-2.0, -2.0, -2.0},
+                      {-0.875, -1.875, 0.875},
+                      {-1.125, -1.25, 1.625},
+                      {1.5, -0.875, -1.0},
+                      {-0.5, -0.75, 0.25},
+                      {-2.0, -1.875, 0.625},
+                      {0.5, 1.25, -0.5}})},
+        0.0, 1.0};
+    // Independently evaluated with SciPy B-splines and bounded multistart.
+    constexpr double expected = 0.08336824789606159;
+    constexpr double scale = 1e-9 * (1.0 + expected);
+    const double oracle = OracleDistance(a, b);
+    CHECK(std::abs(oracle - expected) <= scale);
+    const auto r = Approach(a.Geometry, Interval{a.Lo, a.Hi}, b.Geometry, Interval{b.Lo, b.Hi});
+    CHECK(r.Uniqueness == ApproachUniqueness::Unique);
+    CHECK(std::abs(r.Distance - expected) <= scale);
+    CHECK(r.LowerBound <= expected + scale);
 }
 
 /// The lower bound and Unique answers against the oracle on random cubics.
