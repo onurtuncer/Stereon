@@ -1285,6 +1285,19 @@ struct Centre {
     return Centre{x->U, x->V, *f, at, rounding};
 }
 
+/// A contact representative must belong to the searched carrier chart.
+/// A full periodic direction admits equivalent representatives; a trimmed
+/// direction does not admit a point outside its requested interval.
+[[nodiscard]] bool ContactInSearch(const Roles& r, const Interval& u, const Interval& v)
+{
+    const Elementary& carrier = *r.Carrier.Analytic;
+    const bool fullU = !std::holds_alternative<Plane>(carrier) &&
+                       Extent(r.Search.X) >= CirclePeriod;
+    const bool fullV = std::holds_alternative<Torus>(carrier) &&
+                       Extent(r.Search.Y) >= CirclePeriod;
+    return (fullU || Contains(r.Search.X, u)) && (fullV || Contains(r.Search.Y, v));
+}
+
 /// What a square proves once nothing crosses its edges (ContactIn): with
 /// no zero (least > 0), a miss, or a declared contact where the surfaces
 /// come within the tolerance at the centre, the gap there nonzero only by
@@ -1300,6 +1313,9 @@ struct Centre {
     const double gap =
         Distance(centre.Position, PointAt(r.ImplicitGeometry, onImplicit)) + centre.Rounding;
     const bool inBox = InImplicitBox(r, onImplicit);
+    if (!ContactInSearch(r, Hull(centre.U, Interval{c.X}), Hull(centre.V, Interval{c.Y}))) {
+        return std::nullopt;
+    }
     if (least > 0.0) {
         if (gap <= tolerance && inBox) {
             return Contact{owned, IntersectionPoint{centre.Position, c, onImplicit, gap}};
