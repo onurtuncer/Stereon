@@ -33,6 +33,7 @@ jobs:
       - name: Record revision and toolchain
         shell: bash
         run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           mkdir -p build/ce-module-evidence
           {
             git rev-parse HEAD

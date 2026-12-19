@@ -354,6 +354,16 @@ Result<SurfaceSurfaceIntersection> ImplicitTrace(const Surface&, const Box2&, co
 Result<SurfaceSurfaceIntersection> SplineAnalytic(const Surface&, const Box2&, const Surface&,
                                                   const Box2&, double, const Context&);
 
+/// A B-spline surface against an analytic one where the trace above cannot
+/// resolve a box, either order: the generic search of two B-splines with
+/// the analytic surface enclosed by rational Bezier patches of its own
+/// chart (AnalyticChart.hpp), so that its touches and tangencies along a
+/// curve are settled as two B-splines' are, and every branch certified
+/// against the analytic surface. Defined in GenericSSI.cpp.
+Result<SurfaceSurfaceIntersection> SplineAnalyticTangency(const Surface&, const Box2&,
+                                                          const Surface&, const Box2&, double,
+                                                          const Context&);
+
 /// Certified convex-hull rejection for positive-weight NURBS pairs;
 /// unknown overlaps fail closed until the Phase 2 solver is implemented.
 Result<SurfaceSurfaceIntersection> NurbsHull(const Surface&, const Box2&, const Surface&,
