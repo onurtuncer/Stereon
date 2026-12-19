@@ -223,4 +223,5 @@ Implementation notes
    src/intersect/CutSeamNode.hpp
    src/intersect/TouchPoint.hpp
    src/intersect/TorusNode.hpp
+   src/intersect/TraceEntry.hpp
    src/intersect/TripleNode.hpp
