@@ -45,6 +45,8 @@ trimmed charts retain the previous solver.
 
 For two spline surfaces, bound pairs of Bézier patches and prove separation or a transverse direction. If a branch advances monotonically along that direction it must reach the patch boundary. Isolate the boundary roots, connect compatible endpoints, march in three dimensions and certify the resulting space curve and pcurves. Nodes require their own local proof. An undecided patch pair can prevent publication of the whole result, because publishing only the discovered branches would lose completeness. The procedures below include the edge, node, seam and chart-specific arguments used in the implementation.
 
+When the parametric–implicit trace of a spline against an analytic surface refuses at a tangency, the analytic surface is written as an interval rational Bézier chart and handed to the same search. Angular directions use exact rational quadratic arcs and lengths are normalised to the unit interval over the spline's box. The search marches against a nominal chart, but every published branch and touch is certified against the true analytic surface. Pcurves are mapped back to analytic parameters, and a piece that straddles the analytic seam refuses. Closed charts are retried from two other starting angles before the pair fails closed.
+
 For a quadratic Bézier strip linear along its rulings, the two spans incident
 on an interior double knot admit the same support bound as the two ends at
 a closed seam. Measure row distances from the candidate ruling. On each
@@ -214,6 +216,7 @@ Implementation notes
    src/intersect/RuledSeam.hpp
    src/intersect/SeamNode.hpp
    src/intersect/SeamTouch.hpp
+   src/intersect/AnalyticChart.hpp
    src/intersect/TangentBranch.hpp
    src/intersect/TangentPieces.hpp
    src/intersect/NodeOnCut.hpp

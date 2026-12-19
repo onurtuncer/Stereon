@@ -128,6 +128,7 @@ Implementation notes
    tests/intersect/PlaneEllipsoidTests.cpp
    tests/intersect/PlanePlaneTests.cpp
    tests/intersect/SkewOrderTests.cpp
+   tests/intersect/SplineAnalyticTangencyTests.cpp
    tests/intersect/SplineAnalyticTests.cpp
    tests/intersect/SplineClosestApproachTests.cpp
    tests/intersect/SplineCurvePairTests.cpp
