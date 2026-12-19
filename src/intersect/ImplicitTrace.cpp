@@ -957,6 +957,19 @@ struct SecondOrder {
             shiftV + std::sqrt(2.0 * depth * huu / det)};
 }
 
+/// A contact representative must belong to the searched carrier chart.
+/// A full periodic direction admits equivalent representatives; a trimmed
+/// direction does not admit a point outside its requested interval.
+[[nodiscard]] bool ContactInSearch(const Roles& r, const Interval& u, const Interval& v)
+{
+    const Elementary& carrier = *r.Carrier.Analytic;
+    const bool fullU = !std::holds_alternative<Plane>(carrier) &&
+                       Extent(r.Search.X) >= CirclePeriod;
+    const bool fullV = std::holds_alternative<Torus>(carrier) &&
+                       Extent(r.Search.Y) >= CirclePeriod;
+    return (fullU || Contains(r.Search.X, u)) && (fullV || Contains(r.Search.Y, v));
+}
+
 /// The contact in the square of half-width eps about c, or nothing when
 /// the square proves none of it (ProveContact tries a smaller one).
 [[nodiscard]] std::optional<Contact> ContactIn(const Roles& r, const Point2& c, const double eps,
@@ -1001,7 +1014,8 @@ struct SecondOrder {
     const double gap = Distance(x, PointAt(r.ImplicitGeometry, onImplicit));
     const Jet<I> speeds = JetOver(carrier, IPoint2{I{u}, I{v}});
     const double bound = du * LengthBound(speeds.Su) + dv * LengthBound(speeds.Sv) + gap;
-    if (!(bound <= tolerance) || !InImplicitBox(r, onImplicit)) {
+    if (!(bound <= tolerance) || !InImplicitBox(r, onImplicit) ||
+        !ContactInSearch(r, Interval{c.X}, Interval{c.Y})) {
         return std::nullopt;
     }
     return Contact{owned, IntersectionPoint{x, c, onImplicit, bound}};
