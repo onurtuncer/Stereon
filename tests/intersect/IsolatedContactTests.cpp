@@ -242,3 +242,41 @@ TEST_CASE("a near contact is declared within the tolerance, a near overlap trace
                 0.05);
     }
 }
+
+
+/// A Newton centre outside a trimmed carrier chart is not a publishable
+/// contact. Full-turn equivalence must not be applied to partial turns.
+TEST_CASE("isolated contacts respect a trimmed carrier parameter box",
+          "[intersect][elementary][contact]")
+{
+    const Placement& p = Placements[0];
+    const Surface cylinder = CylinderZ(p, 4.5, 0.0, 0.5);
+    const Surface torus = TorusAt(p, 0.0, 0.0, 0.0);
+    // The only exact contact is at torus (u,v) = (0,0). Each cut excludes
+    // it by a small positive amount, so an unconstrained Newton iteration
+    // can converge to a centre just outside the requested chart.
+    const std::array<Box2, 2> cuts{
+        Box2{Interval{1e-6, 0.125}, Interval{-0.125, 0.125}},
+        Box2{Interval{-0.125, 0.125}, Interval{1e-6, 0.125}}};
+    for (const Box2& cut : cuts) {
+        for (const bool swapped : {false, true}) {
+            CAPTURE(swapped, cut.X.GetLower(), cut.Y.GetLower());
+            const auto result = swapped ? Intersect(torus, cut, cylinder, Bounded, 1e-5, ctx)
+                                        : Intersect(cylinder, Bounded, torus, cut, 1e-5, ctx);
+            INFO(IntersectTest::ErrorText(result));
+            if (!result) {
+                CHECK(result.error().GetCode() == Stereon::ErrorCode::IntersectionFailed);
+                continue;
+            }
+            REQUIRE(result->Branches.empty());
+            REQUIRE(result->Overlaps.empty());
+            for (const auto& point : result->Points) {
+                const auto uv = swapped ? point.OnA : point.OnB;
+                CHECK(Contains(cut.X, uv.X));
+                CHECK(Contains(cut.Y, uv.Y));
+                CHECK(point.Bound <= 1e-5);
+                CHECK(Distance(Eval(torus, uv), point.Position) <= 1e-5);
+            }
+        }
+    }
+}
