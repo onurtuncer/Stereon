@@ -2318,21 +2318,45 @@ void AddContacts(SurfaceSurfaceIntersection& result, const Trace& trace, const C
 
 } // namespace
 
+namespace {
+
+/// The trace with the B-spline as the carrier.
+[[nodiscard]] Result<SurfaceSurfaceIntersection> SplineTrace(const Roles& roles, const Context& ctx)
+{
+    STEREON_TRY(const Trace trace, Subdivide(roles));
+    SurfaceSurfaceIntersection result;
+    for (const Chain& chain : Chains(trace)) {
+        STEREON_TRY_VOID(AddBranch(result, roles, trace, chain, ctx));
+    }
+    return roles.Exchanged ? Swapped(std::move(result)) : result;
+}
+
+} // namespace
+
+/// Parametric-implicit trace of a B-spline against an analytic surface; where
+/// the trace refuses, the generic search on the analytic chart.
 Result<SurfaceSurfaceIntersection> SplineAnalytic(const Surface& a, const Box2& boxA,
                                                   const Surface& b, const Box2& boxB,
-                                                  [[maybe_unused]] const double tolerance,
-                                                  const Context& ctx)
+                                                  const double tolerance, const Context& ctx)
 {
     STEREON_TRY(const std::optional<Roles> roles, SplineRoles(a, boxA, b, boxB));
     if (!roles) {
         return SurfaceSurfaceIntersection{}; // The requested box misses the domain.
     }
-    STEREON_TRY(const Trace trace, Subdivide(*roles));
-    SurfaceSurfaceIntersection result;
-    for (const Chain& chain : Chains(trace)) {
-        STEREON_TRY_VOID(AddBranch(result, *roles, trace, chain, ctx));
+    Result<SurfaceSurfaceIntersection> traced = SplineTrace(*roles, ctx);
+    if (traced || traced.error().GetCode() != ErrorCode::IntersectionFailed) {
+        return traced;
     }
-    return roles->Exchanged ? Swapped(std::move(result)) : result;
+    // A box the trace cannot resolve, such as a tangency: the generic search,
+    // which settles touches and tangencies along curves (GenericSSI.cpp).
+    Result<SurfaceSurfaceIntersection> generic =
+        SplineAnalyticTangency(a, boxA, b, boxB, tolerance, ctx);
+    if (generic || generic.error().GetCode() != ErrorCode::IntersectionFailed) {
+        return generic;
+    }
+    return Fail(ErrorCode::IntersectionFailed,
+                std::string(traced.error().GetMessage()) +
+                    "; the generic search: " + std::string(generic.error().GetMessage()));
 }
 
 /// The trace between two elementary surfaces (Dispatch.cppm), contacts

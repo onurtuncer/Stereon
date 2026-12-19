@@ -2416,10 +2416,20 @@ transition. An inconclusive bound leaves the ordinary patch search in charge.
 
 Arcs join at shared seeds into branches, every free end on a boundary of the
 domains or at a node, where four branches end. Each transverse arc is marched by Newton's method on :math:`S_A = S_B` and
-:math:`L \cdot S_A = s`, halving chords until they hold, and the polylines in
-space and on both surfaces are certified by ``CertifyDeviation``, tightened
-until they pass. They are polylines because a fitted cubic pcurve can leave a
-surface's domain.
+:math:`L \cdot S_A = s`, halving chords until they hold. The samples are
+interpolated by cubic B-splines in space and on both surfaces, on one
+chord-length parameter and one knot vector: clamped and :math:`C^2` for an
+open branch, its ends the end samples exactly, so that a node or a boundary
+point is shared bit for bit by the branches that meet there; periodic and
+:math:`C^2` across the closure for a loop that no seam cuts. A pcurve's poles
+are clamped into the surface's domain, so the pcurve stays in it by the
+convex hull property. The fit is a construction, not a proof: the three
+curves are certified by ``CertifyDeviation`` against both surfaces over the
+whole range (ADR-0009 section 4), within the resolution (a tangency along a
+curve within its declared tolerance), and the samples are
+tightened until they pass (``tests/intersect/GenericSSIFittedTests.cpp``
+checks every branch against Newton projections onto both surfaces and onto
+the intersection).
 
 Whatever cannot be settled fails: an isolated touch or a tangency along a
 curve outside the cases above, a branch point not proved a transverse node (a
@@ -2453,6 +2463,38 @@ separation, proved transverse arcs, branches fitted and certified by
 singular point) or past its budget. It never returns an unproved empty
 result (``src/intersect/ImplicitTrace.cpp``,
 ``tests/intersect/SplineAnalyticTests.cpp``).
+
+Where the trace cannot resolve a box, the pair goes to the generic search
+of two B-spline surfaces, which settles isolated touches and tangencies
+along curves (``TouchPoint.hpp``, ``TangentBranch.hpp``). The analytic
+surface enters it as rational Bézier patches of a chart of its own
+(``src/intersect/AnalyticChart.hpp``). Each angle is cut into equal spans:
+quarter turns for a full turn, and an odd number for less, so that a
+latitude's equator lies inside a span. Over a span of angle
+:math:`\Delta` the unit circle is the rational quadratic with middle
+weight :math:`\cos(\Delta/2)`, exactly, at the angle :math:`t` with
+:math:`\tan((t - t_m)/2) = \tan(\Delta/4)(2\sigma - 1)`. A length is
+scaled to the chart parameter :math:`[0, 1]`. Its range is where the
+surface can come within the tolerance of the B-spline's net, widened by a
+margin. Every homogeneous pole is a sum of products of the frame's doubles
+and the arcs' poles, enclosed in interval arithmetic, with :math:`\pi`,
+the sines and the cosines enclosed. Each patch therefore holds the surface
+as given at exactly its own parameters, and every proof of the search
+holds for that surface. The chart is :math:`C^1` across the joins of its
+spans, since :math:`dt/d\sigma` is the same at both ends of each span, so
+no join is a crease. A full turn closes the chart.
+
+Branches are marched on the chart's nominal B-spline. They are certified
+against the analytic surface itself, with their pcurves taken to its
+parameters vertex by vertex. A contact on the closed chart's seam, or
+along a join, is searched again with the turn started five eighths of a
+turn further on, then one eighth. A branch that then crosses the
+surface's own seam inside the chart fails closed.
+
+Not answered yet, and failing closed: a touch at a sphere's or
+ellipsoid's pole, where the chart's edge collapses; a plane tangent to a
+cone along a generator; a tube tangent to a torus along its outer or
+inner equator (``tests/intersect/SplineAnalyticTangencyTests.cpp``).
 
 .. todo::
 
