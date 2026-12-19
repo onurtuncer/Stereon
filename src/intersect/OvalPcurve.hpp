@@ -239,24 +239,30 @@ struct CertifiedOvalFit {
                                                                          const Interval& piece,
                                                                          const Context& ctx)
 {
+    STEREON_PROFILE_SCOPE("SSI: analytic parallel attempt");
     const double target = 0.5 * ctx.GetResolution();
     const auto proof = ProveAnalyticOval(conic, surface, target);
     if (!proof) {
+        STEREON_PROFILE_COUNTER("SSI analytic parallel outcome", 1);
         return std::nullopt;
     }
     const auto mid = EvaluateAnalyticOval(proof->Map, Midpoint(piece));
     if (!mid) {
+        STEREON_PROFILE_COUNTER("SSI analytic parallel outcome", 2);
         return std::nullopt;
     }
     auto line = CanonicalParallel(*mid, piece);
     if (!line) {
+        STEREON_PROFILE_COUNTER("SSI analytic parallel outcome", 3);
         return std::nullopt;
     }
     const auto certificate = TryClosedFormDeviation(conic, surface, *line, piece, target);
     if (!certificate) {
+        STEREON_PROFILE_COUNTER("SSI analytic parallel outcome", 4);
         return std::nullopt;
     }
     STEREON_PROFILE_COUNTER("SSI analytical parallel success", 1);
+    STEREON_PROFILE_COUNTER("SSI analytic parallel outcome", 0);
     return CertifiedOvalFit{std::move(*line), *certificate};
 }
 
@@ -273,17 +279,22 @@ FitCertifiedOvalPcurve(const OvalChart& f, const Oval& o, const Curve& conic,
     STEREON_PROFILE_SCOPE("SSI: fit and certify oval pcurve");
     const double target = 0.5 * ctx.GetResolution();
     for (std::size_t n = 32; n <= (std::size_t{1} << 14); n *= 2) {
+        STEREON_PROFILE_SCOPE("SSI: oval fit attempt");
         STEREON_PROFILE_COUNTER("SSI oval attempted intervals", n);
         STEREON_TRY(const std::optional<Curve2d> pcurve,
                     OvalInterpolant(OvalSamples(f, o, piece, n), piece));
         if (!pcurve) {
+            STEREON_PROFILE_COUNTER("SSI oval fit outcome", 2);
             break;
         }
         const Result<DeviationCertificate> proved =
             CertifyDeviation(conic, surface, *pcurve, piece, target);
         if (proved) {
+            STEREON_PROFILE_COUNTER("SSI oval fit outcome", 0);
+            STEREON_PROFILE_COUNTER("SSI oval accepted intervals", n);
             return CertifiedOvalFit{*pcurve, *proved};
         }
+        STEREON_PROFILE_COUNTER("SSI oval fit outcome", 1);
         if (proved.error().GetCode() != ErrorCode::CertificationFailed) {
             return std::unexpected(proved.error());
         }

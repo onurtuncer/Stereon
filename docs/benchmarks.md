@@ -176,3 +176,15 @@ Plots are process-wide Tracy series, so use a single serial fixture when
 correlating them with zones. Maximum depth, separate final result assembly
 and per-fixture capture analysis are follow-ups. No modelling decision reads
 profiling state. No timings from an instrumented run qualify the B2 gate.
+
+For P0.3, the capture also includes the two aggregate B2.3 workloads
+even when fixture registration is available. The analytical parallel
+outcome plot reports 0 for success, 1 for a rejected normalized-map
+proof, 2 for a rejected midpoint evaluation, 3 for a rejected canonical
+line, and 4 for a rejected stored-line certificate. The oval fit
+outcome plot reports 0 for acceptance, 1 for certificate failure or
+error, and 2 for an unavailable interpolant. The accepted interval
+count identifies the successful refinement level. The per-attempt zone
+and separate certificate reuse/recompute zones expose repeated work;
+compare self times and invocation counts before choosing an optimization.
+These are diagnostic measurements, not uninstrumented B2 timing evidence.

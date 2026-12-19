@@ -9,7 +9,7 @@
 // certificate and bounded factorized branch-graph certificates. Every
 // accepted height is reconstructed from the original stored poles.
 
-using HigherPower = std::array<ReducedPoly, 5>;
+using HigherPower = ExactSquarePower<5>;
 
 /// Accept the supported even polynomial degrees for the higher-order chart.
 [[nodiscard]] bool HigherDegree(const int degree)
@@ -36,46 +36,6 @@ using HigherPower = std::array<ReducedPoly, 5>;
     return net;
 }
 
-/// Accumulate a tensor-product power-basis contribution using expansion arithmetic.
-void HigherAdd(HigherPower& h, const ReducedScalar& value, const ReducedBasis& u,
-               const ReducedBasis& v)
-{
-    for (std::size_t i = 0; i < h.size(); ++i) {
-        for (std::size_t j = 0; j < h[i].size(); ++j) {
-            h[i][j] = Sum(h[i][j], Scaled(value, u[i] * v[j]));
-        }
-    }
-}
-
-/// Recover a piece's global centered power coefficients, with common
-/// positive scaling 2^(p+q). All conversion coefficients are integers.
-[[nodiscard]] HigherPower HigherPatch(const ReducedNet& net, const std::size_t p,
-                                      const std::size_t q, const std::size_t a, const std::size_t b)
-{
-    HigherPower h{};
-    for (std::size_t i = 0; i <= p; ++i) {
-        const auto u = ReducedPowerBasis(p, i, a, net.Nu > p + 1);
-        for (std::size_t j = 0; j <= q; ++j) {
-            const auto v = ReducedPowerBasis(q, j, b, net.Nv > q + 1);
-            HigherAdd(h, net.Values[(p * a + i) * net.Nv + q * b + j], u, v);
-        }
-    }
-    return h;
-}
-
-/// Compare every power coefficient exactly, without a floating-point tolerance.
-[[nodiscard]] bool HigherEqual(const HigherPower& a, const HigherPower& b)
-{
-    for (std::size_t i = 0; i < a.size(); ++i) {
-        for (std::size_t j = 0; j < a[i].size(); ++j) {
-            if (!Difference(a[i][j], b[i][j]).IsZero()) {
-                return false;
-            }
-        }
-    }
-    return true;
-}
-
 /// Recover the exact signed height polynomial relative to the affine cover.
 [[nodiscard]] std::optional<HigherPower> HigherHeight(const BSplineSurface& s,
                                                       const BSplineSurface& plane)
@@ -85,15 +45,7 @@ void HigherAdd(HigherPower& h, const ReducedScalar& value, const ReducedBasis& u
     ReducedNet net = HigherNet(s, plane);
     ReducedRaise(net, s.KnotsU, p, true);
     ReducedRaise(net, s.KnotsV, q, false);
-    auto h = HigherPatch(net, p, q, 0, 0);
-    for (std::size_t i = 0; i < (net.Nu - 1) / p; ++i) {
-        for (std::size_t j = 0; j < (net.Nv - 1) / q; ++j) {
-            if (!HigherEqual(h, HigherPatch(net, p, q, i, j))) {
-                return std::nullopt;
-            }
-        }
-    }
-    return h;
+    return ExactGlobalPower<5>(net, p, q);
 }
 
 /// A homogeneous binary quartic is definite iff its sign is fixed on
