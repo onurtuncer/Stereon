@@ -963,10 +963,9 @@ struct SecondOrder {
 [[nodiscard]] bool ContactInSearch(const Roles& r, const Interval& u, const Interval& v)
 {
     const Elementary& carrier = *r.Carrier.Analytic;
-    const bool fullU = !std::holds_alternative<Plane>(carrier) &&
-                       Extent(r.Search.X) >= CirclePeriod;
-    const bool fullV = std::holds_alternative<Torus>(carrier) &&
-                       Extent(r.Search.Y) >= CirclePeriod;
+    const bool fullU =
+        !std::holds_alternative<Plane>(carrier) && Extent(r.Search.X) >= CirclePeriod;
+    const bool fullV = std::holds_alternative<Torus>(carrier) && Extent(r.Search.Y) >= CirclePeriod;
     return (fullU || Contains(r.Search.X, u)) && (fullV || Contains(r.Search.Y, v));
 }
 
