@@ -14,6 +14,8 @@ Method references: :cite:p:`segura2016metamorphic,kettner2008classroom`.
 
 Detailed treatment: :doc:`/testing`.
 
+The standalone Compiler Explorer contract and reflection probes verify the reference compiler's language support. The runner records compiler identity, assembly and revision; offline tests check refusal and unavailable outcomes without submitting kernel sources.
+
 Implementation notes
 --------------------
 
@@ -29,6 +31,10 @@ is only the automated minimum; it does not establish full family coverage,
 platform qualification, derivative performance or owner sign-off.
 
 .. algorithm-sources::
+   tools/compiler_explorer/test_run_probes.py
+   tools/compiler_explorer/run_probes.py
+   probes/compiler_explorer/reflection.cpp
+   probes/compiler_explorer/contracts.cpp
    tests/ad/CppADTests.cpp
    tests/boolean/AssembleTests.cpp
    tests/boolean/BodiesTests.cpp
