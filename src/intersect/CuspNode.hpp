@@ -34,33 +34,10 @@ using CuspVectorPoly = std::array<std::array<SeamExact3, 5>, 5>;
     return net;
 }
 
-/// Global centered polynomial of a single piece, scaled by 2^5.
-[[nodiscard]] QuarticHeight CuspPatch(const ReducedNet& net, const std::size_t u,
-                                      const std::size_t v)
-{
-    QuarticHeight h{};
-    for (std::size_t i = 0; i < 4; ++i) {
-        const auto bu = ReducedPowerBasis(3, i, u, net.Nu > 4);
-        for (std::size_t j = 0; j < 3; ++j) {
-            const auto bv = ReducedPowerBasis(2, j, v, net.Nv > 3);
-            QuarticAccumulate(h, net.Values[(3 * u + i) * net.Nv + 2 * v + j], bu, bv);
-        }
-    }
-    return h;
-}
-
 /// Recover one exact coordinate polynomial consistently across all refined pieces.
 [[nodiscard]] std::optional<QuarticHeight> CuspGlobalCoordinate(const ReducedNet& net)
 {
-    const auto h = CuspPatch(net, 0, 0);
-    for (std::size_t i = 0; i < (net.Nu - 1) / 3; ++i) {
-        for (std::size_t j = 0; j < (net.Nv - 1) / 2; ++j) {
-            if (!QuarticEqual(h, CuspPatch(net, i, j))) {
-                return std::nullopt;
-            }
-        }
-    }
-    return h;
+    return ExactGlobalPower<5>(net, 3, 2);
 }
 
 /// All stored pieces must reconstruct the same vector polynomial.

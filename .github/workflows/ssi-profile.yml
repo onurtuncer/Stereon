@@ -105,6 +105,9 @@ jobs:
             capture_one sphere-external sphere-sphere "$external" yes
             capture_one sphere-separated sphere-sphere "$separated" no
             capture_one cylinder-sphere cylinder-sphere "$cylinder" yes
+            # Tie individual diagnostics to the actual gated B2.3 workloads.
+            capture_one sphere-aggregate sphere-sphere B2.3/AnalyticSSI/sphere-sphere/Stereon yes
+            capture_one cylinder-aggregate cylinder-sphere B2.3/AnalyticSSI/cylinder-sphere/Stereon yes
           else
             # Before #394 lands, collect aggregate evidence only.
             echo "Aggregate capture: per-fixture registration is not present." | tee -a build/ssi-profile/machine.txt
