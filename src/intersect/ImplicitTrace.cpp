@@ -33,6 +33,7 @@ module;
 module Stereon.Intersect;
 
 import :Dispatch;
+import Stereon.Robust;
 
 #include "Analytic.hpp"
 #include "Bernstein.hpp"
@@ -878,6 +879,7 @@ struct SecondOrder {
 [[nodiscard]] std::optional<Point2> CriticalNear(const Elementary& carrier, const Quadric& q,
                                                  Point2 x)
 {
+    double last = std::numeric_limits<double>::infinity();
     for (int k = 0; k < 40; ++k) {
         const SecondOrder s = SecondOrderOver(carrier, q, Interval{x.X}, Interval{x.Y});
         const double a = MidOf(s.Fuu);
@@ -891,9 +893,16 @@ struct SecondOrder {
         const double gv = MidOf(s.Fv);
         const Vec2 step{(c * gu - b * gv) / det, (a * gv - b * gu) / det};
         x = Point2{x.X - step.X, x.Y - step.Y};
-        if (std::hypot(step.X, step.Y) <= 0x1p-50 * std::max(1.0, std::hypot(x.X, x.Y))) {
+        last = std::hypot(step.X, step.Y);
+        if (last <= 0x1p-50 * std::max(1.0, std::hypot(x.X, x.Y))) {
             return x;
         }
+    }
+    // Far out, or at a large scale, the steps stall at the rounding of
+    // f's gradient, a few units in the last place of its terms over the
+    // Hessian; the last iterate is as good a centre as any there.
+    if (last <= 0x1p-30 * std::max(1.0, std::hypot(x.X, x.Y))) {
+        return x;
     }
     return std::nullopt;
 }
@@ -957,6 +966,325 @@ struct SecondOrder {
             shiftV + std::sqrt(2.0 * depth * huu / det)};
 }
 
+// --- An exact centre for a contact's proof ---------------------------------
+
+/// A real number exactly, as a sum of doubles (Stereon.Robust).
+using Exact = DynamicExpansion;
+
+/// A vector of exact numbers.
+struct ExactVec {
+    Exact X;
+    Exact Y;
+    Exact Z;
+};
+
+/// a b, exactly.
+[[nodiscard]] Exact Times(const Exact& a, const Exact& b)
+{
+    return Product(a, b);
+}
+
+/// a b for a double b, exactly.
+[[nodiscard]] Exact Times(const Exact& a, const double b)
+{
+    return Scaled(a, b);
+}
+
+/// a + b, exactly.
+[[nodiscard]] ExactVec Plus(const ExactVec& a, const ExactVec& b)
+{
+    return {Sum(a.X, b.X), Sum(a.Y, b.Y), Sum(a.Z, b.Z)};
+}
+
+/// The double vector v times the exact number k.
+[[nodiscard]] ExactVec Along(const Vec3& v, const Exact& k)
+{
+    return {Times(k, v.X), Times(k, v.Y), Times(k, v.Z)};
+}
+
+/// The double point p times the exact number k.
+[[nodiscard]] ExactVec AlongPoint(const Point3& p, const Exact& k)
+{
+    return Along(p - Point3{}, k);
+}
+
+/// x . v for a double vector v.
+[[nodiscard]] Exact DotWith(const ExactVec& x, const Vec3& v)
+{
+    return Sum(Sum(Times(x.X, v.X), Times(x.Y, v.Y)), Times(x.Z, v.Z));
+}
+
+/// x . x.
+[[nodiscard]] Exact Squared(const ExactVec& x)
+{
+    return Sum(Sum(Times(x.X, x.X), Times(x.Y, x.Y)), Times(x.Z, x.Z));
+}
+
+/// The exact cross product of two double vectors, as the geometry
+/// templates' FrameAxis has it (no normalisation), flipped for a
+/// left-handed frame.
+[[nodiscard]] ExactVec ExactAxis(const Vec3& x, const Vec3& y, const bool rightHanded)
+{
+    const auto component = [](const double a, const double b, const double c, const double d) {
+        return Difference(Exact{TwoProduct(a, b)}, Exact{TwoProduct(c, d)});
+    };
+    ExactVec z{component(x.Y, y.Z, x.Z, y.Y), component(x.Z, y.X, x.X, y.Z),
+               component(x.X, y.Y, x.Y, y.X)};
+    if (!rightHanded) {
+        z = {Negated(z.X), Negated(z.Y), Negated(z.Z)};
+    }
+    return z;
+}
+
+/// An exact number enclosed: its components summed over intervals.
+[[nodiscard]] Interval Enclose(const Exact& e)
+{
+    Interval sum{0.0};
+    for (const double c : e.GetComponents()) {
+        sum = sum + Interval{c};
+    }
+    return sum;
+}
+
+/// An angle as exact cos and sin over a common positive denominator, and
+/// an enclosure of the angle: (C, S, D) with cos a = C / D and sin a =
+/// S / D, from the double t = tan(a / 2) (C = 1 - t^2, S = 2 t, D = 1 +
+/// t^2), or from t = cot(a / 2) where the half angle is nearer a quarter
+/// turn (C = t^2 - 1). The angle a is whichever one t names near the
+/// double `angle`: Range holds it, proved by the monotony of tan (or
+/// cot) between Range's ends.
+struct ExactAngle {
+    Exact Cos;
+    Exact Sin;
+    Exact Denominator;
+    Interval Range;
+};
+
+/// Whether t = tan(a / 2) (or cot(a / 2), byTan false) for some a in
+/// [low, high]: cos (sin) of the half angles keeps its sign over the range,
+/// so tan (cot) is continuous and monotone there, and its enclosures at
+/// the ends bracket t.
+[[nodiscard]] bool Brackets(const double t, const bool byTan, const double low, const double high)
+{
+    const I halfRange{Interval{0.5 * low, 0.5 * high}};
+    const Interval across = (byTan ? Cos(halfRange) : Sin(halfRange)).Value;
+    if (Contains(across, 0.0)) {
+        return false;
+    }
+    const auto ratio = [&](const double a) {
+        const I h{0.5 * a};
+        return byTan ? (Sin(h) / Cos(h)).Value : (Cos(h) / Sin(h)).Value;
+    };
+    const Interval atLow = ratio(low);
+    const Interval atHigh = ratio(high);
+    // tan increases with the angle, cot decreases.
+    return byTan ? atLow.GetUpper() <= t && t <= atHigh.GetLower()
+                 : atHigh.GetUpper() <= t && t <= atLow.GetLower();
+}
+
+/// The ExactAngle near `angle`; nothing when the enclosure cannot be
+/// proved, a few units in the last place wide.
+[[nodiscard]] std::optional<ExactAngle> ExactAngleNear(const double angle)
+{
+    const double half = 0.5 * angle;
+    const bool byTan = std::abs(std::cos(half)) >= std::abs(std::sin(half));
+    const double t = byTan ? std::tan(half) : std::cos(half) / std::sin(half);
+    if (!std::isfinite(t)) {
+        return std::nullopt;
+    }
+    const double reach = 64.0 * std::max(std::abs(angle), 1.0) * 0x1p-52;
+    const double low = angle - reach;
+    const double high = angle + reach;
+    if (!Brackets(t, byTan, low, high)) {
+        return std::nullopt;
+    }
+    const Exact one{1.0};
+    const Exact square{TwoProduct(t, t)};
+    const Exact cosine = byTan ? Difference(one, square) : Difference(square, one);
+    return ExactAngle{cosine, Exact{2.0 * t}, Sum(one, square), Interval{low, high}};
+}
+
+/// The carrier's point at an exact parameter, homogeneous: S = N / W,
+/// with the enclosures of the parameter. Nothing for a cone, whose semi-
+/// angle enters through a rounded sine, or where an angle cannot be
+/// enclosed.
+struct ExactCarrierPoint {
+    ExactVec N;
+    Exact W;
+    Interval U;
+    Interval V;
+};
+
+/// k times the exact vector v.
+[[nodiscard]] ExactVec Scaled3(const ExactVec& v, const Exact& k)
+{
+    return {Times(v.X, k), Times(v.Y, k), Times(v.Z, k)};
+}
+
+/// A cylinder's point at the exact angle u and the height v.
+[[nodiscard]] ExactCarrierPoint ExactCylinderPoint(const Cylinder& g, const ExactAngle& u,
+                                                   const double v)
+{
+    const ExactVec axis = ExactAxis(g.XAxis, g.YAxis, g.RightHanded);
+    const ExactVec n = Plus(
+        AlongPoint(g.Origin, u.Denominator),
+        Plus(Along(g.XAxis, Times(u.Cos, g.Radius)),
+             Plus(Along(g.YAxis, Times(u.Sin, g.Radius)), Scaled3(axis, Times(u.Denominator, v)))));
+    return ExactCarrierPoint{n, u.Denominator, u.Range, Interval{v}};
+}
+
+/// A sphere, an ellipsoid or a torus as one form: Centre + k(v) (cos u
+/// SX X + sin u SY Y) + SZ sin v axis, k(v) = cos v, or R + r cos v for a
+/// torus (SX = SY = 1, SZ = r).
+struct RoundShape {
+    Point3 Centre;
+    Vec3 X;
+    Vec3 Y;
+    bool RightHanded;
+    double SX;
+    double SY;
+    double SZ;
+    double Major; // The torus's R; zero otherwise.
+};
+
+/// The RoundShape of a sphere, an ellipsoid or a torus; nothing otherwise.
+[[nodiscard]] std::optional<RoundShape> RoundShapeOf(const Elementary& carrier)
+{
+    if (const Sphere* s = std::get_if<Sphere>(&carrier)) {
+        return RoundShape{s->Center, s->XAxis,  s->YAxis,  s->RightHanded,
+                          s->Radius, s->Radius, s->Radius, 0.0};
+    }
+    if (const Ellipsoid* e = std::get_if<Ellipsoid>(&carrier)) {
+        return RoundShape{e->Center, e->XAxis, e->YAxis, e->RightHanded, e->A, e->B, e->C, 0.0};
+    }
+    if (const Torus* t = std::get_if<Torus>(&carrier)) {
+        return RoundShape{t->Center, t->XAxis, t->YAxis,       t->RightHanded,
+                          1.0,       1.0,      t->MinorRadius, t->MajorRadius};
+    }
+    return std::nullopt;
+}
+
+/// The RoundShape's point at the exact angles u and v, over the common
+/// denominator W_u W_v.
+[[nodiscard]] ExactCarrierPoint ExactRoundPoint(const RoundShape& f, const ExactAngle& u,
+                                                const ExactAngle& v)
+{
+    const Exact w = Times(u.Denominator, v.Denominator);
+    // k(v) times the v denominator.
+    const Exact k = f.Major == 0.0 ? v.Cos : Sum(Times(v.Denominator, f.Major), Times(v.Cos, f.SZ));
+    const ExactVec radial =
+        Plus(Along(f.X, Times(Times(u.Cos, f.SX), k)), Along(f.Y, Times(Times(u.Sin, f.SY), k)));
+    const ExactVec axis = ExactAxis(f.X, f.Y, f.RightHanded);
+    const ExactVec n = Plus(AlongPoint(f.Centre, w),
+                            Plus(radial, Scaled3(axis, Times(Times(v.Sin, u.Denominator), f.SZ))));
+    return ExactCarrierPoint{n, w, u.Range, v.Range};
+}
+
+/// The carrier's point at the exact parameter near c: a plane's at c
+/// itself, the others' at the exact angles near c's (ExactAngleNear).
+[[nodiscard]] std::optional<ExactCarrierPoint> ExactPointOf(const Elementary& carrier,
+                                                            const Point2& c)
+{
+    if (const Plane* p = std::get_if<Plane>(&carrier)) {
+        const Exact one{1.0};
+        const ExactVec n = Plus(AlongPoint(p->Origin, one),
+                                Plus(Along(p->XAxis, Exact{c.X}), Along(p->YAxis, Exact{c.Y})));
+        return ExactCarrierPoint{n, one, Interval{c.X}, Interval{c.Y}};
+    }
+    const std::optional<ExactAngle> u = ExactAngleNear(c.X);
+    if (!u) {
+        return std::nullopt;
+    }
+    if (const Cylinder* g = std::get_if<Cylinder>(&carrier)) {
+        return ExactCylinderPoint(*g, *u, c.Y);
+    }
+    const std::optional<RoundShape> round = RoundShapeOf(carrier);
+    const std::optional<ExactAngle> v = ExactAngleNear(c.Y);
+    if (!round || !v) {
+        return std::nullopt;
+    }
+    return ExactRoundPoint(*round, *u, *v);
+}
+
+/// F at the carrier's exact point, enclosed: F homogeneous of its degree k
+/// in (W l, W), computed exactly, then divided by W^k over intervals; the
+/// implicit side's frame and lengths are the doubles F is defined by
+/// (Implicit.hpp). Nothing for a cone, whose F has its semi-angle's
+/// rounded cosine.
+[[nodiscard]] std::optional<Interval> ExactValueOf(const Quadric& q, const ExactCarrierPoint& x)
+{
+    const ExactVec shifted = Plus(x.N, AlongPoint(q.Origin, Negated(x.W)));
+    const ExactVec l{DotWith(shifted, q.XAxis), DotWith(shifted, q.YAxis),
+                     DotWith(shifted, q.Axis)};
+    const Exact rho2 = Sum(Times(l.X, l.X), Times(l.Y, l.Y));
+    const Exact w2 = Times(x.W, x.W);
+    const Interval w = Enclose(x.W);
+    const Interval wSquared = w * w;
+    const Exact r2{TwoProduct(q.Radius, q.Radius)};
+    switch (q.Kind) {
+    case QuadricKind::Plane:
+        return Enclose(l.Z) / w;
+    case QuadricKind::Cylinder:
+        return Enclose(Difference(rho2, Times(w2, r2))) / wSquared;
+    case QuadricKind::Sphere:
+        return Enclose(Difference(Squared(l), Times(w2, r2))) / wSquared;
+    case QuadricKind::Torus: {
+        const Exact big2{TwoProduct(q.Major, q.Major)};
+        const Exact k = Sum(Squared(l), Times(w2, Difference(big2, r2)));
+        const Exact value = Difference(Times(k, k), Times(Times(Times(w2, rho2), big2), 4.0));
+        return Enclose(value) / (wSquared * wSquared);
+    }
+    case QuadricKind::Ellipsoid: {
+        const Exact bc{TwoProduct(q.SemiB, q.SemiC)};
+        const Exact ac{TwoProduct(q.Radius, q.SemiC)};
+        const Exact ab{TwoProduct(q.Radius, q.SemiB)};
+        const Exact p = Times(bc, l.X);
+        const Exact m = Times(ac, l.Y);
+        const Exact h = Times(ab, l.Z);
+        const Exact abcw = Times(Times(ab, q.SemiC), x.W);
+        const Exact value =
+            Difference(Sum(Sum(Times(p, p), Times(m, m)), Times(h, h)), Times(abcw, abcw));
+        return Enclose(value) / wSquared;
+    }
+    case QuadricKind::Cone:
+        return std::nullopt;
+    }
+    return std::nullopt;
+}
+
+/// The centre of a contact's proof (ContactIn): a parameter the carrier's
+/// point is exact at, enclosed, f there enclosed from the exact F, and the
+/// point rounded with its rounding.
+struct Centre {
+    Interval U;
+    Interval V;
+    Interval F;
+    Point3 Position;
+    double Rounding;
+};
+
+/// The exact Centre near c; nothing where it cannot be had (a cone, an
+/// angle not enclosed), and the proof falls back on f over intervals.
+[[nodiscard]] std::optional<Centre> ExactCentre(const Elementary& carrier, const Quadric& q,
+                                                const Point2& c)
+{
+    const std::optional<ExactCarrierPoint> x = ExactPointOf(carrier, c);
+    if (!x) {
+        return std::nullopt;
+    }
+    const std::optional<Interval> f = ExactValueOf(q, *x);
+    if (!f) {
+        return std::nullopt;
+    }
+    const Interval w = Enclose(x->W);
+    const Interval px = Enclose(x->N.X) / w;
+    const Interval py = Enclose(x->N.Y) / w;
+    const Interval pz = Enclose(x->N.Z) / w;
+    const Point3 at{Middle(px), Middle(py), Middle(pz)};
+    const double rounding = std::hypot(Extent(px), Extent(py), Extent(pz));
+    return Centre{x->U, x->V, *f, at, rounding};
+}
+
 /// A contact representative must belong to the searched carrier chart.
 /// A full periodic direction admits equivalent representatives; a trimmed
 /// direction does not admit a point outside its requested interval.
@@ -969,10 +1297,46 @@ struct SecondOrder {
     return (fullU || Contains(r.Search.X, u)) && (fullV || Contains(r.Search.Y, v));
 }
 
+/// What a square proves once nothing crosses its edges (ContactIn): with
+/// no zero (least > 0), a miss, or a declared contact where the surfaces
+/// come within the tolerance at the centre, the gap there nonzero only by
+/// the rounding of the input (ADR-0029, as the closed forms declare one);
+/// otherwise the contact, when every zero lies within the tolerance in
+/// space (ZeroReach). Nothing when the reach is too long.
+[[nodiscard]] std::optional<Contact> PieceIn(const Roles& r, const Point2& c, const Box2& owned,
+                                             const Centre& centre, const SecondOrder& over,
+                                             const SecondOrder& at, const double least,
+                                             const double tolerance)
+{
+    const Point2 onImplicit = ProjectOnto(r.ImplicitGeometry, centre.Position);
+    const double gap =
+        Distance(centre.Position, PointAt(r.ImplicitGeometry, onImplicit)) + centre.Rounding;
+    const bool inBox = InImplicitBox(r, onImplicit);
+    if (!ContactInSearch(r, Hull(centre.U, Interval{c.X}), Hull(centre.V, Interval{c.Y}))) {
+        return std::nullopt;
+    }
+    if (least > 0.0) {
+        if (gap <= tolerance && inBox) {
+            return Contact{owned, IntersectionPoint{centre.Position, c, onImplicit, gap}};
+        }
+        return Contact{owned, std::nullopt};
+    }
+    const auto [du, dv] = ZeroReach(over, at, -least);
+    const Jet<I> speeds = JetOver(*r.Carrier.Analytic, IPoint2{I{owned.X}, I{owned.Y}});
+    const double bound = du * LengthBound(speeds.Su) + dv * LengthBound(speeds.Sv) + gap;
+    if (!(bound <= tolerance) || !inBox) {
+        return std::nullopt;
+    }
+    return Contact{owned, IntersectionPoint{centre.Position, c, onImplicit, bound}};
+}
+
 /// The contact in the square of half-width eps about c, or nothing when
-/// the square proves none of it (ProveContact tries a smaller one).
+/// the square proves none of it (ProveContact tries a smaller one). The
+/// proof is centred on `centre`: the exact one near c where there is one,
+/// f there enclosed to its own rounding rather than to the rounding of the
+/// terms that cancel in it; otherwise c, f there over intervals.
 [[nodiscard]] std::optional<Contact> ContactIn(const Roles& r, const Point2& c, const double eps,
-                                               const double tolerance)
+                                               const double tolerance, const Centre& centre)
 {
     const Elementary& carrier = *r.Carrier.Analytic;
     const Interval u = Around(c.X, eps);
@@ -983,41 +1347,29 @@ struct SecondOrder {
         return std::nullopt;
     }
     const auto [sign, lambda] = *convex;
-    // At c: f, and its gradient's length, as s f sees them.
-    const SecondOrder at = SecondOrderOver(carrier, r.Implicit, Interval{c.X}, Interval{c.Y});
-    const Interval f = Interval{static_cast<double>(sign)} * ValueAt(r.Carrier, r.Implicit, c);
+    // At the centre: f, and its gradient's length, as s f sees them, and
+    // how far the centre may be from c.
+    const SecondOrder at = SecondOrderOver(carrier, r.Implicit, centre.U, centre.V);
+    const Interval f = Interval{static_cast<double>(sign)} * centre.F;
     const double slope = std::hypot(Magnitude(at.Fu), Magnitude(at.Fv));
-    // The minimum of s f lies within slope / lambda of c, and is at least
-    // f(c) - slope^2 / (2 lambda) (strong convexity).
+    const double off =
+        std::hypot(Magnitude(centre.U - Interval{c.X}), Magnitude(centre.V - Interval{c.Y}));
+    // The minimum of s f lies within slope / lambda of the centre, and is
+    // at least f(centre) - slope^2 / (2 lambda) (strong convexity).
     const double shift = slope / lambda;
-    if (!(shift < 0.5 * eps)) {
+    if (!(shift + off < 0.5 * eps)) {
         return std::nullopt;
     }
     const double least = f.GetLower() - slope * slope / (2.0 * lambda);
-    const double edge = eps - shift;
+    const double edge = eps - shift - off;
     if (!(least + 0.5 * lambda * edge * edge > 0.0)) {
         return std::nullopt; // The zero set may reach the edges: the trace's own.
     }
     const Box2 owned{u, v};
-    if (least > 0.0) {
+    if (OutsideImplicitBox(r, JetOver(r.Carrier, IPoint2{I{u}, I{v}}).Point)) {
         return Contact{owned, std::nullopt};
     }
-    const IPoint3 enclosed = JetOver(r.Carrier, IPoint2{I{u}, I{v}}).Point;
-    if (OutsideImplicitBox(r, enclosed)) {
-        return Contact{owned, std::nullopt};
-    }
-    // Any zero lies within (du, dv) of c (ZeroReach).
-    const auto [du, dv] = ZeroReach(over, at, std::max(0.0, -least));
-    const Point3 x = PointAt(carrier, c);
-    const Point2 onImplicit = ProjectOnto(r.ImplicitGeometry, x);
-    const double gap = Distance(x, PointAt(r.ImplicitGeometry, onImplicit));
-    const Jet<I> speeds = JetOver(carrier, IPoint2{I{u}, I{v}});
-    const double bound = du * LengthBound(speeds.Su) + dv * LengthBound(speeds.Sv) + gap;
-    if (!(bound <= tolerance) || !InImplicitBox(r, onImplicit) ||
-        !ContactInSearch(r, Interval{c.X}, Interval{c.Y})) {
-        return std::nullopt;
-    }
-    return Contact{owned, IntersectionPoint{x, c, onImplicit, bound}};
+    return PieceIn(r, c, owned, centre, over, at, least, tolerance);
 }
 
 /// An isolated contact or a proved miss about the critical point nearest
@@ -1042,8 +1394,13 @@ struct SecondOrder {
         return std::nullopt;
     }
     const double span = std::max(Extent(r.Search.X), Extent(r.Search.Y));
+    // The exact centre near c, or c itself with f there over intervals.
+    const Centre centre =
+        ExactCentre(*r.Carrier.Analytic, r.Implicit, *c)
+            .value_or(Centre{Interval{c->X}, Interval{c->Y}, ValueAt(r.Carrier, r.Implicit, *c),
+                             PointAt(*r.Carrier.Analytic, *c), 0.0});
     for (double eps = span * 0x1p-6; eps >= span * 0x1p-40; eps *= 0.25) {
-        if (std::optional<Contact> contact = ContactIn(r, *c, eps, r.Tolerance)) {
+        if (std::optional<Contact> contact = ContactIn(r, *c, eps, r.Tolerance, centre)) {
             return contact;
         }
     }
