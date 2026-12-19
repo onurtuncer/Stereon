@@ -1019,6 +1019,20 @@ void CheckTriple(const Stereon::SurfaceSurfaceIntersection& r, const Surface& a,
         REQUIRE(branch.IsCertified());
         REQUIRE(branch.Bound <= resolution);
         REQUIRE(branch.Contact == Stereon::ContactType::Crossing);
+        const auto* space = branch.Curve3d.Target<Stereon::BSplineCurve>();
+        const auto* onA = branch.OnA.Target<Stereon::BSplineCurve2d>();
+        const auto* onB = branch.OnB.Target<Stereon::BSplineCurve2d>();
+        REQUIRE(space != nullptr);
+        REQUIRE(onA != nullptr);
+        REQUIRE(onB != nullptr);
+        CHECK(space->Degree == 1);
+        CHECK(onA->Degree == 1);
+        CHECK(onB->Degree == 1);
+        CHECK(space->Poles.size() == 2);
+        CHECK(onA->Poles.size() == 2);
+        CHECK(onB->Poles.size() == 2);
+        CHECK(onA->Knots == space->Knots);
+        CHECK(onB->Knots == space->Knots);
         REQUIRE(IntersectTest::PcurveDeviation(branch, a, b, 64) <=
                 branch.Bound + 1e-12 * motion.Scale);
         Point3 first = motion.Back(Eval(branch.Curve3d, branch.Range.GetLower()));
