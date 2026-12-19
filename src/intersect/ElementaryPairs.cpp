@@ -1154,8 +1154,10 @@ public:
     {
         if (Proof_ && Proof_->Geometry == circle && Proof_->On == &surface &&
             Contains(Proof_->Range, range) && Proof_->Certificate.Bound <= target) {
+            STEREON_PROFILE_SCOPE("SSI: reuse fit certificate");
             return Proof_->Certificate;
         }
+        STEREON_PROFILE_SCOPE("SSI: final certificate recompute");
         return CertifyDeviation(Curve(circle), surface, Pcurve_, range, target);
     }
 
