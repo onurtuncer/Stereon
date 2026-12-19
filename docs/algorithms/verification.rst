@@ -17,6 +17,17 @@ Detailed treatment: :doc:`/testing`.
 Implementation notes
 --------------------
 
+The ADR-0063 automated AD evidence check consumes CTest JUnit XML.
+``failures`` indexes test cases by their exact registered name and requires
+exactly one passing result for each named mandatory case and every reported
+case whose name starts with ``ad: ``. Missing or duplicate results, skipped
+cases, failures, errors and unexpected status values are rejected.
+``self_test`` exercises the passing case and seeded skipped, missing,
+duplicate and failed results. ``main`` reads the report or runs the
+self-test, returning a nonzero exit status on rejected evidence. This check
+is only the automated minimum; it does not establish full family coverage,
+platform qualification, derivative performance or owner sign-off.
+
 .. algorithm-sources::
    tests/ad/CppADTests.cpp
    tests/boolean/AssembleTests.cpp
@@ -129,6 +140,7 @@ Implementation notes
    tests/intersect/PlaneEllipsoidTests.cpp
    tests/intersect/PlanePlaneTests.cpp
    tests/intersect/SkewOrderTests.cpp
+   tests/intersect/SplineAnalyticTangencyTests.cpp
    tests/intersect/SplineAnalyticTests.cpp
    tests/intersect/SplineClosestApproachTests.cpp
    tests/intersect/SplineCurvePairTests.cpp
@@ -207,6 +219,7 @@ Implementation notes
    tests/topo/ValidatorTests.cpp
    tests/topo/ValidityCorpusTests.cpp
    tests/viewer/SceneTests.cpp
+   tools/check_ad_release.py
    tools/check_adrs.py
    tools/check_algorithm_docs.py
    tools/check_capabilities.py

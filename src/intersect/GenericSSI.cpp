@@ -16,6 +16,7 @@ module;
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <numbers>
@@ -23,6 +24,7 @@ module;
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 module Stereon.Intersect;
@@ -1826,6 +1828,14 @@ namespace {
     return found;
 }
 
+} // namespace
+} // namespace Stereon::Detail
+
+#include "AnalyticChart.hpp"
+
+namespace Stereon::Detail {
+namespace {
+
 // --- Marching ---------------------------------------------------------------
 
 /// A point of a branch: its position and its parameters on each surface,
@@ -1846,6 +1856,12 @@ struct Marcher {
     double Chord;
     /// The pair tolerance: how far from C a tangency's valley may lie.
     double Tolerance;
+    /// B as the chart of an analytic surface (AnalyticChart.hpp): marched on
+    /// the chart's nominal B-spline, B above, and certified against the
+    /// analytic surface, moved as A is, its pcurve taken to its own
+    /// parameters by the map.
+    const ChartMap* MapB = nullptr;
+    const Surface* AnalyticB = nullptr;
 };
 
 // --- Marching a tangency along a curve -----------------------------------------
@@ -2538,6 +2554,56 @@ struct FittedPoles {
     return *curve;
 }
 
+/// The branch's pcurve on B taken from an analytic surface's chart to its
+/// own parameters, vertex by vertex: the polyline between them is the
+/// certificate's to check against the surface (AnalyticChart.hpp).
+[[nodiscard]] Result<void> OntoAnalytic(IntersectionBranch& branch, const ChartMap& map)
+{
+    const BSplineCurve2d* onB = branch.OnB.Target<BSplineCurve2d>();
+    if (onB == nullptr) {
+        return Fail(ErrorCode::IntersectionFailed,
+                    "BSpline x analytic: a marched pcurve is not a B-spline curve");
+    }
+    std::vector<double> us;
+    std::vector<double> vs;
+    for (const Point2& p : onB->Poles) {
+        us.push_back(p.X);
+        vs.push_back(p.Y);
+    }
+    const std::optional<std::vector<double>> u = SurfaceValues(map.U, us);
+    const std::optional<std::vector<double>> v = SurfaceValues(map.V, vs);
+    if (!u || !v) {
+        return Fail(ErrorCode::IntersectionFailed,
+                    "BSpline x analytic: a branch crosses the analytic surface's seam inside "
+                    "the chart it was found in");
+    }
+    std::vector<Point2> poles;
+    poles.reserve(onB->Poles.size());
+    for (std::size_t i = 0; i < u->size(); ++i) {
+        poles.push_back({(*u)[i], (*v)[i]});
+    }
+    STEREON_TRY(BSplineCurve2d mapped, MakeBSplineCurve(onB->Degree, onB->Knots, std::move(poles)));
+    branch.OnB = Curve2d(std::move(mapped));
+    return {};
+}
+
+/// The surfaces a marched branch is certified on: those it was marched
+/// on, or, B an analytic surface's chart, A and the analytic surface.
+[[nodiscard]] Marcher Certifying(const Marcher& m)
+{
+    if (m.AnalyticB == nullptr) {
+        return m;
+    }
+    return {m.A, *m.AnalyticB, m.Shift, m.Chord, m.Tolerance};
+}
+
+/// The branch's pcurve on B taken to the analytic surface's parameters
+/// when B is its chart; nothing to do otherwise.
+[[nodiscard]] Result<void> OntoCertifying(IntersectionBranch& branch, const Marcher& marching)
+{
+    return marching.MapB == nullptr ? Result<void>{} : OntoAnalytic(branch, *marching.MapB);
+}
+
 /// Whether the chain follows a tangency along a curve; nothing when it
 /// mixes such arcs with transverse ones, which no proof joins.
 [[nodiscard]] Result<bool> TangentChain(const std::vector<Arc>& arcs, const Chain& chain)
@@ -2565,17 +2631,17 @@ struct FittedPoles {
 /// tangency along a curve is declared within the pair tolerance (ADR-0029
 /// section 6, ADR-0050): its curve lies on S and up to the tolerance from C,
 /// and is certified within the larger of the tolerance and the resolution.
-[[nodiscard]] Result<void> AddBranch(SurfaceSurfaceIntersection& result, Marcher m,
+[[nodiscard]] Result<void> AddBranch(SurfaceSurfaceIntersection& result, Marcher marching,
                                      const std::vector<Arc>& arcs, const Chain& chain,
                                      const Box2& domainA, const Box2& domainB, const Context& ctx)
 {
+    const Marcher m = Certifying(marching);
     STEREON_TRY(const bool tangent, TangentChain(arcs, chain));
     const double declared = tangent ? m.Tolerance : 0.0;
     const double target = std::max(ctx.GetResolution(), declared);
     for (int attempt = 0;; ++attempt) {
-        STEREON_TRY(std::vector<Sample> samples, ChainSamples(m, arcs, chain));
-        STEREON_TRY(IntersectionBranch branch,
-                    FittedBranchOf(Distinct(std::move(samples)), domainA, domainB, JoinOf(ctx)));
+        STEREON_TRY(std::vector<Sample> samples, ChainSamples(marching, arcs, chain));
+        STEREON_TRY(IntersectionBranch branch, BranchOf(Distinct(std::move(samples))));
         if (tangent) {
             branch.Contact = ContactType::Tangential;
             branch.Transition = SideTransition::Unresolved;
@@ -2584,6 +2650,7 @@ struct FittedPoles {
         const double rounding = MoveRounding(local.Poles, m.Shift);
         STEREON_TRY(const Context localCtx, LocalContext(ctx, rounding));
         STEREON_TRY(const double localDeclared, LocalDeclared(declared, rounding));
+        STEREON_TRY_VOID(OntoCertifying(branch, marching));
         const Result<void> certified = Certify(branch, m.A, m.B, localCtx, localDeclared);
         if (certified) {
             STEREON_TRY_VOID(MoveBack(branch, local, m.Shift, rounding, target));
@@ -2597,7 +2664,7 @@ struct FittedPoles {
             attempt >= CertifyRetries) {
             return certified;
         }
-        m.Chord *= 0.25;
+        marching.Chord *= 0.25;
     }
 }
 
@@ -3148,6 +3215,22 @@ struct ShiftedSearch {
     return ShiftedSearch{std::move(pairs), shift, std::move(onA), std::move(onB)};
 }
 
+/// The shift that brings the B-spline's net about the origin, along each
+/// axis where it moves every pole and the analytic surface's place exactly
+/// (ShiftOf), else nothing along that axis.
+[[nodiscard]] Vec3 ShiftWith(const BSplineSurface& s, const Point3& place)
+{
+    const Bounds box = NetBounds(s);
+    std::array<double, 3> shift{};
+    for (std::size_t i = 0; i < shift.size(); ++i) {
+        const double middle = 0.5 * box[i].GetLower() + 0.5 * box[i].GetUpper();
+        const bool exact = std::isfinite(middle) && MovesExactly(s, s, i, middle) &&
+                           ExactDifference(Coordinate(place, i), middle);
+        shift[i] = exact ? middle : 0.0;
+    }
+    return {shift[0], shift[1], shift[2]};
+}
+
 } // namespace
 
 using SSIResult = Result<SurfaceSurfaceIntersection>;
@@ -3174,6 +3257,92 @@ SSIResult NurbsHull(const Surface& a, const Box2& domainA, const Surface& b, con
     const Marcher marcher{localA, localB, search.Shift, 0.25 * ctx.GetResolution(), tolerance};
     return Assembled(found, marcher, SearchedDomain(*sa, domainA), SearchedDomain(*sb, domainB),
                      settings, ctx);
+}
+
+namespace {
+
+/// The generic search of a B-spline against an analytic surface's chart,
+/// the chart rotated or not (AnalyticChart.hpp); the B-spline is A.
+[[nodiscard]] SSIResult SplineAgainstChart(const BSplineSurface& s, const Box2& splineDomain,
+                                           const AnalyticSurface& analytic,
+                                           const Box2& analyticDomain, const double tolerance,
+                                           const Context& ctx, const int rotated)
+{
+    const Vec3 shift = ShiftWith(s, PlaceOf(analytic));
+    const BSplineSurface local = Moved(s, shift);
+    const AnalyticSurface localAnalytic = MovedBy(analytic, shift);
+    STEREON_TRY(
+        const std::optional<AnalyticChart> chart,
+        AnalyticChartOf(localAnalytic, analyticDomain, NetBounds(local), tolerance, rotated));
+    if (!chart) {
+        return SurfaceSurfaceIntersection{}; // Nothing of the request near the net.
+    }
+    const Surface placed = SurfaceOf(localAnalytic);
+    if (!Consistent(*chart, placed)) {
+        return Fail(ErrorCode::IntersectionFailed,
+                    "BSpline x analytic: the analytic surface's chart does not hold its points");
+    }
+    STEREON_TRY(Atlas onSpline, AtlasOf(local, splineDomain));
+    STEREON_TRY(std::vector<PatchPair> pairs, AllPairs(onSpline.Patches, chart->Patches.Patches));
+    const SearchSettings settings{tolerance, 0x1p-7 * ctx.GetResolution(), &onSpline,
+                                  &chart->Patches};
+    STEREON_TRY(Findings found, SearchPairs(std::move(pairs), settings));
+    const Surface localSpline{local};
+    const Surface nominal{chart->Nominal};
+    const Marcher marcher{localSpline, nominal,     shift,  0.25 * ctx.GetResolution(),
+                          tolerance,   &chart->Map, &placed};
+    STEREON_TRY(SurfaceSurfaceIntersection result,
+                Assembled(found, marcher, SearchedDomain(s, splineDomain), chart->Patches.Searched,
+                          settings, ctx));
+    for (IntersectionPoint& point : result.Points) {
+        point.OnB = SurfaceParameters(chart->Map, point.OnB);
+    }
+    return result;
+}
+
+} // namespace
+
+namespace {
+
+/// The search against the chart, and, failing closed, again with the
+/// chart's turns started an eighth of a turn further on, five eighths
+/// (the seam opposite) and then one (beside): a contact on the closed
+/// chart's seam or along a join of its spans is then inside a span.
+[[nodiscard]] SSIResult SplineAgainstCharts(const BSplineSurface& s, const Box2& splineDomain,
+                                            const AnalyticSurface& analytic,
+                                            const Box2& analyticDomain, const double tolerance,
+                                            const Context& ctx)
+{
+    std::string why;
+    for (const int eighths : {0, 5, 1}) {
+        SSIResult result =
+            SplineAgainstChart(s, splineDomain, analytic, analyticDomain, tolerance, ctx, eighths);
+        if (result || result.error().GetCode() != ErrorCode::IntersectionFailed) {
+            return result;
+        }
+        why += std::string(why.empty() ? "" : "; ") + std::string(result.error().GetMessage());
+    }
+    return Fail(ErrorCode::IntersectionFailed, why);
+}
+
+} // namespace
+
+/// Generic search of a B-spline against an analytic surface enclosed by its
+/// own rational Bezier chart; either operand order.
+SSIResult SplineAnalyticTangency(const Surface& a, const Box2& domainA, const Surface& b,
+                                 const Box2& domainB, const double tolerance, const Context& ctx)
+{
+    const bool aSpline = a.Target<BSplineSurface>() != nullptr;
+    const BSplineSurface* s = (aSpline ? a : b).Target<BSplineSurface>();
+    const std::optional<AnalyticSurface> analytic = AnalyticOf(aSpline ? b : a);
+    if (s == nullptr || !analytic || !ValidNet(*s)) {
+        return Fail(ErrorCode::InvalidInput,
+                    "BSpline x analytic: expected a valid B-spline surface and an analytic one");
+    }
+    STEREON_TRY(SurfaceSurfaceIntersection result,
+                SplineAgainstCharts(*s, aSpline ? domainA : domainB, *analytic,
+                                    aSpline ? domainB : domainA, tolerance, ctx));
+    return aSpline ? result : Swapped(std::move(result));
 }
 
 } // namespace Stereon::Detail
