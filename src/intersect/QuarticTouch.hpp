@@ -25,8 +25,8 @@ using QuarticHeight = ExactSquarePower<5>;
 /// One Bezier piece in global centered coordinates, scaled by 2^(p+q).
 template <std::size_t N>
 [[nodiscard]] ExactSquarePower<N> ExactPowerPatch(const ReducedNet& net, const std::size_t p,
-                                                 const std::size_t q, const std::size_t a,
-                                                 const std::size_t b)
+                                                  const std::size_t q, const std::size_t a,
+                                                  const std::size_t b)
 {
     ExactSquarePower<N> h{};
     for (std::size_t i = 0; i <= p; ++i) {
