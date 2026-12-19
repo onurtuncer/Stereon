@@ -74,9 +74,10 @@ import Stereon.Robust;
 ///
 /// Arcs join at shared seeds into branches, every free end on a boundary of
 /// the domains or at a node, where four branches end. Each arc is marched by Newton's method on S_A
-/// = S_B and L . S_A = advance, halving chords until they hold, and the polylines in space and on
-/// both surfaces are certified by CertifyDeviation, tightened until they pass. Polylines, because a
-/// fitted cubic's pcurve can leave a surface's domain.
+/// = S_B and L . S_A = advance, halving chords until they hold. The samples are interpolated by
+/// cubic B-splines in space and on both surfaces on one chord-length parameter, C^2 and periodic
+/// when the branch closes, the pcurves' poles clamped into the domains so that the pcurves stay in
+/// them; the three are certified by CertifyDeviation, the samples tightened until they pass.
 ///
 /// What cannot be settled fails, never a partial or an unproved empty result:
 /// an isolated touch not proved one, a tangency along a curve the trace does not settle, a
@@ -2267,20 +2268,6 @@ ChainSamples(const Marcher& m, const std::vector<Arc>& arcs, const Chain& chain)
     return samples;
 }
 
-/// A clamped degree-1 knot vector on the chord lengths of the points, and
-/// the poles' parameters. Polylines stay in the domains, as a fitted cubic
-/// need not, since Eval refuses a parameter outside them.
-[[nodiscard]] std::vector<double> KnotsOf(const std::vector<Sample>& samples)
-{
-    std::vector<double> knots{0.0, 0.0};
-    for (std::size_t k = 1; k < samples.size(); ++k) {
-        const double step = Distance(samples[k - 1].Position, samples[k].Position);
-        knots.push_back(knots.back() + step);
-    }
-    knots.push_back(knots.back());
-    return knots;
-}
-
 /// The samples without repeats: knots must strictly increase.
 [[nodiscard]] std::vector<Sample> Distinct(std::vector<Sample> samples)
 {
@@ -2291,22 +2278,156 @@ ChainSamples(const Marcher& m, const std::vector<Arc>& arcs, const Chain& chain)
     return samples;
 }
 
-[[nodiscard]] Result<IntersectionBranch> BranchOf(const std::vector<Sample>& samples)
+// --- Fitted branches --------------------------------------------------------
+//
+// A marched branch is published as a cubic B-spline in space and on both
+// surfaces, interpolating every sample at one chord-length parameter on one
+// knot vector (ADR-0009 section 2): C^2, and C^2 across its closure when it
+// closes. The fit is a construction, not a proof: AddBranch certifies it as
+// it certified the polyline (ADR-0009 section 4), and tightens the samples
+// when it fails.
+
+/// A branch's samples as three point sequences, the parameters lifted into
+/// z = 0 for the fitting helpers, which solve in space.
+struct Columns {
+    std::vector<Point3> Space;
+    std::vector<Point3> OnA;
+    std::vector<Point3> OnB;
+};
+
+/// The first `count` samples as columns.
+[[nodiscard]] Columns ColumnsOf(const std::vector<Sample>& samples, const std::size_t count)
 {
-    std::vector<Point3> points;
-    std::vector<Point2> onA;
-    std::vector<Point2> onB;
-    for (const Sample& s : samples) {
-        points.push_back(s.Position);
-        onA.push_back(s.OnA);
-        onB.push_back(s.OnB);
+    Columns c;
+    for (std::size_t k = 0; k < count; ++k) {
+        c.Space.push_back(samples[k].Position);
+        c.OnA.push_back(Point3{samples[k].OnA.X, samples[k].OnA.Y, 0.0});
+        c.OnB.push_back(Point3{samples[k].OnB.X, samples[k].OnB.Y, 0.0});
     }
-    const std::vector<double> knots = KnotsOf(samples);
-    STEREON_TRY(BSplineCurve curve, MakeBSplineCurve(1, knots, std::move(points)));
-    STEREON_TRY(BSplineCurve2d curveA, MakeBSplineCurve(1, knots, std::move(onA)));
-    STEREON_TRY(BSplineCurve2d curveB, MakeBSplineCurve(1, knots, std::move(onB)));
+    return c;
+}
+
+/// The fitted poles, on knots over [0, 1].
+struct FittedPoles {
+    int Degree;
+    std::vector<double> Knots;
+    std::vector<Point3> Space;
+    std::vector<Point3> OnA;
+    std::vector<Point3> OnB;
+};
+
+/// An open branch: the clamped interpolant on averaged knots (The NURBS
+/// Book, A9.1), cubic, or of the degree fewer than four samples allow. Its
+/// ends are the end samples exactly, which nodes and boundaries share.
+[[nodiscard]] Result<FittedPoles> OpenFit(const Columns& c)
+{
+    const int degree = static_cast<int>(std::min<std::size_t>(3, c.Space.size() - 1));
+    const std::vector<double> t = ParametersOf(c.Space, Parametrization::ChordLength);
+    if (t.empty()) {
+        return Fail(ErrorCode::IntersectionFailed,
+                    "BSpline x BSpline: two samples of a branch coincide");
+    }
+    std::vector<double> knots = AveragedKnots(t, degree);
+    FittedPoles f{degree, knots, InterpolatingPoles(c.Space, t, knots, degree),
+                  InterpolatingPoles(c.OnA, t, knots, degree),
+                  InterpolatingPoles(c.OnB, t, knots, degree)};
+    for (auto [poles, points] :
+         {std::pair{&f.Space, &c.Space}, std::pair{&f.OnA, &c.OnA}, std::pair{&f.OnB, &c.OnB}}) {
+        poles->front() = points->front();
+        poles->back() = points->back();
+    }
+    return f;
+}
+
+/// A closed branch, its samples given once: the periodic interpolant
+/// (InterpolatePeriodic), cubic and C^2 across the closure, the pcurves on
+/// its parameters and knots.
+[[nodiscard]] Result<FittedPoles> ClosedFit(const Columns& c)
+{
+    STEREON_TRY(CurveFit fit, InterpolatePeriodic(c.Space, 3, Parametrization::ChordLength));
+    STEREON_TRY(const std::vector<Point3> onA,
+                PeriodicPolesThrough(c.OnA, fit.Parameters, fit.Curve.Knots, 3));
+    STEREON_TRY(const std::vector<Point3> onB,
+                PeriodicPolesThrough(c.OnB, fit.Parameters, fit.Curve.Knots, 3));
+    return FittedPoles{3, std::move(fit.Curve.Knots), std::move(fit.Curve.Poles),
+                       WrappedPoles(onA, 3), WrappedPoles(onB, 3)};
+}
+
+/// Whether two parameters of a surface are one, up to the joining of seeds:
+/// a 2^-20th of the domain's widths, far below a period.
+[[nodiscard]] bool SameParameter(const Point2& a, const Point2& b, const Box2& domain)
+{
+    return std::abs(a.X - b.X) <= 0x1p-20 * Width(domain.X) &&
+           std::abs(a.Y - b.Y) <= 0x1p-20 * Width(domain.Y);
+}
+
+/// Whether the chain returns to its first sample, on both surfaces too: a
+/// loop that no seam cut. Its ends are seeds joined within `join`, the
+/// graph's rule, not always one seed.
+[[nodiscard]] bool ClosedSamples(const std::vector<Sample>& s, const Box2& domainA,
+                                 const Box2& domainB, const double join)
+{
+    return s.size() > 4 && Distance(s.front().Position, s.back().Position) <= join &&
+           SameParameter(s.front().OnA, s.back().OnA, domainA) &&
+           SameParameter(s.front().OnB, s.back().OnB, domainB);
+}
+
+/// The sum of the chords between the points, the closing one too when the
+/// branch closes: the fitted parameter's length, as the polyline's was.
+[[nodiscard]] double SampledLength(const std::vector<Point3>& points, const bool closed)
+{
+    double length = closed ? Distance(points.back(), points.front()) : 0.0;
+    for (std::size_t k = 1; k < points.size(); ++k) {
+        length += Distance(points[k - 1], points[k]);
+    }
+    return length;
+}
+
+/// Fitted parameter poles back in the plane, each clamped into the domain:
+/// a B-spline lies in the convex hull of its poles, so the pcurve stays
+/// where Eval accepts it. The interpolant overshoots only where the branch
+/// runs along a boundary; the certificate bounds what clamping changes.
+[[nodiscard]] std::vector<Point2> InDomain(const std::vector<Point3>& poles, const Box2& domain)
+{
+    std::vector<Point2> flat;
+    flat.reserve(poles.size());
+    for (const Point3& p : poles) {
+        flat.push_back(ClampedInto(Point2{p.X, p.Y}, domain));
+    }
+    return flat;
+}
+
+/// The branch through the samples as fitted cubics on [0, chord length].
+[[nodiscard]] Result<IntersectionBranch> FittedBranchOf(const std::vector<Sample>& samples,
+                                                        const Box2& domainA, const Box2& domainB,
+                                                        const double join)
+{
+    if (samples.size() < 2) {
+        return Fail(ErrorCode::IntersectionFailed,
+                    "BSpline x BSpline: a branch has fewer than two distinct samples");
+    }
+    const bool closed = ClosedSamples(samples, domainA, domainB, join);
+    const Columns c = ColumnsOf(samples, closed ? samples.size() - 1 : samples.size());
+    STEREON_TRY(FittedPoles f, closed ? ClosedFit(c) : OpenFit(c));
+    const double length = SampledLength(c.Space, closed);
+    for (double& knot : f.Knots) {
+        knot *= length;
+    }
+    STEREON_TRY(BSplineCurve curve, MakeBSplineCurve(f.Degree, f.Knots, std::move(f.Space)));
+    STEREON_TRY(BSplineCurve2d curveA,
+                MakeBSplineCurve(f.Degree, f.Knots, InDomain(f.OnA, domainA)));
+    STEREON_TRY(BSplineCurve2d curveB,
+                MakeBSplineCurve(f.Degree, f.Knots, InDomain(f.OnB, domainB)));
+    if (f.Degree < 3) {
+        // A single span through two or three samples, raised to a cubic:
+        // the same curve, so that every branch has the one form.
+        STEREON_TRY(curve, ElevatedDegree(curve, 3));
+        STEREON_TRY(curveA, ElevatedDegree(curveA, 3));
+        STEREON_TRY(curveB, ElevatedDegree(curveB, 3));
+    }
+    const Interval range = Domain(curve);
     return Crossing(Curve(std::move(curve)), Curve2d(std::move(curveA)), Curve2d(std::move(curveB)),
-                    Interval{0.0, knots.back()});
+                    range);
 }
 
 /// |fl(a + b) - (a + b)|, exactly: TwoSum's error term (Knuth).
@@ -2465,6 +2586,13 @@ ChainSamples(const Marcher& m, const std::vector<Arc>& arcs, const Chain& chain)
     return all;
 }
 
+/// How far apart two seeds the graph of arcs joins may be (NurbsHull's
+/// SearchSettings).
+[[nodiscard]] double JoinOf(const Context& ctx)
+{
+    return 0x1p-7 * ctx.GetResolution();
+}
+
 /// The chain's branch, its chords tightened until it certifies. It is
 /// marched and certified on the surfaces moved about the origin: far from
 /// it, the enclosures of the input's homogeneous coordinates widen with
@@ -2474,7 +2602,7 @@ ChainSamples(const Marcher& m, const std::vector<Arc>& arcs, const Chain& chain)
 /// and is certified within the larger of the tolerance and the resolution.
 [[nodiscard]] Result<void> AddBranch(SurfaceSurfaceIntersection& result, Marcher marching,
                                      const std::vector<Arc>& arcs, const Chain& chain,
-                                     const Context& ctx)
+                                     const Box2& domainA, const Box2& domainB, const Context& ctx)
 {
     const Marcher m = Certifying(marching);
     STEREON_TRY(const bool tangent, TangentChain(arcs, chain));
@@ -2482,7 +2610,8 @@ ChainSamples(const Marcher& m, const std::vector<Arc>& arcs, const Chain& chain)
     const double target = std::max(ctx.GetResolution(), declared);
     for (int attempt = 0;; ++attempt) {
         STEREON_TRY(std::vector<Sample> samples, ChainSamples(marching, arcs, chain));
-        STEREON_TRY(IntersectionBranch branch, BranchOf(Distinct(std::move(samples))));
+        STEREON_TRY(IntersectionBranch branch,
+                    FittedBranchOf(Distinct(std::move(samples)), domainA, domainB, JoinOf(ctx)));
         if (tangent) {
             branch.Contact = ContactType::Tangential;
             branch.Transition = SideTransition::Unresolved;
@@ -2522,13 +2651,13 @@ ChainSamples(const Marcher& m, const std::vector<Arc>& arcs, const Chain& chain)
         const Seed& start = step.Reversed ? arc.To : arc.From;
         if (previous && (CrossesSeam(previous->OnA, start.OnA, domainA) ||
                          CrossesSeam(previous->OnB, start.OnB, domainB))) {
-            STEREON_TRY_VOID(AddBranch(result, marcher, arcs, piece, ctx));
+            STEREON_TRY_VOID(AddBranch(result, marcher, arcs, piece, domainA, domainB, ctx));
             piece.clear();
         }
         piece.push_back(step);
         previous = step.Reversed ? &arc.From : &arc.To;
     }
-    return AddBranch(result, marcher, arcs, piece, ctx);
+    return AddBranch(result, marcher, arcs, piece, domainA, domainB, ctx);
 }
 
 /// The domains actually searched: the request met with the surface's own.
@@ -3091,8 +3220,7 @@ SSIResult NurbsHull(const Surface& a, const Box2& domainA, const Surface& b, con
         return std::move(*special);
     }
     STEREON_TRY(ShiftedSearch search, SearchAbout(*sa, domainA, *sb, domainB));
-    const SearchSettings settings{tolerance, 0x1p-7 * ctx.GetResolution(), &search.OnA,
-                                  &search.OnB};
+    const SearchSettings settings{tolerance, JoinOf(ctx), &search.OnA, &search.OnB};
     STEREON_TRY(Findings found, SearchPairs(std::move(search.Pairs), settings));
     const Surface localA{Moved(*sa, search.Shift)};
     const Surface localB{Moved(*sb, search.Shift)};

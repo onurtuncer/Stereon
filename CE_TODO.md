@@ -1,7 +1,7 @@
 # Compiler Explorer integration — TODO
 
 **Owner:** Onur Tuncer  
-**Status:** Proposed; all implementation and qualification boxes remain open.  
+**Status:** Proposed; implementation started in PR #449, qualification remains open.  
 **Baseline:** Stereon main at `266e5369e8129b9ed4f426e482f74cb7e55ef176`, 2026-12-18.  
 **Goal:** Make the real C++26 Stereon kernel usable in Compiler Explorer (CE), first for autonomous compiler-assisted engineering and subsequently as a public selectable library on [godbolt.org](https://godbolt.org/).
 
@@ -21,6 +21,8 @@ See [ADR-0064](docs/adr/0064-compiler-explorer-integration.md), [release roadmap
 Estimates are planning assumptions, not commitments. CE is not an additional v0.2 intersection release blocker. General SDK distribution, Conan and vcpkg retain the proposed ADR-0059 milestones; the experimental CE bundle does not promise a stable C++ ABI.
 
 ## CE-0 — Feasibility
+
+Initial observation (2026-12-18): the [CE public compiler inventory](https://godbolt.org/api/compilers/c%2B%2B) lists `g162` (x86-64 GCC 16.2) and `g162assert` (assertions build). Select `g162` for the first live diagnostic in [PR #449](https://github.com/onurtuncer/Stereon/pull/449). Exact compiler macros, actual assembly results and module/link behavior still require run evidence. Do not close the feasibility items on this observation alone.
 
 - [ ] Discover available CE Linux x86-64 compiler IDs and exact versions using the API; select the reference GCC 16.2 or a qualified matching compiler. Do not infer availability from a version label.
 - [ ] Record CMake >= 3.30, Ninja, stdexec, xsimd and the module/contract feature requirements from the actual repository configuration; pin dependencies and compiler identity.
