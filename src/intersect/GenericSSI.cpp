@@ -2268,19 +2268,6 @@ ChainSamples(const Marcher& m, const std::vector<Arc>& arcs, const Chain& chain)
     return samples;
 }
 
-/// A clamped degree-1 knot vector on the chord lengths of the points, and
-/// the poles' parameters: the exact segments of TripleNode.hpp.
-[[nodiscard]] std::vector<double> KnotsOf(const std::vector<Sample>& samples)
-{
-    std::vector<double> knots{0.0, 0.0};
-    for (std::size_t k = 1; k < samples.size(); ++k) {
-        const double step = Distance(samples[k - 1].Position, samples[k].Position);
-        knots.push_back(knots.back() + step);
-    }
-    knots.push_back(knots.back());
-    return knots;
-}
-
 /// The samples without repeats: knots must strictly increase.
 [[nodiscard]] std::vector<Sample> Distinct(std::vector<Sample> samples)
 {
@@ -2289,24 +2276,6 @@ ChainSamples(const Marcher& m, const std::vector<Arc>& arcs, const Chain& chain)
     });
     samples.erase(first, last);
     return samples;
-}
-
-[[nodiscard]] Result<IntersectionBranch> BranchOf(const std::vector<Sample>& samples)
-{
-    std::vector<Point3> points;
-    std::vector<Point2> onA;
-    std::vector<Point2> onB;
-    for (const Sample& s : samples) {
-        points.push_back(s.Position);
-        onA.push_back(s.OnA);
-        onB.push_back(s.OnB);
-    }
-    const std::vector<double> knots = KnotsOf(samples);
-    STEREON_TRY(BSplineCurve curve, MakeBSplineCurve(1, knots, std::move(points)));
-    STEREON_TRY(BSplineCurve2d curveA, MakeBSplineCurve(1, knots, std::move(onA)));
-    STEREON_TRY(BSplineCurve2d curveB, MakeBSplineCurve(1, knots, std::move(onB)));
-    return Crossing(Curve(std::move(curve)), Curve2d(std::move(curveA)), Curve2d(std::move(curveB)),
-                    Interval{0.0, knots.back()});
 }
 
 // --- Fitted branches --------------------------------------------------------
@@ -2641,7 +2610,8 @@ struct FittedPoles {
     const double target = std::max(ctx.GetResolution(), declared);
     for (int attempt = 0;; ++attempt) {
         STEREON_TRY(std::vector<Sample> samples, ChainSamples(marching, arcs, chain));
-        STEREON_TRY(IntersectionBranch branch, BranchOf(Distinct(std::move(samples))));
+        STEREON_TRY(IntersectionBranch branch,
+                    FittedBranchOf(Distinct(std::move(samples)), domainA, domainB, JoinOf(ctx)));
         if (tangent) {
             branch.Contact = ContactType::Tangential;
             branch.Transition = SideTransition::Unresolved;
