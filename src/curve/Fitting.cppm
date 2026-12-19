@@ -269,4 +269,16 @@ FewestPolesWithin(std::size_t fewest, std::size_t most, double budget,
 /// continuity at the seam. `poles` holds n >= p + 1 poles.
 [[nodiscard]] std::vector<Point3> WrappedPoles(std::span<const Point3> poles, int degree);
 
+/// The n distinct poles of the periodic interpolant through the n points at
+/// these parameters, on the knot vector of the unclamped equivalent: the
+/// cyclic collocation system InterpolatePeriodic solves. With the
+/// parameters and knots of one InterpolatePeriodic fit, other point
+/// sequences fit on the same parameter (the pcurves of an intersection
+/// branch); WrappedPoles completes the curve. InvalidInput when the system
+/// breaks down.
+[[nodiscard]] Result<std::vector<Point3>> PeriodicPolesThrough(std::span<const Point3> points,
+                                                               std::span<const double> parameters,
+                                                               std::span<const double> knots,
+                                                               int degree);
+
 } // namespace Stereon::Detail
