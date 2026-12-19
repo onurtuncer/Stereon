@@ -159,12 +159,28 @@ struct TripleEnd {
     return TripleEnd{{point, uv, foot, 0.0}, radius, *gap};
 }
 
+/// Construct the exact affine half-segment used by the triple-node proof.
+/// All three degree-one splines share the spatial chord-length parameter.
+[[nodiscard]] Result<IntersectionBranch> TripleSegment(const Sample& a, const Sample& b)
+{
+    const double length = Distance(a.Position, b.Position);
+    const std::vector<double> knots{0.0, 0.0, length, length};
+    STEREON_TRY(BSplineCurve curve,
+                MakeBSplineCurve(1, knots, std::vector<Point3>{a.Position, b.Position}));
+    STEREON_TRY(BSplineCurve2d curveA,
+                MakeBSplineCurve(1, knots, std::vector<Point2>{a.OnA, b.OnA}));
+    STEREON_TRY(BSplineCurve2d curveB,
+                MakeBSplineCurve(1, knots, std::vector<Point2>{a.OnB, b.OnB}));
+    return Crossing(Curve(std::move(curve)), Curve2d(std::move(curveA)), Curve2d(std::move(curveB)),
+                    Interval{0.0, length});
+}
+
 /// Affine endpoint certificates extend over the full line by convexity.
 /// Both pcurves and the 3D curve share the same degree-one knot vector.
 [[nodiscard]] std::optional<IntersectionBranch>
 TripleBranch(const TripleEnd& node, const TripleEnd& end, const Context& ctx)
 {
-    auto branch = BranchOf({node.At, end.At});
+    auto branch = TripleSegment(node.At, end.At);
     if (!branch) {
         return std::nullopt;
     }
