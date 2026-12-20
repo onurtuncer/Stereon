@@ -243,7 +243,6 @@ TEST_CASE("a near contact is declared within the tolerance, a near overlap trace
     }
 }
 
-
 /// A Newton centre outside a trimmed carrier chart is not a publishable
 /// contact. Full-turn equivalence must not be applied to partial turns.
 TEST_CASE("isolated contacts respect a trimmed carrier parameter box",
@@ -255,9 +254,8 @@ TEST_CASE("isolated contacts respect a trimmed carrier parameter box",
     // The only exact contact is at torus (u,v) = (0,0). Each cut excludes
     // it by a small positive amount, so an unconstrained Newton iteration
     // can converge to a centre just outside the requested chart.
-    const std::array<Box2, 2> cuts{
-        Box2{Interval{1e-6, 0.125}, Interval{-0.125, 0.125}},
-        Box2{Interval{-0.125, 0.125}, Interval{1e-6, 0.125}}};
+    const std::array<Box2, 2> cuts{Box2{Interval{1e-6, 0.125}, Interval{-0.125, 0.125}},
+                                   Box2{Interval{-0.125, 0.125}, Interval{1e-6, 0.125}}};
     for (const Box2& cut : cuts) {
         for (const bool swapped : {false, true}) {
             CAPTURE(swapped, cut.X.GetLower(), cut.Y.GetLower());

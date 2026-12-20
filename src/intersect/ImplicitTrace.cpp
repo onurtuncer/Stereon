@@ -931,10 +931,20 @@ struct SecondOrder {
     return std::pair{sign, (det / Interval{trace}).GetLower()};
 }
 
-/// The largest length of an enclosed vector.
+/// The largest length of an enclosed vector, rounded outward.
 [[nodiscard]] double LengthBound(const IVec3& w)
 {
-    return std::hypot(Magnitude(w.X.Value), Magnitude(w.Y.Value), Magnitude(w.Z.Value));
+    const Interval squares = Squared(Interval{Magnitude(w.X.Value)}) +
+                             Squared(Interval{Magnitude(w.Y.Value)}) +
+                             Squared(Interval{Magnitude(w.Z.Value)});
+    return Sqrt(squares).GetUpper();
+}
+
+/// The largest distance from x to a point of the enclosure p, rounded
+/// outward.
+[[nodiscard]] double DistanceBound(const IPoint3& p, const Point3& x)
+{
+    return LengthBound(IVec3{p.X - I{x.X}, p.Y - I{x.Y}, p.Z - I{x.Z}});
 }
 
 /// How far, in each parameter, the zeros of a strictly convex s f over the
@@ -945,16 +955,17 @@ struct SecondOrder {
 [[nodiscard]] std::pair<double, double> ZeroReach(const SecondOrder& over, const SecondOrder& at,
                                                   const double depth)
 {
-    const double det = (over.Fuu * over.Fvv - over.Fuv * over.Fuv).GetLower();
-    const double gu = Magnitude(at.Fu);
-    const double gv = Magnitude(at.Fv);
-    const double huu = Magnitude(over.Fuu);
-    const double hvv = Magnitude(over.Fvv);
-    const double huv = Magnitude(over.Fuv);
-    const double shiftU = (hvv * gu + huv * gv) / det;
-    const double shiftV = (huu * gv + huv * gu) / det;
-    return {shiftU + std::sqrt(2.0 * depth * hvv / det),
-            shiftV + std::sqrt(2.0 * depth * huu / det)};
+    // Over intervals, so that each bound is rounded outward.
+    const Interval det{(over.Fuu * over.Fvv - over.Fuv * over.Fuv).GetLower()};
+    const Interval gu{Magnitude(at.Fu)};
+    const Interval gv{Magnitude(at.Fv)};
+    const Interval huu{Magnitude(over.Fuu)};
+    const Interval hvv{Magnitude(over.Fvv)};
+    const Interval huv{Magnitude(over.Fuv)};
+    const Interval twice = Interval{2.0} * Interval{depth};
+    const Interval reachU = (hvv * gu + huv * gv) / det + Sqrt(twice * hvv / det);
+    const Interval reachV = (huu * gv + huv * gu) / det + Sqrt(twice * huu / det);
+    return {reachU.GetUpper(), reachV.GetUpper()};
 }
 
 /// A contact representative must belong to the searched carrier chart.
@@ -963,10 +974,9 @@ struct SecondOrder {
 [[nodiscard]] bool ContactInSearch(const Roles& r, const Interval& u, const Interval& v)
 {
     const Elementary& carrier = *r.Carrier.Analytic;
-    const bool fullU = !std::holds_alternative<Plane>(carrier) &&
-                       Extent(r.Search.X) >= CirclePeriod;
-    const bool fullV = std::holds_alternative<Torus>(carrier) &&
-                       Extent(r.Search.Y) >= CirclePeriod;
+    const bool fullU =
+        !std::holds_alternative<Plane>(carrier) && Extent(r.Search.X) >= CirclePeriod;
+    const bool fullV = std::holds_alternative<Torus>(carrier) && Extent(r.Search.Y) >= CirclePeriod;
     return (fullU || Contains(r.Search.X, u)) && (fullV || Contains(r.Search.Y, v));
 }
 
@@ -987,16 +997,20 @@ struct SecondOrder {
     // At c: f, and its gradient's length, as s f sees them.
     const SecondOrder at = SecondOrderOver(carrier, r.Implicit, Interval{c.X}, Interval{c.Y});
     const Interval f = Interval{static_cast<double>(sign)} * ValueAt(r.Carrier, r.Implicit, c);
-    const double slope = std::hypot(Magnitude(at.Fu), Magnitude(at.Fv));
+    const Interval slope =
+        Sqrt(Squared(Interval{Magnitude(at.Fu)}) + Squared(Interval{Magnitude(at.Fv)}));
     // The minimum of s f lies within slope / lambda of c, and is at least
-    // f(c) - slope^2 / (2 lambda) (strong convexity).
-    const double shift = slope / lambda;
+    // f(c) - slope^2 / (2 lambda) (strong convexity); over intervals, so
+    // that each bound is rounded outward.
+    const Interval lam{lambda};
+    const double shift = (slope / lam).GetUpper();
     if (!(shift < 0.5 * eps)) {
         return std::nullopt;
     }
-    const double least = f.GetLower() - slope * slope / (2.0 * lambda);
-    const double edge = eps - shift;
-    if (!(least + 0.5 * lambda * edge * edge > 0.0)) {
+    const double least =
+        (Interval{f.GetLower()} - Squared(slope) / (Interval{2.0} * lam)).GetLower();
+    const Interval edge{(Interval{eps} - Interval{shift}).GetLower()};
+    if (!((Interval{least} + Interval{0.5} * lam * Squared(edge)).GetLower() > 0.0)) {
         return std::nullopt; // The zero set may reach the edges: the trace's own.
     }
     const Box2 owned{u, v};
@@ -1009,11 +1023,19 @@ struct SecondOrder {
     }
     // Any zero lies within (du, dv) of c (ZeroReach).
     const auto [du, dv] = ZeroReach(over, at, std::max(0.0, -least));
+    // The point published, x, is S(c) rounded: the bound covers that
+    // rounding and the distance from x to the implicit side's point, each
+    // from an enclosure, summed outward.
     const Point3 x = PointAt(carrier, c);
     const Point2 onImplicit = ProjectOnto(r.ImplicitGeometry, x);
-    const double gap = Distance(x, PointAt(r.ImplicitGeometry, onImplicit));
+    const IPoint2 implicitAt{I{onImplicit.X}, I{onImplicit.Y}};
+    const double gap = DistanceBound(JetOver(r.ImplicitGeometry, implicitAt).Point, x);
+    const double rounding = DistanceBound(JetOver(carrier, IPoint2{I{c.X}, I{c.Y}}).Point, x);
     const Jet<I> speeds = JetOver(carrier, IPoint2{I{u}, I{v}});
-    const double bound = du * LengthBound(speeds.Su) + dv * LengthBound(speeds.Sv) + gap;
+    const double bound =
+        (Interval{du} * Interval{LengthBound(speeds.Su)} +
+         Interval{dv} * Interval{LengthBound(speeds.Sv)} + Interval{gap} + Interval{rounding})
+            .GetUpper();
     if (!(bound <= tolerance) || !InImplicitBox(r, onImplicit) ||
         !ContactInSearch(r, Interval{c.X}, Interval{c.Y})) {
         return std::nullopt;
@@ -1939,7 +1961,8 @@ void AddContacts(SurfaceSurfaceIntersection& result, const Trace& trace, const C
 /// The result found moved home, moved back by `home`: every curve
 /// translated and certified again against the surfaces as given, every
 /// point translated and its bound widened by the translation's rounding, a
-/// few units in the last place of the distance.
+/// few units in the last place of the point's and the translation's
+/// lengths.
 [[nodiscard]] Result<void> MoveOut(SurfaceSurfaceIntersection& result, const Vec3& home,
                                    const Surface& a, const Surface& b, const Context& ctx)
 {
@@ -1951,10 +1974,12 @@ void AddContacts(SurfaceSurfaceIntersection& result, const Trace& trace, const C
         branch.Curve3d = Transformed(branch.Curve3d, back);
         STEREON_TRY_VOID(Certify(branch, a, b, ctx));
     }
-    const double rounding = 0x1p-50 * (Length(home) + 1.0);
     for (IntersectionPoint& point : result.Points) {
+        // Each coordinate of the sum rounds by half a unit in the last
+        // place of |p| + |home| at most; added outward.
+        const double rounding = 0x1p-50 * (Length(point.Position - Point3{}) + Length(home) + 1.0);
         point.Position = point.Position + home;
-        point.Bound += rounding;
+        point.Bound = (Interval{point.Bound} + Interval{rounding}).GetUpper();
     }
     return {};
 }
