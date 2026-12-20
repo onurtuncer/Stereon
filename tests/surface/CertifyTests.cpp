@@ -428,6 +428,96 @@ TEST_CASE("elementary chart sections certify without subdivision", "[surface][ce
     check(ruling, cone, generator);
 }
 
+/// The tolerant tangent circle of a sphere and a coaxial cylinder lies a
+/// set distance d off one surface along its whole turn: the cosine and
+/// sine coefficients of the residual are orthogonal and d long each. The
+/// one-step bound must prove d within a target just above it (issue #155:
+/// their sum, 2 d, did not, and the bisection took 25 ms a case), and
+/// must still refuse a target just below it, a wrong phase or a wrong
+/// speed. Every bound is checked against independent samples.
+TEST_CASE("a circle a set distance off a parallel certifies in one step",
+          "[surface][certify][sphere-parallel]")
+{
+    const Vec3 x{1.0, 0.0, 0.0};
+    const Vec3 y{0.0, 1.0, 0.0};
+    const double radius = 2.0;
+    const Interval turn{0.0, 2.0 * pi};
+    const Interval piece{0.3, 2.5};
+    for (const Point3 centre : {Point3{}, Point3{480000.0, -300000.0, 210000.0}}) {
+        const Surface sphere{Stereon::Sphere{centre, radius, x, y, true}};
+        for (const double d : {1e-5, 1e-3, 1e-2}) {
+            for (const double across : {-0.99 * d, 0.99 * d}) {
+                INFO("centre x " << centre.X << ", tolerance " << d << ", across " << across);
+                const Curve circle{Circle{centre, radius + across, x, y}};
+                const Curve2d equator{Line2d{Point2{}, Vec2{1.0, 0.0}}};
+                for (const Interval& range : {turn, piece}) {
+                    const double sampled = SampledDeviation(circle, sphere, equator, range);
+                    const auto proved = CertifyDeviation(circle, sphere, equator, range, d);
+                    REQUIRE(proved.has_value());
+                    CHECK(proved->Spans == 1);
+                    CHECK(proved->Bound >= sampled);
+                    CHECK(proved->Bound <= d);
+                }
+                const auto below =
+                    CertifyDeviation(circle, sphere, equator, turn, 0.98 * std::abs(across));
+                REQUIRE_FALSE(below.has_value());
+                CHECK(below.error().GetCode() == ErrorCode::CertificationFailed);
+                // The same circle on the equator at the wrong phase or speed
+                // deviates by far more than the target: refused.
+                for (const Line2d wrong :
+                     {Line2d{Point2{0.01, 0.0}, Vec2{1.0, 0.0}}, Line2d{Point2{}, Vec2{-1.0, 0.0}},
+                      Line2d{Point2{}, Vec2{0.5, 0.0}}}) {
+                    const auto failed = CertifyDeviation(circle, sphere, Curve2d{wrong}, turn, d);
+                    REQUIRE_FALSE(failed.has_value());
+                    CHECK(failed.error().GetCode() == ErrorCode::CertificationFailed);
+                }
+            }
+        }
+    }
+    // A cylinder of the other radius along the same circle: its unit-speed
+    // turn has the same residual form.
+    const Surface cylinder{Cylinder{Point3{}, radius, x, y, true}};
+    const Curve circle{Circle{Point3{0.0, 0.0, 0.5}, radius - 0.0099, x, y}};
+    const Curve2d turnAt{Line2d{Point2{0.0, 0.5}, Vec2{1.0, 0.0}}};
+    const auto proved = CertifyDeviation(circle, cylinder, turnAt, turn, 0.01);
+    REQUIRE(proved.has_value());
+    CHECK(proved->Spans == 1);
+    CHECK(proved->Bound >= SampledDeviation(circle, cylinder, turnAt, turn));
+}
+
+/// A phase error of the pcurve along a parallel moves every point by the
+/// same chord, 2 r sin(delta / 2): the one-step bound proves it within a
+/// target just above that, and never below the sampled deviation of an
+/// ellipse whose residual coefficients are neither orthogonal nor equal.
+TEST_CASE("the one-step bound follows the residual's largest stretch", "[surface][certify]")
+{
+    const Vec3 x{1.0, 0.0, 0.0};
+    const Vec3 y{0.0, 1.0, 0.0};
+    const Interval turn{0.0, 2.0 * pi};
+    const Curve circle{Circle{Point3{0.0, 0.0, 3.0}, 5.0, x, y}};
+    for (const double delta : {1e-7, 1e-5, 1e-3}) {
+        INFO("phase error " << delta);
+        const Curve2d late{Line2d{Point2{delta, 3.0}, Vec2{1.0, 0.0}}};
+        const double chord = 2.0 * 5.0 * std::sin(0.5 * delta);
+        const auto proved = CertifyDeviation(circle, aboutZ, late, turn, 1.01 * chord);
+        REQUIRE(proved.has_value());
+        CHECK(proved->Spans == 1);
+        CHECK(proved->Bound >= SampledDeviation(circle, aboutZ, late, turn));
+    }
+    const Curve ellipse{Stereon::Ellipse{Point3{1.0, -2.0, 0.0}, 4.0, 1.5, Vec3{0.6, 0.8, 0.0},
+                                         Vec3{-0.8, 0.6, 0.0}}};
+    for (const double off : {1e-6, 1e-4, 1e-2}) {
+        INFO("offset " << off);
+        const Curve2d skewed{Stereon::Ellipse2d{Point2{1.0, -2.0}, 4.0 + off, 1.5 - 0.5 * off,
+                                                Vec2{0.6, 0.8}, Vec2{-0.8, 0.6}}};
+        const double sampled = SampledDeviation(ellipse, xy, skewed, turn, 20000);
+        const auto proved = CertifyDeviation(ellipse, xy, skewed, turn, 1.2 * off);
+        REQUIRE(proved.has_value());
+        CHECK(proved->Spans == 1);
+        CHECK(proved->Bound >= sampled);
+    }
+}
+
 /// Compare the direct residual certificate against independent analytic
 /// ellipsoid sections, including translated/reflected frames and an
 /// incorrect fitted chart. The generic fallback remains valid too.
