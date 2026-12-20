@@ -245,17 +245,27 @@ template <typename Conic>
 /// around the axis. Its major axis lies along the tilt, its minor axis is
 /// the cylinder's radius across it.
 [[nodiscard]] Result<SurfaceSurfaceIntersection>
-EllipseSection(const Sides& s, const Box2& boxA, const Box2& boxB, const Context& ctx)
+EllipseSection(const Sides& s, const Box2& boxA, const Box2& boxB, const Context& ctx,
+               const ExactVector<4>& normal)
 {
     const double gamma = Dot(s.Normal, s.Axis);
-    const Vec3 tilt = Normalized(s.Normal - gamma * s.Axis); // The normal across the axis.
-    const double u0 = WrappedAngle(Dot(tilt, s.C.YAxis), Dot(tilt, s.C.XAxis));
+    // The radial normal's components in the cylinder chart, evaluated
+    // before rounding: subtracting gamma * Axis from Normal can leave a
+    // spurious axial component of the same size as a nearly circular tilt.
+    const double nx = ExactDot(normal, Exactly(s.C.XAxis)).Value().GetEstimate();
+    const double ny = ExactDot(normal, Exactly(s.C.YAxis)).Value().GetEstimate();
+    const double u0 = nx == 0.0 && ny == 0.0 ? 0.0 : WrappedAngle(ny, nx);
+    const double cu = Cos(u0);
+    const double su = Sin(u0);
+    const Vec3 tilt = cu * s.C.XAxis + su * s.C.YAxis;
     const double vCenter = Dot(s.P.Origin - s.C.Origin, s.Normal) / gamma;
     const Point3 center = s.C.Origin + vCenter * s.Axis;
-    const double lambda = -Dot(tilt, s.Normal) / gamma; // tilt + lambda axis lies in the plane.
+    const double lambda = -std::hypot(nx, ny) / gamma;
     const Vec3 major = tilt + lambda * s.Axis;
-    const double majorRadius = s.C.Radius * Length(major);
-    const Vec3 minor = Dot(tilt, s.C.XAxis) * s.C.YAxis - Dot(tilt, s.C.YAxis) * s.C.XAxis;
+    // The exact major radius is never smaller than the minor radius.
+    // Clamp only the rounded length; the configuration predicate is unchanged.
+    const double majorRadius = s.C.Radius * std::max(1.0, Length(major));
+    const Vec3 minor = cu * s.C.YAxis - su * s.C.XAxis;
     const Ellipse ellipse{center, majorRadius, s.C.Radius, Normalized(major), minor};
     const Ellipse2d onPlane{Project(s.P, center), majorRadius, s.C.Radius,
                             InPlane(s.P, ellipse.XAxis), InPlane(s.P, minor)};
@@ -302,7 +312,7 @@ Result<SurfaceSurfaceIntersection> PlaneCylinder(const Surface& a, const Box2& b
         return CircleSection(s, boxA, sectionBox, ctx);
     }
     if (SignOf(ExactDot(normal, axis)) != Sign::Zero) {
-        return EllipseSection(s, boxA, sectionBox, ctx);
+        return EllipseSection(s, boxA, sectionBox, ctx, normal);
     }
     // The axis runs along the plane: the axis's height over it against the radius.
     const auto height = ExactDot(ExactOffset(s.C.Origin, s.P.Origin), normal);
