@@ -14,7 +14,12 @@ Method references: :cite:p:`segura2016metamorphic,kettner2008classroom`.
 
 Detailed treatment: :doc:`/testing`.
 
-The standalone Compiler Explorer contract and reflection probes verify the reference compiler's language support. The runner records compiler identity, assembly and revision; offline tests check refusal and unavailable outcomes without submitting kernel sources.
+Compiler Explorer probes
+------------------------
+
+The standalone contract and reflection fixtures compile only on the reference compiler. The module fixture compiles a named module to an archive, imports it in a separate consumer and checks both a constant expression and the linked non-inline symbol. The diagnostics script records compiler identity, assembly and provenance; its offline tests exercise refusal and unavailable outcomes without uploading kernel code. See :doc:`/testing`.
+
+Routine inventory: ``Double``, ``Increment``, ``main``, ``increment``, ``identity``, ``request_json``, ``compilers``, ``select_compiler``, ``compile_probe``, ``revision``, ``probe_record``, ``write_record``, ``test_discovery_and_exact_selection``, ``test_malformed_inventory``, ``test_compile_assembly_only``, ``test_missing_assembly_is_not_success``, ``test_timeout_is_not_compiler_refusal``, ``test_unapproved_probe_never_reads_or_uploads``, ``test_refusal_with_provenance`` and ``test_unavailable_not_success``.
 
 Implementation notes
 --------------------
@@ -33,6 +38,9 @@ platform qualification, derivative performance or owner sign-off.
 .. algorithm-sources::
    tools/compiler_explorer/test_run_probes.py
    tools/compiler_explorer/run_probes.py
+   probes/compiler_explorer/modules/main.cpp
+   probes/compiler_explorer/modules/Probe.cppm
+   probes/compiler_explorer/modules/CMakeLists.txt
    probes/compiler_explorer/reflection.cpp
    probes/compiler_explorer/contracts.cpp
    tests/ad/CppADTests.cpp
