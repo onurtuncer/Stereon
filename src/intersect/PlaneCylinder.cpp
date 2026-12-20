@@ -245,7 +245,8 @@ template <typename Conic>
 /// around the axis. Its major axis lies along the tilt, its minor axis is
 /// the cylinder's radius across it.
 [[nodiscard]] Result<SurfaceSurfaceIntersection> EllipseSection(const Sides& s, const Box2& boxA,
-                                                                const Box2& boxB, const Context& ctx,
+                                                                const Box2& boxB,
+                                                                const Context& ctx,
                                                                 const ExactVector<4>& normal)
 {
     const double gamma = Dot(s.Normal, s.Axis);
