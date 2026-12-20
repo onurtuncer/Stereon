@@ -120,6 +120,9 @@ TEST_CASE("a plane across the axis cuts a circle on the cylinder's angle", "[int
     REQUIRE(Intersect(Horizontal(3.0), Box2::Everything(), aboutZ, above, ctx)->IsEmpty());
 }
 
+/// Replay the AD counterexample with independently normalised frames and
+/// near-normal perturbations, at two scales and in both cylinder handednesses.
+/// Require consistent radial phase and certified surface agreement.
 TEST_CASE("near-normal plane cylinder sections retain their radial phase",
           "[intersect][cylinder][regression]")
 {
