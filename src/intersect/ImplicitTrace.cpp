@@ -1531,33 +1531,39 @@ constexpr double NodeReach = 1024.0;
         return std::nullopt;
     }
     const SecondOrder at = SecondOrderOver(carrier, r.Implicit, centre.U, centre.V);
-    const double least = -det.GetUpper();
-    const double gu = Magnitude(at.Fu);
-    const double gv = Magnitude(at.Fv);
-    const double huu = Magnitude(over.Fuu);
-    const double hvv = Magnitude(over.Fvv);
-    const double huv = Magnitude(over.Fuv);
-    const double shiftU = (hvv * gu + huv * gv) / least;
-    const double shiftV = (huu * gv + huv * gu) / least;
-    const double offU = Magnitude(centre.U - Interval{c.X});
-    const double offV = Magnitude(centre.V - Interval{c.Y});
-    if (!(shiftU + offU < 0.25 * Extent(u) && shiftV + offV < 0.25 * Extent(v))) {
+    // Over intervals, so that each bound is rounded outward.
+    const Interval least{-det.GetUpper()};
+    const Interval gu{Magnitude(at.Fu)};
+    const Interval gv{Magnitude(at.Fv)};
+    const Interval huu{Magnitude(over.Fuu)};
+    const Interval hvv{Magnitude(over.Fvv)};
+    const Interval huv{Magnitude(over.Fuv)};
+    const Interval shiftU = (hvv * gu + huv * gv) / least;
+    const Interval shiftV = (huu * gv + huv * gu) / least;
+    const Interval offU{Magnitude(centre.U - Interval{c.X})};
+    const Interval offV{Magnitude(centre.V - Interval{c.Y})};
+    const Interval quarter{0.25};
+    if (!((shiftU + offU).GetUpper() < (quarter * Interval{Extent(u)}).GetLower() &&
+          (shiftV + offV).GetUpper() < (quarter * Interval{Extent(v)}).GetLower())) {
         return std::nullopt;
     }
     const double spread =
-        shiftU * gu + shiftV * gv +
-        0.5 * (huu * shiftU * shiftU + 2.0 * huv * shiftU * shiftV + hvv * shiftV * shiftV);
+        (shiftU * gu + shiftV * gv +
+         Interval{0.5} * (huu * Squared(shiftU) + Interval{2.0} * huv * shiftU * shiftV +
+                          hvv * Squared(shiftV)))
+            .GetUpper();
     if (!Contains(centre.F + Interval{-spread, spread}, 0.0)) {
         return std::nullopt;
     }
+    // The gap and the box's reach in space, each bounded outward.
     const Point3& x = centre.Position;
-    const double gap =
-        Distance(x, PointAt(r.ImplicitGeometry, ProjectOnto(r.ImplicitGeometry, x))) +
-        centre.Rounding;
+    const Point2 onImplicit = ProjectOnto(r.ImplicitGeometry, x);
+    const IPoint2 implicitAt{I{onImplicit.X}, I{onImplicit.Y}};
+    const Interval gap{DistanceBound(JetOver(r.ImplicitGeometry, implicitAt).Point, x)};
     const Jet<I> speeds = JetOver(carrier, IPoint2{I{u}, I{v}});
-    const double reach =
-        0.5 * (Extent(u) * LengthBound(speeds.Su) + Extent(v) * LengthBound(speeds.Sv));
-    if (!(reach + gap <= 0.5 * tolerance)) {
+    const Interval reach = Interval{0.5} * (Interval{Extent(u)} * Interval{LengthBound(speeds.Su)} +
+                                            Interval{Extent(v)} * Interval{LengthBound(speeds.Sv)});
+    if (!((reach + gap + Interval{centre.Rounding}).GetUpper() <= 0.5 * tolerance)) {
         return std::nullopt;
     }
     const Box2 near{Inflated(u, NodeReach * Extent(u)), Inflated(v, NodeReach * Extent(v))};
