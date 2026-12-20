@@ -34,6 +34,8 @@ jobs:
       - name: Record revisions and prepare regression-only worktree
         run: |
           mkdir -p build/plane-cylinder-evidence
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git config --global --add safe.directory "$RUNNER_TEMP/plane-cylinder-red"
           git worktree add --detach "$RUNNER_TEMP/plane-cylinder-red" e140ae7528c2b0fc777ea7f25cad65de754ece96
           {
             echo "candidate=$(git rev-parse HEAD)"
