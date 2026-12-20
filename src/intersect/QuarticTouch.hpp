@@ -14,37 +14,39 @@
 // higher-order polynomial remainder. No division by an interval
 // containing zero and no positive-definite Hessian test is needed.
 
-using QuarticHeight = std::array<ReducedPoly, 5>;
+// Shared exact reconstruction for the bounded higher-order certificates.
+// N is the stored coefficient dimension; p and q are the original degrees.
+// Callers retain their own layout and exponent-domain checks.
+template <std::size_t N>
+using ExactSquarePower = std::array<std::array<ReducedScalar, N>, N>;
 
-/// Accumulate one Bernstein basis product into a biquartic power net.
-void QuarticAccumulate(QuarticHeight& h, const ReducedScalar& value, const ReducedBasis& u,
-                       const ReducedBasis& v)
-{
-    for (std::size_t i = 0; i < h.size(); ++i) {
-        for (std::size_t j = 0; j < h[i].size(); ++j) {
-            h[i][j] = Sum(h[i][j], Scaled(value, u[i] * v[j]));
-        }
-    }
-}
+using QuarticHeight = ExactSquarePower<5>;
 
-/// One degree-(4,4) Bezier piece expressed in the common centered
-/// coordinates, scaled by the same positive 2^8 for every piece.
-[[nodiscard]] QuarticHeight QuarticPatch(const ReducedNet& net, const std::size_t u,
-                                         const std::size_t v)
+/// One Bezier piece in global centered coordinates, scaled by 2^(p+q).
+template <std::size_t N>
+[[nodiscard]] ExactSquarePower<N> ExactPowerPatch(const ReducedNet& net, const std::size_t p,
+                                                  const std::size_t q, const std::size_t a,
+                                                  const std::size_t b)
 {
-    QuarticHeight h{};
-    for (std::size_t i = 0; i < 5; ++i) {
-        const auto bu = ReducedPowerBasis(4, i, u, net.Nu > 5);
-        for (std::size_t j = 0; j < 5; ++j) {
-            const auto bv = ReducedPowerBasis(4, j, v, net.Nv > 5);
-            QuarticAccumulate(h, net.Values[(4 * u + i) * net.Nv + 4 * v + j], bu, bv);
+    ExactSquarePower<N> h{};
+    for (std::size_t i = 0; i <= p; ++i) {
+        const auto u = ReducedPowerBasis(p, i, a, net.Nu > p + 1);
+        for (std::size_t j = 0; j <= q; ++j) {
+            const auto v = ReducedPowerBasis(q, j, b, net.Nv > q + 1);
+            const auto& pole = net.Values[(p * a + i) * net.Nv + q * b + j];
+            for (std::size_t k = 0; k < h.size(); ++k) {
+                for (std::size_t l = 0; l < h[k].size(); ++l) {
+                    h[k][l] = Sum(h[k][l], Scaled(pole, u[k] * v[l]));
+                }
+            }
         }
     }
     return h;
 }
 
-/// Compare the exact polynomial represented by each refined piece.
-[[nodiscard]] bool QuarticEqual(const QuarticHeight& a, const QuarticHeight& b)
+/// Exact coefficient equality across every piece of the original spline.
+template <std::size_t N>
+[[nodiscard]] bool ExactPowerEqual(const ExactSquarePower<N>& a, const ExactSquarePower<N>& b)
 {
     for (std::size_t i = 0; i < a.size(); ++i) {
         for (std::size_t j = 0; j < a[i].size(); ++j) {
@@ -56,6 +58,22 @@ void QuarticAccumulate(QuarticHeight& h, const ReducedScalar& value, const Reduc
     return true;
 }
 
+/// All refined pieces must reconstruct the same global polynomial.
+template <std::size_t N>
+[[nodiscard]] std::optional<ExactSquarePower<N>>
+ExactGlobalPower(const ReducedNet& net, const std::size_t p, const std::size_t q)
+{
+    auto h = ExactPowerPatch<N>(net, p, q, 0, 0);
+    for (std::size_t i = 0; i < (net.Nu - 1) / p; ++i) {
+        for (std::size_t j = 0; j < (net.Nv - 1) / q; ++j) {
+            if (!ExactPowerEqual(h, ExactPowerPatch<N>(net, p, q, i, j))) {
+                return std::nullopt;
+            }
+        }
+    }
+    return h;
+}
+
 /// ReducedCoefficients places v first for degree-(4,4). Use that order
 /// consistently for refinement; the two blow-up charts are symmetric.
 [[nodiscard]] std::optional<QuarticHeight> QuarticGlobalHeight(const BSplineSurface& s,
@@ -64,15 +82,7 @@ void QuarticAccumulate(QuarticHeight& h, const ReducedScalar& value, const Reduc
     ReducedNet net = ReducedCoefficients(s, plane);
     ReducedRaise(net, s.KnotsV, 4, true);
     ReducedRaise(net, s.KnotsU, 4, false);
-    auto h = QuarticPatch(net, 0, 0);
-    for (std::size_t i = 0; i < (net.Nu - 1) / 4; ++i) {
-        for (std::size_t j = 0; j < (net.Nv - 1) / 4; ++j) {
-            if (!QuarticEqual(h, QuarticPatch(net, i, j))) {
-                return std::nullopt;
-            }
-        }
-    }
-    return h;
+    return ExactGlobalPower<5>(net, 4, 4);
 }
 
 /// Exact absence of terms of orders zero through three. In particular

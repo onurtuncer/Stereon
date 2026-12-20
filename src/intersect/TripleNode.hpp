@@ -14,7 +14,7 @@
 // the published degree-one space curve are affine in the common
 // parameter, so interval endpoint residuals bound the entire branch.
 
-using TripleScalarPoly = std::array<std::array<ReducedScalar, 3>, 3>;
+using TripleScalarPoly = ExactSquarePower<3>;
 using TripleVectorPoly = std::array<std::array<SeamExact3, 3>, 3>;
 
 /// One exact coordinate net, relative to the plane's origin.
@@ -31,59 +31,12 @@ using TripleVectorPoly = std::array<std::array<SeamExact3, 3>, 3>;
     return net;
 }
 
-/// Add one scaled tensor Bernstein basis to a biquadratic power polynomial.
-void TripleAccumulate(TripleScalarPoly& h, const ReducedScalar& pole, const ReducedBasis& u,
-                      const ReducedBasis& v)
-{
-    for (std::size_t i = 0; i < h.size(); ++i) {
-        for (std::size_t j = 0; j < h[i].size(); ++j) {
-            h[i][j] = Sum(h[i][j], Scaled(pole, u[i] * v[j]));
-        }
-    }
-}
-
-/// Exact global centered polynomial of one piece, scaled by 2^4.
-[[nodiscard]] TripleScalarPoly TriplePatch(const ReducedNet& net, const std::size_t u,
-                                           const std::size_t v)
-{
-    TripleScalarPoly h{};
-    for (std::size_t i = 0; i < 3; ++i) {
-        const auto bu = ReducedPowerBasis(2, i, u, net.Nu > 3);
-        for (std::size_t j = 0; j < 3; ++j) {
-            const auto bv = ReducedPowerBasis(2, j, v, net.Nv > 3);
-            TripleAccumulate(h, net.Values[(2 * u + i) * net.Nv + 2 * v + j], bu, bv);
-        }
-    }
-    return h;
-}
-
-/// Exact polynomial equality for all pieces, including midpoint cuts.
-[[nodiscard]] bool TripleEqual(const TripleScalarPoly& a, const TripleScalarPoly& b)
-{
-    for (std::size_t i = 0; i < a.size(); ++i) {
-        for (std::size_t j = 0; j < a[i].size(); ++j) {
-            if (!Difference(a[i][j], b[i][j]).IsZero()) {
-                return false;
-            }
-        }
-    }
-    return true;
-}
-
 /// Reconstruct a coordinate polynomial from all exact midpoint-refined patches.
 [[nodiscard]] std::optional<TripleScalarPoly>
 TripleGlobalCoordinate(const BSplineSurface& s, const Point3& origin, const std::size_t k)
 {
     const auto net = TripleCoordinateNet(s, origin, k);
-    const auto h = TriplePatch(net, 0, 0);
-    for (std::size_t i = 0; i < (net.Nu - 1) / 2; ++i) {
-        for (std::size_t j = 0; j < (net.Nv - 1) / 2; ++j) {
-            if (!TripleEqual(h, TriplePatch(net, i, j))) {
-                return std::nullopt;
-            }
-        }
-    }
-    return h;
+    return ExactGlobalPower<3>(net, 2, 2);
 }
 
 /// Exact vector polynomial of the ORIGINAL stored spline, not a fit.
@@ -206,12 +159,28 @@ struct TripleEnd {
     return TripleEnd{{point, uv, foot, 0.0}, radius, *gap};
 }
 
+/// Construct the exact affine half-segment used by the triple-node proof.
+/// All three degree-one splines share the spatial chord-length parameter.
+[[nodiscard]] Result<IntersectionBranch> TripleSegment(const Sample& a, const Sample& b)
+{
+    const double length = Distance(a.Position, b.Position);
+    const std::vector<double> knots{0.0, 0.0, length, length};
+    STEREON_TRY(BSplineCurve curve,
+                MakeBSplineCurve(1, knots, std::vector<Point3>{a.Position, b.Position}));
+    STEREON_TRY(BSplineCurve2d curveA,
+                MakeBSplineCurve(1, knots, std::vector<Point2>{a.OnA, b.OnA}));
+    STEREON_TRY(BSplineCurve2d curveB,
+                MakeBSplineCurve(1, knots, std::vector<Point2>{a.OnB, b.OnB}));
+    return Crossing(Curve(std::move(curve)), Curve2d(std::move(curveA)), Curve2d(std::move(curveB)),
+                    Interval{0.0, length});
+}
+
 /// Affine endpoint certificates extend over the full line by convexity.
 /// Both pcurves and the 3D curve share the same degree-one knot vector.
 [[nodiscard]] std::optional<IntersectionBranch>
 TripleBranch(const TripleEnd& node, const TripleEnd& end, const Context& ctx)
 {
-    auto branch = BranchOf({node.At, end.At});
+    auto branch = TripleSegment(node.At, end.At);
     if (!branch) {
         return std::nullopt;
     }

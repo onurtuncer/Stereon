@@ -2134,12 +2134,41 @@ struct PlaneTrigForm {
     return std::nullopt;
 }
 
+/// An upper bound on sup_t |a cos t + b sin t|, the largest singular value
+/// of the 3 x 2 matrix [a b]: the root of the larger eigenvalue of its Gram
+/// matrix, (p + q) / 2 + sqrt(((p - q) / 2)^2 + r^2) with p = a.a, q = b.b
+/// and r = a.b. Every operation is enclosed and every root rounded up, so
+/// the result bounds it for every a and b in their enclosures. It is
+/// |a| exactly when a and b are orthogonal and of one length, as when a
+/// circle runs a set distance off a parallel or at a phase error along it,
+/// where |a| + |b| is twice that.
+[[nodiscard]] double TurnBound(const IVec3& a, const IVec3& b)
+{
+    Interval p{0.0};
+    Interval q{0.0};
+    Interval r{0.0};
+    for (const auto& [x, y] : {std::pair{a.X, b.X}, std::pair{a.Y, b.Y}, std::pair{a.Z, b.Z}}) {
+        p = p + Squared(x.Value);
+        q = q + Squared(y.Value);
+        r = r + x.Value * y.Value;
+    }
+    const Interval half{0.5};
+    const Interval spread = Squared((p - q) * half) + Squared(r);
+    const double root = std::nextafter(std::sqrt(spread.GetUpper()), Infinity);
+    const Interval largest = (p + q) * half + Interval{root};
+    return std::nextafter(std::sqrt(std::max(0.0, largest.GetUpper())), Infinity);
+}
+
 /// A bound on sup |c(t) - S(p(t))| over the range when both sides are trig
 /// forms: |dK0| + |dKc| + |dKs| + |dKt| max |t|, every term rounded up,
-/// since |cos t| and |sin t| are at most 1. Nothing when either side is not
-/// of the form.
+/// since |cos t| and |sin t| are at most 1. Where that misses the target,
+/// the cosine and sine terms are bounded together instead (TurnBound),
+/// which can be up to sqrt(2) times smaller, and twice as small for a
+/// circle a set distance off its parallel; the bound that passes as it did
+/// keeps its value. Nothing when either side is not of the form.
 [[nodiscard]] std::optional<double> ClosedFormBound(const Curve& curve, const Surface& surface,
-                                                    const Curve2d& pcurve, const Interval& range)
+                                                    const Curve2d& pcurve, const Interval& range,
+                                                    const double target)
 {
     const std::optional<TrigForm> c = TrigFormOf(curve);
     if (!c) {
@@ -2150,11 +2179,17 @@ struct PlaneTrigForm {
         return std::nullopt;
     }
     const double reach = std::max(std::abs(range.GetLower()), std::abs(range.GetUpper()));
-    const Interval total = Interval{Length(c->Constant - s->Constant).GetUpper()} +
-                           Interval{Length(c->Cosine - s->Cosine).GetUpper()} +
-                           Interval{Length(c->Sine - s->Sine).GetUpper()} +
-                           Interval{Length(c->Linear - s->Linear).GetUpper()} * Interval{reach};
-    return total.GetUpper();
+    const IVec3 cosine = c->Cosine - s->Cosine;
+    const IVec3 sine = c->Sine - s->Sine;
+    const Interval constant{Length(c->Constant - s->Constant).GetUpper()};
+    const Interval linear = Interval{Length(c->Linear - s->Linear).GetUpper()} * Interval{reach};
+    const Interval total =
+        constant + Interval{Length(cosine).GetUpper()} + Interval{Length(sine).GetUpper()} + linear;
+    if (total.GetUpper() <= target) {
+        return total.GetUpper();
+    }
+    const Interval together = constant + Interval{TurnBound(cosine, sine)} + linear;
+    return std::min(total.GetUpper(), together.GetUpper());
 }
 
 /// A B-spline is evaluated only within its domain; the closed forms
@@ -2204,7 +2239,7 @@ Result<DeviationCertificate> CertifyDeviation(const Curve& curve, const Surface&
     // in one step; one
     // that exceeds the target goes to the bisection, which can also find a
     // witness against it.
-    if (const std::optional<double> bound = ClosedFormBound(curve, surface, pcurve, range);
+    if (const std::optional<double> bound = ClosedFormBound(curve, surface, pcurve, range, target);
         bound && *bound <= target) {
         STEREON_PROFILE_COUNTER("Deviation closed-form success", 1);
         return DeviationCertificate{*bound, 1};
@@ -2225,7 +2260,9 @@ TryClosedFormDeviation(const Curve& curve, const Surface& surface, const Curve2d
     if (range.IsEmpty() || !range.IsBounded() || !(std::isfinite(target) && target > 0.0)) {
         return std::nullopt;
     }
-    const auto bound = ClosedFormBound(curve, surface, pcurve, range);
+    // The coefficient sum alone, as before: a fit's analytical parallel is
+    // accepted on the bound it always was, so its pcurve does not change.
+    const auto bound = ClosedFormBound(curve, surface, pcurve, range, Infinity);
     if (bound && std::isfinite(*bound) && *bound <= target) {
         return DeviationCertificate{*bound, 1};
     }

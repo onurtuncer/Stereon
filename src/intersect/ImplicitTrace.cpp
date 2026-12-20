@@ -1025,10 +1025,20 @@ constexpr int ContactDepth = 20;
     return std::pair{sign, (det / Interval{trace}).GetLower()};
 }
 
-/// The largest length of an enclosed vector.
+/// The largest length of an enclosed vector, rounded outward.
 [[nodiscard]] double LengthBound(const IVec3& w)
 {
-    return std::hypot(Magnitude(w.X.Value), Magnitude(w.Y.Value), Magnitude(w.Z.Value));
+    const Interval squares = Squared(Interval{Magnitude(w.X.Value)}) +
+                             Squared(Interval{Magnitude(w.Y.Value)}) +
+                             Squared(Interval{Magnitude(w.Z.Value)});
+    return Sqrt(squares).GetUpper();
+}
+
+/// The largest distance from x to a point of the enclosure p, rounded
+/// outward.
+[[nodiscard]] double DistanceBound(const IPoint3& p, const Point3& x)
+{
+    return LengthBound(IVec3{p.X - I{x.X}, p.Y - I{x.Y}, p.Z - I{x.Z}});
 }
 
 /// How far, in each parameter, the zeros of a strictly convex s f over the
@@ -1039,16 +1049,17 @@ constexpr int ContactDepth = 20;
 [[nodiscard]] std::pair<double, double> ZeroReach(const SecondOrder& over, const SecondOrder& at,
                                                   const double depth)
 {
-    const double det = (over.Fuu * over.Fvv - over.Fuv * over.Fuv).GetLower();
-    const double gu = Magnitude(at.Fu);
-    const double gv = Magnitude(at.Fv);
-    const double huu = Magnitude(over.Fuu);
-    const double hvv = Magnitude(over.Fvv);
-    const double huv = Magnitude(over.Fuv);
-    const double shiftU = (hvv * gu + huv * gv) / det;
-    const double shiftV = (huu * gv + huv * gu) / det;
-    return {shiftU + std::sqrt(2.0 * depth * hvv / det),
-            shiftV + std::sqrt(2.0 * depth * huu / det)};
+    // Over intervals, so that each bound is rounded outward.
+    const Interval det{(over.Fuu * over.Fvv - over.Fuv * over.Fuv).GetLower()};
+    const Interval gu{Magnitude(at.Fu)};
+    const Interval gv{Magnitude(at.Fv)};
+    const Interval huu{Magnitude(over.Fuu)};
+    const Interval hvv{Magnitude(over.Fvv)};
+    const Interval huv{Magnitude(over.Fuv)};
+    const Interval twice = Interval{2.0} * Interval{depth};
+    const Interval reachU = (hvv * gu + huv * gv) / det + Sqrt(twice * hvv / det);
+    const Interval reachV = (huu * gv + huv * gu) / det + Sqrt(twice * huu / det);
+    return {reachU.GetUpper(), reachV.GetUpper()};
 }
 
 // --- An exact centre for a contact's proof ---------------------------------
@@ -1366,8 +1377,33 @@ struct Centre {
     const Interval py = Enclose(x->N.Y) / w;
     const Interval pz = Enclose(x->N.Z) / w;
     const Point3 at{Middle(px), Middle(py), Middle(pz)};
-    const double rounding = std::hypot(Extent(px), Extent(py), Extent(pz));
+    const double rounding = Sqrt(Squared(Interval{Extent(px)}) + Squared(Interval{Extent(py)}) +
+                                 Squared(Interval{Extent(pz)}))
+                                .GetUpper();
     return Centre{x->U, x->V, *f, at, rounding};
+}
+
+/// The centre at c itself, where no exact one is had: f there over
+/// intervals, the point S(c) rounded, its rounding bounded from an
+/// enclosure of S(c).
+[[nodiscard]] Centre RoundedCentre(const Roles& r, const Point2& c)
+{
+    const Point3 at = PointAt(*r.Carrier.Analytic, c);
+    const double rounding =
+        DistanceBound(JetOver(*r.Carrier.Analytic, IPoint2{I{c.X}, I{c.Y}}).Point, at);
+    return Centre{Interval{c.X}, Interval{c.Y}, ValueAt(r.Carrier, r.Implicit, c), at, rounding};
+}
+
+/// A contact representative must belong to the searched carrier chart.
+/// A full periodic direction admits equivalent representatives; a trimmed
+/// direction does not admit a point outside its requested interval.
+[[nodiscard]] bool ContactInSearch(const Roles& r, const Interval& u, const Interval& v)
+{
+    const Elementary& carrier = *r.Carrier.Analytic;
+    const bool fullU =
+        !std::holds_alternative<Plane>(carrier) && Extent(r.Search.X) >= CirclePeriod;
+    const bool fullV = std::holds_alternative<Torus>(carrier) && Extent(r.Search.Y) >= CirclePeriod;
+    return (fullU || Contains(r.Search.X, u)) && (fullV || Contains(r.Search.Y, v));
 }
 
 /// What a square proves once nothing crosses its edges (ContactIn): with
@@ -1381,10 +1417,19 @@ struct Centre {
                                              const SecondOrder& at, const double least,
                                              const double tolerance)
 {
+    // The gap: an upper bound of the distance from the published point to
+    // an enclosure of the implicit side's point, plus the point's own
+    // rounding, summed outward.
     const Point2 onImplicit = ProjectOnto(r.ImplicitGeometry, centre.Position);
+    const IPoint2 implicitAt{I{onImplicit.X}, I{onImplicit.Y}};
     const double gap =
-        Distance(centre.Position, PointAt(r.ImplicitGeometry, onImplicit)) + centre.Rounding;
+        (Interval{DistanceBound(JetOver(r.ImplicitGeometry, implicitAt).Point, centre.Position)} +
+         Interval{centre.Rounding})
+            .GetUpper();
     const bool inBox = InImplicitBox(r, onImplicit);
+    if (!ContactInSearch(r, Hull(centre.U, Interval{c.X}), Hull(centre.V, Interval{c.Y}))) {
+        return std::nullopt;
+    }
     if (least > 0.0) {
         if (gap <= tolerance && inBox) {
             return Contact{owned, IntersectionPoint{centre.Position, c, onImplicit, gap},
@@ -1394,7 +1439,9 @@ struct Centre {
     }
     const auto [du, dv] = ZeroReach(over, at, -least);
     const Jet<I> speeds = JetOver(*r.Carrier.Analytic, IPoint2{I{owned.X}, I{owned.Y}});
-    const double bound = du * LengthBound(speeds.Su) + dv * LengthBound(speeds.Sv) + gap;
+    const double bound = (Interval{du} * Interval{LengthBound(speeds.Su)} +
+                          Interval{dv} * Interval{LengthBound(speeds.Sv)} + Interval{gap})
+                             .GetUpper();
     if (!(bound <= tolerance) || !inBox) {
         return std::nullopt;
     }
@@ -1422,18 +1469,22 @@ struct Centre {
     // how far the centre may be from c.
     const SecondOrder at = SecondOrderOver(carrier, r.Implicit, centre.U, centre.V);
     const Interval f = Interval{static_cast<double>(sign)} * centre.F;
-    const double slope = std::hypot(Magnitude(at.Fu), Magnitude(at.Fv));
-    const double off =
-        std::hypot(Magnitude(centre.U - Interval{c.X}), Magnitude(centre.V - Interval{c.Y}));
+    const Interval slope =
+        Sqrt(Squared(Interval{Magnitude(at.Fu)}) + Squared(Interval{Magnitude(at.Fv)}));
+    const Interval off = Sqrt(Squared(Interval{Magnitude(centre.U - Interval{c.X})}) +
+                              Squared(Interval{Magnitude(centre.V - Interval{c.Y})}));
     // The minimum of s f lies within slope / lambda of the centre, and is
-    // at least f(centre) - slope^2 / (2 lambda) (strong convexity).
-    const double shift = slope / lambda;
-    if (!(shift + off < 0.5 * eps)) {
+    // at least f(centre) - slope^2 / (2 lambda) (strong convexity); over
+    // intervals, so that each bound is rounded outward.
+    const Interval lam{lambda};
+    const double reach = (slope / lam + off).GetUpper();
+    if (!(reach < 0.5 * eps)) {
         return std::nullopt;
     }
-    const double least = f.GetLower() - slope * slope / (2.0 * lambda);
-    const double edge = eps - shift - off;
-    if (!(least + 0.5 * lambda * edge * edge > 0.0)) {
+    const double least =
+        (Interval{f.GetLower()} - Squared(slope) / (Interval{2.0} * lam)).GetLower();
+    const Interval edge{(Interval{eps} - Interval{reach}).GetLower()};
+    if (!((Interval{least} + Interval{0.5} * lam * Squared(edge)).GetLower() > 0.0)) {
         return std::nullopt; // The zero set may reach the edges: the trace's own.
     }
     const Box2 owned{u, v};
@@ -1552,9 +1603,7 @@ constexpr double NodeReach = 1024.0;
     const double span = std::max(Extent(r.Search.X), Extent(r.Search.Y));
     // The exact centre near c, or c itself with f there over intervals.
     const Centre centre =
-        ExactCentre(*r.Carrier.Analytic, r.Implicit, *c)
-            .value_or(Centre{Interval{c->X}, Interval{c->Y}, ValueAt(r.Carrier, r.Implicit, *c),
-                             PointAt(*r.Carrier.Analytic, *c), 0.0});
+        ExactCentre(*r.Carrier.Analytic, r.Implicit, *c).value_or(RoundedCentre(r, *c));
     for (double eps = span * 0x1p-6; eps >= span * 0x1p-40; eps *= 0.25) {
         if (std::optional<Contact> contact = ContactIn(r, *c, eps, r.Tolerance, centre)) {
             return contact;
@@ -2454,7 +2503,8 @@ void AddContacts(SurfaceSurfaceIntersection& result, const Trace& trace, const C
 /// The result found moved home, moved back by `home`: every curve
 /// translated and certified again against the surfaces as given, every
 /// point translated and its bound widened by the translation's rounding, a
-/// few units in the last place of the distance.
+/// few units in the last place of the point's and the translation's
+/// lengths.
 [[nodiscard]] Result<void> MoveOut(SurfaceSurfaceIntersection& result, const Vec3& home,
                                    const Surface& a, const Surface& b, const Context& ctx)
 {
@@ -2466,31 +2516,57 @@ void AddContacts(SurfaceSurfaceIntersection& result, const Trace& trace, const C
         branch.Curve3d = Transformed(branch.Curve3d, back);
         STEREON_TRY_VOID(Certify(branch, a, b, ctx));
     }
-    const double rounding = 0x1p-50 * (Length(home) + 1.0);
     for (IntersectionPoint& point : result.Points) {
+        // Each coordinate of the sum rounds by half a unit in the last
+        // place of |p| + |home| at most; added outward.
+        const double rounding = 0x1p-50 * (Length(point.Position - Point3{}) + Length(home) + 1.0);
         point.Position = point.Position + home;
-        point.Bound += rounding;
+        point.Bound = (Interval{point.Bound} + Interval{rounding}).GetUpper();
     }
     return {};
 }
 
 } // namespace
 
+namespace {
+
+/// The trace with the B-spline as the carrier.
+[[nodiscard]] Result<SurfaceSurfaceIntersection> SplineTrace(const Roles& roles, const Context& ctx)
+{
+    STEREON_TRY(const Trace trace, Subdivide(roles));
+    SurfaceSurfaceIntersection result;
+    for (const Chain& chain : Chains(trace)) {
+        STEREON_TRY_VOID(AddBranch(result, roles, trace, chain, ctx));
+    }
+    return roles.Exchanged ? Swapped(std::move(result)) : result;
+}
+
+} // namespace
+
+/// Parametric-implicit trace of a B-spline against an analytic surface; where
+/// the trace refuses, the generic search on the analytic chart.
 Result<SurfaceSurfaceIntersection> SplineAnalytic(const Surface& a, const Box2& boxA,
                                                   const Surface& b, const Box2& boxB,
-                                                  [[maybe_unused]] const double tolerance,
-                                                  const Context& ctx)
+                                                  const double tolerance, const Context& ctx)
 {
     STEREON_TRY(const std::optional<Roles> roles, SplineRoles(a, boxA, b, boxB));
     if (!roles) {
         return SurfaceSurfaceIntersection{}; // The requested box misses the domain.
     }
-    STEREON_TRY(const Trace trace, Subdivide(*roles));
-    SurfaceSurfaceIntersection result;
-    for (const Chain& chain : Chains(trace)) {
-        STEREON_TRY_VOID(AddBranch(result, *roles, trace, chain, ctx));
+    Result<SurfaceSurfaceIntersection> traced = SplineTrace(*roles, ctx);
+    if (traced || traced.error().GetCode() != ErrorCode::IntersectionFailed) {
+        return traced;
     }
-    return roles->Exchanged ? Swapped(std::move(result)) : result;
+    // A box the trace cannot resolve, such as a tangency: the generic search,
+    // which settles touches and tangencies along curves (GenericSSI.cpp).
+    Result<SurfaceSurfaceIntersection> generic =
+        SplineAnalyticTangency(a, boxA, b, boxB, tolerance, ctx);
+    if (generic || generic.error().GetCode() != ErrorCode::IntersectionFailed) {
+        return generic;
+    }
+    return Fail(ErrorCode::IntersectionFailed,
+                std::string(traced.error().GetMessage()) +
+                    "; the generic search: " + std::string(generic.error().GetMessage()));
 }
 
 /// The trace between two elementary surfaces (Dispatch.cppm), contacts
