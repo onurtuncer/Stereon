@@ -244,9 +244,9 @@ template <typename Conic>
 /// cylinder's angle u = u0 + t, where u0 is the angle of the plane's tilt
 /// around the axis. Its major axis lies along the tilt, its minor axis is
 /// the cylinder's radius across it.
-[[nodiscard]] Result<SurfaceSurfaceIntersection>
-EllipseSection(const Sides& s, const Box2& boxA, const Box2& boxB, const Context& ctx,
-               const ExactVector<4>& normal)
+[[nodiscard]] Result<SurfaceSurfaceIntersection> EllipseSection(const Sides& s, const Box2& boxA,
+                                                                const Box2& boxB, const Context& ctx,
+                                                                const ExactVector<4>& normal)
 {
     const double gamma = Dot(s.Normal, s.Axis);
     // The radial normal's components in the cylinder chart, evaluated

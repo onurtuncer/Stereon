@@ -132,8 +132,8 @@ TEST_CASE("near-normal plane cylinder sections retain their radial phase",
         const Point3 origin{-5.0 * scale, -5.0 * scale, -5.0 * scale};
         const Point3 planeOrigin = origin + scale * Vec3{-5.0, -5.0, -5.0};
         for (const double perturbation : {0.0, 0x1p-26, 0x1p-40, 0x1p-50}) {
-            const Plane plane = IntersectTest::PlaneWithNormal(
-                planeOrigin, normal + Vec3{perturbation, 0.0, 0.0});
+            const Plane plane =
+                IntersectTest::PlaneWithNormal(planeOrigin, normal + Vec3{perturbation, 0.0, 0.0});
             Cylinder cylinder = IntersectTest::CylinderAbout(origin, axis, scale);
             CheckNearNormalSection(plane, cylinder);
             cylinder.RightHanded = false;
