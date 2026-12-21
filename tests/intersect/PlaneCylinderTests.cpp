@@ -55,6 +55,41 @@ Surface Horizontal(const double z)
     return Surface{Plane{Point3{0.0, 0.0, z}, Vec3{1.0, 0.0, 0.0}, Vec3{0.0, 1.0, 0.0}}};
 }
 
+/// Independently intersect the cylinder's generator at each returned angle
+/// with the plane, rather than deriving an oracle from the ellipse axes.
+void CheckNearNormalSection(const Plane& plane, const Cylinder& cylinder)
+{
+    const Surface a{plane};
+    const Surface b{cylinder};
+    const Vec3 normal = Cross(plane.XAxis, plane.YAxis);
+    const double gamma = Dot(normal, Axis(cylinder));
+    for (const bool swapped : {false, true}) {
+        const auto result = swapped ? Intersect(b, a, ctx) : Intersect(a, b, ctx);
+        INFO(IntersectTest::ErrorText(result));
+        REQUIRE(result.has_value());
+        REQUIRE(result->Branches.size() == 1);
+        REQUIRE(result->Points.empty());
+        REQUIRE(result->Overlaps.empty());
+        const auto& section = result->Branches.front();
+        REQUIRE(section.Contact == ContactType::Crossing);
+        REQUIRE(section.IsCertified());
+        REQUIRE(section.Bound <= ctx.GetResolution());
+        const auto& onCylinder = swapped ? section.OnA : section.OnB;
+        CHECK_THAT(Eval(onCylinder, section.Range.GetLower()).X, WithinAbs(0.0, 1e-12));
+        CHECK_THAT(Eval(onCylinder, section.Range.GetUpper()).X,
+                   WithinAbs(Stereon::CirclePeriod, 1e-12));
+        CHECK(PcurveDeviation(section, swapped ? b : a, swapped ? a : b, 128) <=
+              ctx.GetResolution());
+        for (const double t : IntersectTest::SamplesOf(section.Range, 128)) {
+            const double u = Eval(onCylinder, t).X;
+            const Point3 foot = Eval(cylinder, Stereon::Point2{u, 0.0});
+            const double v = Dot(plane.Origin - foot, normal) / gamma;
+            const Point3 expected = Eval(cylinder, Stereon::Point2{u, v});
+            CHECK(Distance(Eval(section.Curve3d, t), expected) <= ctx.GetResolution());
+        }
+    }
+}
+
 } // namespace
 
 TEST_CASE("a plane across the axis cuts a circle on the cylinder's angle", "[intersect][cylinder]")
@@ -83,6 +118,31 @@ TEST_CASE("a plane across the axis cuts a circle on the cylinder's angle", "[int
         Interval{0.0, pi});
     const Box2 above{Interval{0.0, Stereon::CirclePeriod}, Interval{5.0, 9.0}};
     REQUIRE(Intersect(Horizontal(3.0), Box2::Everything(), aboutZ, above, ctx)->IsEmpty());
+}
+
+/// Replay the AD counterexample with independently normalised frames and
+/// near-normal perturbations, at two scales and in both cylinder handednesses.
+/// Require consistent radial phase and certified surface agreement.
+TEST_CASE("near-normal plane cylinder sections retain their radial phase",
+          "[intersect][cylinder][regression]")
+{
+    // AD release evidence, PR #456: RapidCheck seed 12330031907314958284.
+    // Independently normalised proportional vectors need not give bitwise
+    // parallel stored frames. Perturbations cover nearby genuine ellipses.
+    const Vec3 axis{-21.0 / 8.0, -14.0 / 8.0, -21.0 / 8.0};
+    const Vec3 normal{-27.0 / 8.0, -18.0 / 8.0, -27.0 / 8.0};
+    for (const double scale : {1.0, 8.0}) {
+        const Point3 origin{-5.0 * scale, -5.0 * scale, -5.0 * scale};
+        const Point3 planeOrigin = origin + scale * Vec3{-5.0, -5.0, -5.0};
+        for (const double perturbation : {0.0, 0x1p-26, 0x1p-40, 0x1p-50}) {
+            const Plane plane =
+                IntersectTest::PlaneWithNormal(planeOrigin, normal + Vec3{perturbation, 0.0, 0.0});
+            Cylinder cylinder = IntersectTest::CylinderAbout(origin, axis, scale);
+            CheckNearNormalSection(plane, cylinder);
+            cylinder.RightHanded = false;
+            CheckNearNormalSection(plane, cylinder);
+        }
+    }
 }
 
 TEST_CASE("a left-handed cylinder's circle agrees on both surfaces", "[intersect][cylinder]")

@@ -1025,13 +1025,22 @@ constexpr int ContactDepth = 20;
     return std::pair{sign, (det / Interval{trace}).GetLower()};
 }
 
+/// Refine an enclosure of a mathematically nonnegative expression before
+/// taking its square root. Outward rounding can put its lower bound below
+/// zero even when the exact expression is a sum of squares or a product
+/// and quotient of nonnegative quantities (with positive denominator).
+[[nodiscard]] Interval NonnegativeSqrt(const Interval& x)
+{
+    return Sqrt(Intersection(x, Interval{0.0, std::numeric_limits<double>::infinity()}));
+}
+
 /// The largest length of an enclosed vector, rounded outward.
 [[nodiscard]] double LengthBound(const IVec3& w)
 {
     const Interval squares = Squared(Interval{Magnitude(w.X.Value)}) +
                              Squared(Interval{Magnitude(w.Y.Value)}) +
                              Squared(Interval{Magnitude(w.Z.Value)});
-    return Sqrt(squares).GetUpper();
+    return NonnegativeSqrt(squares).GetUpper();
 }
 
 /// The largest distance from x to a point of the enclosure p, rounded
@@ -1057,8 +1066,8 @@ constexpr int ContactDepth = 20;
     const Interval hvv{Magnitude(over.Fvv)};
     const Interval huv{Magnitude(over.Fuv)};
     const Interval twice = Interval{2.0} * Interval{depth};
-    const Interval reachU = (hvv * gu + huv * gv) / det + Sqrt(twice * hvv / det);
-    const Interval reachV = (huu * gv + huv * gu) / det + Sqrt(twice * huu / det);
+    const Interval reachU = (hvv * gu + huv * gv) / det + NonnegativeSqrt(twice * hvv / det);
+    const Interval reachV = (huu * gv + huv * gu) / det + NonnegativeSqrt(twice * huu / det);
     return {reachU.GetUpper(), reachV.GetUpper()};
 }
 
@@ -1377,9 +1386,10 @@ struct Centre {
     const Interval py = Enclose(x->N.Y) / w;
     const Interval pz = Enclose(x->N.Z) / w;
     const Point3 at{Middle(px), Middle(py), Middle(pz)};
-    const double rounding = Sqrt(Squared(Interval{Extent(px)}) + Squared(Interval{Extent(py)}) +
-                                 Squared(Interval{Extent(pz)}))
-                                .GetUpper();
+    const double rounding =
+        NonnegativeSqrt(Squared(Interval{Extent(px)}) + Squared(Interval{Extent(py)}) +
+                        Squared(Interval{Extent(pz)}))
+            .GetUpper();
     return Centre{x->U, x->V, *f, at, rounding};
 }
 
@@ -1470,9 +1480,9 @@ struct Centre {
     const SecondOrder at = SecondOrderOver(carrier, r.Implicit, centre.U, centre.V);
     const Interval f = Interval{static_cast<double>(sign)} * centre.F;
     const Interval slope =
-        Sqrt(Squared(Interval{Magnitude(at.Fu)}) + Squared(Interval{Magnitude(at.Fv)}));
-    const Interval off = Sqrt(Squared(Interval{Magnitude(centre.U - Interval{c.X})}) +
-                              Squared(Interval{Magnitude(centre.V - Interval{c.Y})}));
+        NonnegativeSqrt(Squared(Interval{Magnitude(at.Fu)}) + Squared(Interval{Magnitude(at.Fv)}));
+    const Interval off = NonnegativeSqrt(Squared(Interval{Magnitude(centre.U - Interval{c.X})}) +
+                                         Squared(Interval{Magnitude(centre.V - Interval{c.Y})}));
     // The minimum of s f lies within slope / lambda of the centre, and is
     // at least f(centre) - slope^2 / (2 lambda) (strong convexity); over
     // intervals, so that each bound is rounded outward.
