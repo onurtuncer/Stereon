@@ -583,11 +583,31 @@ a sphere or an ellipsoid whose whole chart is searched is tried again in
 its chart turned a quarter turn about its X axis, where a contact at a pole
 lies on the equator; only a result of points carries back.
 
-The test needs :math:`f(c)` to the precision of the contact. At the larger
-corpus scale, 1e-5 at 400 mm, the enclosure of the ellipsoid's
-:math:`F` there is a few units wide against :math:`F \approx 6\times
-10^{14}`. A tangency turns that into a reach of about :math:`10^{-5}`, so
-those contacts still fail closed.
+The test needs :math:`f(c)` to the precision of the contact. At the
+larger corpus scale, 1e-5 at 400 mm, the enclosure of the ellipsoid's
+:math:`F` over intervals is a few units wide against
+:math:`F \approx 6\times 10^{14}`, which a tangency turns into a reach of
+about :math:`10^{-5}`. So the proof is centred on an *exact* point of the
+carrier. Each angle of its chart is taken at
+:math:`t = \tan(\theta/2)` (or :math:`\cot(\theta/2)` nearer a half
+turn), a double, so that :math:`\cos\theta = (1 - t^2)/(1 + t^2)` and
+:math:`\sin\theta = 2t/(1 + t^2)` are exact rationals, and the angle
+:math:`\theta'` that :math:`t` names is enclosed a few units in the last
+place wide by the monotony of :math:`\tan` between interval enclosures at
+its ends. The carrier's point is then exact, its frame axis the exact cross
+product as the evaluator has it, and :math:`F` there is computed exactly,
+homogeneous in its denominator, with ``DynamicExpansion``
+(``Stereon.Robust``), and only then enclosed. The proof uses that value,
+the gradient over the enclosure of :math:`\theta'`, and adds the distance
+of :math:`\theta'` from :math:`c` to the minimum's shift. A cone, whose
+semi-angle enters through a rounded sine, keeps :math:`f` over intervals.
+Newton's steps for :math:`c` may stall at the rounding of :math:`\nabla f`
+there; the last iterate is still a centre, since the proof decides.
+
+When the exact value proves :math:`s f > 0`, the surfaces miss, but by the
+rounding of the input if :math:`S(c)` lies within the tolerance of the
+implicit side: that gap is declared a contact, as the closed forms declare
+one (ADR-0029), its bound the gap and the rounding of the point.
 
 A box still unresolved at depth 56 (80 once a contact owns a square), or
 after :math:`2^{18}` boxes, ends the search with ``IntersectionFailed``
