@@ -430,7 +430,9 @@ TEST_CASE("an ellipsoid with equal semi-axes traces the sphere's curves",
     }
 }
 
-TEST_CASE("a sphere far from an ellipsoid is proved separate; a tangent one fails closed",
+/// A sphere clear of an ellipsoid is a proved separation; one resting on
+/// the end of its long axis is one isolated contact, in both orders.
+TEST_CASE("a sphere far from an ellipsoid is proved separate; a tangent one touches once",
           "[intersect][trace][ellipsoid]")
 {
     const Surface far{Sphere{Point3{20.0, 0.0, 0.0}, 1.0, X, Y, true}};
@@ -438,11 +440,27 @@ TEST_CASE("a sphere far from an ellipsoid is proved separate; a tangent one fail
     REQUIRE(apart.has_value());
     REQUIRE(apart->IsEmpty());
     // A sphere resting on the end of the longest semi-axis, touching it at
-    // (3, 0, 0) from outside: a tangency the trace cannot resolve.
+    // (3, 0, 0) from outside, and nowhere else: the sphere's points have
+    // x >= 3, the ellipsoid's x <= 3, equal only there. Until the trace's
+    // convexity proof (IsolatedContactTests.cpp) it failed closed; now it
+    // is one point, within the resolution, in both orders.
     const Surface resting{Sphere{Point3{4.0, 0.0, 0.0}, 1.0, X, Y, true}};
-    const auto touch = Intersect(resting, stretched, ctx);
-    REQUIRE_FALSE(touch.has_value());
-    REQUIRE(touch.error().GetCode() == Stereon::ErrorCode::IntersectionFailed);
+    for (const bool swapped : {false, true}) {
+        CAPTURE(swapped);
+        const Surface& a = swapped ? stretched : resting;
+        const Surface& b = swapped ? resting : stretched;
+        const auto touch = Intersect(a, b, ctx);
+        INFO(IntersectTest::ErrorText(touch));
+        REQUIRE(touch.has_value());
+        REQUIRE(touch->Branches.empty());
+        REQUIRE(touch->Overlaps.empty());
+        REQUIRE(touch->Points.size() == 1);
+        const auto& point = touch->Points.front();
+        CHECK(point.Bound <= ctx.GetResolution());
+        CHECK(Distance(point.Position, Point3{3.0, 0.0, 0.0}) <= point.Bound);
+        CHECK(Distance(Eval(a, point.OnA), point.Position) <= ctx.GetResolution());
+        CHECK(Distance(Eval(b, point.OnB), point.Position) <= ctx.GetResolution());
+    }
 }
 
 TEST_CASE("MR audit narrow sphere seam excursions remain complete certified circles",
