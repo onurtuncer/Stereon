@@ -125,6 +125,7 @@ platform qualification, derivative performance or owner sign-off.
    tests/intersect/GenericSSICutNodeTests.cpp
    tests/intersect/GenericSSIFittedTests.cpp
    tests/intersect/GenericSSINodeTests.cpp
+   tests/intersect/GenericSSIParallelTests.cpp
    tests/intersect/GenericSSITangentMultiPatchTests.cpp
    tests/intersect/GenericSSITangentTests.cpp
    tests/intersect/GenericSSITests.cpp

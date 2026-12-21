@@ -2431,6 +2431,22 @@ tightened until they pass (``tests/intersect/GenericSSIFittedTests.cpp``
 checks every branch against Newton projections onto both surfaces and onto
 the intersection).
 
+With a parallel ``Context`` both stages run on its pool (ADR-0007), and the
+result is the serial search's, byte for byte, at every thread count. The
+search runs serially until its stack holds 16 pending pairs. It then walks
+each pending pair's subtree on its own, in parallel, with nothing found
+before it. Such a walk may only prove pairs apart or transverse: a pair that
+needs the node, seam, tangency or touch proofs reads what other pairs have
+found, and is left to the serial search. The subtrees are then taken in the
+serial order, top of the stack first. A walk that finished is taken as it
+stands, provided no node or tangency region has been settled before it and
+its visits fit the budget. Any other subtree is walked again, serially, on
+what has been found. The chains are then marched, fitted and certified in
+parallel, one per task, each on a serial ``Context``. Their branches are
+taken in the chains' order, and the first failing chain in that order gives
+the error (``tests/intersect/GenericSSIParallelTests.cpp`` compares the
+serial scheduler with 1, 2, 8 and 32 threads, twice each, errors included).
+
 Whatever cannot be settled fails: an isolated touch or a tangency along a
 curve outside the cases above, a branch point not proved a transverse node (a
 degenerate Hessian, as where three branches cross; a node on a knot line or
