@@ -149,6 +149,18 @@ above, so a chart either of those certifies keeps its answer.
   subdivided Bernstein sign proof. Every nonzero direction is in one
   chart up to homogeneity, so a fixed strict sign proves precisely one
   contact at the origin. Independently certify both point witnesses.
+  Off-centre homogeneous quartics are recovered from the coupled linear
+  equations for the pure cubic coefficients in the global coordinates
+  :math:`x=2u-1, y=2v-1`. With coefficients :math:`h_{ij}`, the equations
+  are :math:`4h_{40}a+h_{31}b=-h_{30}` and
+  :math:`h_{13}a+4h_{04}b=-h_{03}`. Interval arithmetic proposes a shift
+  on the bounded dyadic grid of spacing :math:`2^{-12}`. The proposal
+  is not evidence: translate the full polynomial by repeated exact
+  expansion scaling, require every non-quartic coefficient to vanish,
+  then prove strict sign on both projective charts. A singular recovery
+  system, unsupported shift or failed sign test declines. The root
+  must lie strictly inside the requested domain and both original
+  surface witnesses must meet the unchanged resolution.
   For this point-only path, an interior requested trim is admissible when
   the unique root lies strictly inside it. Positive power-of-two weights
   in [1/2, 2] are also admitted: reconstruct the exact weighted numerator

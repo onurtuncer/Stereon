@@ -31,10 +31,7 @@ using HigherPower = ExactSquarePower<5>;
     if (!pointOnly) {
         return s.Weights.empty() && domain == Domain(s);
     }
-    const auto interior = [](const Interval& t) {
-        return t.GetLower() < 0.5 && t.GetUpper() > 0.5;
-    };
-    return interior(domain.X) && interior(domain.Y) &&
+    return !domain.X.IsEmpty() && !domain.Y.IsEmpty() &&
            std::ranges::all_of(s.Weights,
                                [](double w) { return w == 0.5 || w == 1.0 || w == 2.0; });
 }
@@ -88,6 +85,97 @@ using HigherPower = ExactSquarePower<5>;
     return ReducedPositive(first) && ReducedPositive(second);
 }
 
+/// Translate one polynomial axis by an exact dyadic shift. Repeated
+/// expansion scaling avoids rounding a power of the shift.
+[[nodiscard]] HigherPower HigherShiftAxis(const HigherPower& h, const double shift,
+                                          const bool alongU)
+{
+    HigherPower translated{};
+    for (std::size_t i = 0; i < h.size(); ++i) {
+        for (std::size_t j = 0; j < h[i].size(); ++j) {
+            const auto degree = alongU ? i : j;
+            auto term = h[i][j];
+            for (std::size_t k = degree + 1; k-- > 0;) {
+                auto& to = alongU ? translated[k][j] : translated[i][k];
+                to = Sum(to, Scaled(term, static_cast<double>(ReducedChoose(degree, k))));
+                if (k > 0) {
+                    term = Scaled(term, shift);
+                }
+            }
+        }
+    }
+    return translated;
+}
+
+/// Propose a bounded dyadic shift from an interval estimate. The grid
+/// bounds the exponent cost of subsequent exact expansion products.
+/// This is only a candidate: the full translated polynomial must certify.
+[[nodiscard]] std::optional<double> HigherShiftCandidate(const Interval& x)
+{
+    if (!x.IsBounded() || x.GetLower() <= -1.0 || x.GetUpper() >= 1.0) {
+        return std::nullopt;
+    }
+    constexpr double Grid = 4096.0;
+    return std::round(Midpoint(x) * Grid) / Grid;
+}
+
+/// Recover the translation of a homogeneous quartic from its pure cubic
+/// coefficients. The coupled equations account for x^3 y and x y^3.
+/// A singular system or a non-dyadic candidate simply declines.
+[[nodiscard]] std::optional<Point2> HigherQuarticShift(const HigherPower& h)
+{
+    const Interval a = Interval{4.0} * ReducedEnclose(h[4][0]);
+    const Interval d = Interval{4.0} * ReducedEnclose(h[0][4]);
+    if (Contains(a, 0.0) || Contains(d, 0.0)) {
+        return std::nullopt;
+    }
+    const Interval b = ReducedEnclose(h[3][1]) / a;
+    const Interval c = ReducedEnclose(h[1][3]) / d;
+    const Interval f = -ReducedEnclose(h[3][0]) / a;
+    const Interval g = -ReducedEnclose(h[0][3]) / d;
+    const Interval determinant = Interval{1.0} - b * c;
+    if (Contains(determinant, 0.0)) {
+        return std::nullopt;
+    }
+    const auto x = HigherShiftCandidate((f - b * g) / determinant);
+    const auto y = HigherShiftCandidate((g - c * f) / determinant);
+    if (!x || !y) {
+        return std::nullopt;
+    }
+    return Point2{*x, *y};
+}
+
+/// Recover the unique point of a translated homogeneous quartic. Reject
+/// any degree above four before the bounded translation and then prove
+/// every coefficient, including the constant term, at the candidate.
+[[nodiscard]] std::optional<Point2> HigherQuarticRoot(const HigherPower& h)
+{
+    if (HigherDefinite(h)) {
+        return Point2{0.5, 0.5};
+    }
+    for (std::size_t i = 0; i < h.size(); ++i) {
+        for (std::size_t j = 0; j < h[i].size(); ++j) {
+            if (i + j > 4 && !h[i][j].IsZero()) {
+                return std::nullopt;
+            }
+        }
+    }
+    const auto shift = HigherQuarticShift(h);
+    if (!shift || !HigherDefinite(HigherShiftAxis(HigherShiftAxis(h, shift->X, true),
+                                                  shift->Y, false))) {
+        return std::nullopt;
+    }
+    return Point2{0.5 * (1.0 + shift->X), 0.5 * (1.0 + shift->Y)};
+}
+
+/// An isolated contact is admissible only strictly inside the searched
+/// source chart. In particular, a trim excluding the root cannot publish it.
+[[nodiscard]] bool HigherRootInside(const Box2& domain, const Point2& at)
+{
+    return domain.X.GetLower() < at.X && at.X < domain.X.GetUpper() &&
+           domain.Y.GetLower() < at.Y && at.Y < domain.Y.GetUpper();
+}
+
 /// Exact affine cover (including refined degree-one charts), scalar
 /// power polynomial and normal. Reject all unsupported representations.
 struct HigherSupport {
@@ -128,10 +216,12 @@ HigherIsolated(const BSplineSurface& s, const Box2& requested, const BSplineSurf
         return std::nullopt;
     }
     const auto h = HigherSupportOf(s, requested, plane, planeRequested, ctx, true);
-    if (!h || !HigherDefinite(h->Height)) {
+    const auto root = h ? HigherQuarticRoot(h->Height) : std::nullopt;
+    if (!root || !HigherRootInside(SearchedDomain(s, requested), *root)) {
         return std::nullopt;
     }
-    return ReducedWitness(s, h->Cover, h->Normal, Interval{0.5}, tolerance, ctx);
+    return ReducedWitnessAt(s, h->Cover, h->Normal, Interval{root->X}, Interval{root->Y},
+                            tolerance, ctx);
 }
 
 /// Recognize complete factorizations, never just a leading jet. These

@@ -743,7 +743,7 @@ void MoveQuarticChart(BSplineSurface& s, const double scale)
 }
 
 /// Reverse the unit Bezier chart along u, moving the homogeneous poles
-/// together with their weights. The quartic fixture is symmetric in u.
+/// together with their weights. The contact's u coordinate becomes 1-u.
 void ReverseQuarticChart(BSplineSurface& s)
 {
     const auto nv = static_cast<std::size_t>(s.DegreeV + 1);
@@ -762,14 +762,16 @@ void ReverseQuarticChart(BSplineSurface& s)
 
 /// Both operands retain the same certified isolated contact after a
 /// rigid motion, a scale change and an exact chart reversal (MR-01--04).
-void CheckMovedQuarticPoint(Built b, const Box2& domain, const double scale)
+void CheckMovedQuarticPoint(Built b, const Box2& domain, const double scale,
+                            const Point2 at = {0.5, 0.5})
 {
     ReverseQuarticChart(b.Spline);
+    const Point2 reversed{1.0 - at.X, at.Y};
     MoveQuarticChart(b.Spline, scale);
     MoveQuarticChart(b.Cover, scale);
     const Surface spline{b.Spline};
     const Surface cover{b.Cover};
-    const Point3 expected = Eval(spline, Point2{0.5, 0.5});
+    const Point3 expected = Eval(spline, reversed);
     const double resolution = scale * ctx.GetResolution();
     const auto policy =
         ctx.WithToleranceCeiling(scale * ctx.GetToleranceCeiling()).WithResolution(resolution);
@@ -787,7 +789,7 @@ void CheckMovedQuarticPoint(Built b, const Box2& domain, const double scale)
         const auto& p = r->Points.front();
         REQUIRE(p.Bound <= resolution);
         REQUIRE(Distance(p.Position, expected) <= resolution);
-        REQUIRE(Gap(swapped ? p.OnB : p.OnA, Point2{0.5, 0.5}) <= ExactReach);
+        REQUIRE(Gap(swapped ? p.OnB : p.OnA, reversed) <= ExactReach);
         REQUIRE(Distance(Eval(a, p.OnA), p.Position) <= resolution);
         REQUIRE(Distance(Eval(c, p.OnB), p.Position) <= resolution);
     }
@@ -845,7 +847,32 @@ TEST_CASE("blocker 4 scope: a rank-zero quartic touch against a curved graph",
 TEST_CASE("blocker 4 scope: a rank-zero quartic touch off the centre",
           "[intersect][generic][higher-order][scope]")
 {
-    Check(QuarticTouch({Q(3, 8), Q(5, 8)}));
+    Fixture f = QuarticTouch({Q(3, 8), Q(5, 8)});
+    f.Pending = false;
+    Check(f);
+}
+
+/// Exercise the recovered root together with the preceding chart
+/// extensions, rather than testing only the original centered fixture.
+TEST_CASE("off-centre quartic point survives chart reversal and spatial motion",
+          "[intersect][generic][higher-order][scope][metamorphic]")
+{
+    const Point2 at{0.375, 0.625};
+    for (const bool rational : {false, true}) {
+        Fixture f = QuarticTouch({Q(3, 8), Q(5, 8)});
+        f.Rational = rational;
+        CheckMovedQuarticPoint(Build(f), Trim(), 8.0, at);
+    }
+}
+
+/// The trim contains the old chart centre but not the true shifted root.
+TEST_CASE("off-centre quartic point outside the trim is not published",
+          "[intersect][generic][higher-order][scope][near-event]")
+{
+    Fixture f = QuarticTouch({Q(3, 8), Q(5, 8)});
+    f.Domain = Box2{Interval{0.4375, 0.75}, Interval{0.25, 0.875}};
+    f.Points.clear();
+    Check(f);
 }
 
 TEST_CASE("blocker 4 scope: a triple node on a rational chart",
