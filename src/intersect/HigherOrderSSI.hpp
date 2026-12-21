@@ -17,21 +17,38 @@ using HigherPower = ExactSquarePower<5>;
     return degree == 2 || degree == 4;
 }
 
-/// Full polynomial chart, with optional exact midpoint refinement.
-[[nodiscard]] bool HigherLayout(const BSplineSurface& s, const Box2& requested)
+/// Full polynomial chart for graphs; point certificates additionally
+/// admit interior trims and positive power-of-two weights in [1/2, 2].
+/// This bounded weight range preserves the existing exact exponent budget.
+[[nodiscard]] bool HigherLayout(const BSplineSurface& s, const Box2& requested,
+                                const bool pointOnly)
 {
-    return HigherDegree(s.DegreeU) && HigherDegree(s.DegreeV) && s.Weights.empty() &&
-           SearchedDomain(s, requested) == Domain(s) && ReducedKnots(s.KnotsU, s.DegreeU) &&
-           ReducedKnots(s.KnotsV, s.DegreeV);
+    if (!HigherDegree(s.DegreeU) || !HigherDegree(s.DegreeV) ||
+        !ReducedKnots(s.KnotsU, s.DegreeU) || !ReducedKnots(s.KnotsV, s.DegreeV)) {
+        return false;
+    }
+    const Box2 domain = SearchedDomain(s, requested);
+    if (!pointOnly) {
+        return s.Weights.empty() && domain == Domain(s);
+    }
+    const auto interior = [](const Interval& t) {
+        return t.GetLower() < 0.5 && t.GetUpper() > 0.5;
+    };
+    return interior(domain.X) && interior(domain.Y) &&
+           std::ranges::all_of(s.Weights,
+                               [](double w) { return w == 0.5 || w == 1.0 || w == 2.0; });
 }
 
-/// Scalar net in original parameter order, unlike the transverse P0 net.
+/// Exact homogeneous signed-height numerator in original parameter order.
+/// For positive weights its zeros and signs are those of the rational
+/// height. Polynomial charts are the special case of unit weights.
 [[nodiscard]] ReducedNet HigherNet(const BSplineSurface& s, const BSplineSurface& plane)
 {
     ReducedNet net{PoleCountU(s), PoleCountV(s), {}};
     const auto n = SeamExactNormal(plane);
-    for (const Point3& p : s.Poles) {
-        net.Values.push_back(DegenerateHeight(p, plane.Poles[0], n));
+    for (std::size_t i = 0; i < s.Poles.size(); ++i) {
+        const double w = s.Weights.empty() ? 1.0 : s.Weights[i];
+        net.Values.push_back(Scaled(DegenerateHeight(s.Poles[i], plane.Poles[0], n), w));
     }
     return net;
 }
@@ -82,9 +99,9 @@ struct HigherSupport {
 /// Establish the polynomial layout and exact domain/cover hypotheses before certification.
 [[nodiscard]] std::optional<HigherSupport>
 HigherSupportOf(const BSplineSurface& s, const Box2& requested, const BSplineSurface& plane,
-                const Box2& planeRequested, const Context& ctx)
+                const Box2& planeRequested, const Context& ctx, const bool pointOnly = false)
 {
-    if (!HigherLayout(s, requested) || !ReducedExactDomain(s, plane)) {
+    if (!HigherLayout(s, requested, pointOnly) || !ReducedExactDomain(s, plane)) {
         return std::nullopt;
     }
     auto cover = ReducedCover(plane, planeRequested);
@@ -110,7 +127,7 @@ HigherIsolated(const BSplineSurface& s, const Box2& requested, const BSplineSurf
     if (s.DegreeU != 4 || s.DegreeV != 4 || !(tolerance > 0.0)) {
         return std::nullopt;
     }
-    const auto h = HigherSupportOf(s, requested, plane, planeRequested, ctx);
+    const auto h = HigherSupportOf(s, requested, plane, planeRequested, ctx, true);
     if (!h || !HigherDefinite(h->Height)) {
         return std::nullopt;
     }

@@ -704,7 +704,9 @@ constexpr double Root2 = std::numbers::sqrt2;
 TEST_CASE("blocker 4 scope: a rank-zero quartic touch on a rational chart",
           "[intersect][generic][higher-order][scope]")
 {
-    Check(Rational(QuarticTouch()));
+    Fixture f = Rational(QuarticTouch());
+    f.Pending = false;
+    Check(f);
 }
 
 TEST_CASE("blocker 4 scope: a rank-zero quartic touch in a trimmed box",
@@ -712,7 +714,21 @@ TEST_CASE("blocker 4 scope: a rank-zero quartic touch in a trimmed box",
 {
     Fixture f = QuarticTouch();
     f.Domain = Trim();
+    f.Pending = false;
     Check(f);
+}
+
+/// The global quartic proof cannot publish its point outside a requested trim.
+TEST_CASE("rank-zero quartic point outside the requested trim is not published",
+          "[intersect][generic][higher-order][scope][near-event]")
+{
+    for (const bool rational : {false, true}) {
+        Fixture f = QuarticTouch();
+        f.Rational = rational;
+        f.Domain = Box2{Interval{0.0, 0.125}, Interval{0.0, 0.125}};
+        f.Points.clear();
+        Check(f);
+    }
 }
 
 TEST_CASE("blocker 4 scope: a rank-zero quartic touch against a curved graph",

@@ -149,6 +149,13 @@ above, so a chart either of those certifies keeps its answer.
   subdivided Bernstein sign proof. Every nonzero direction is in one
   chart up to homogeneity, so a fixed strict sign proves precisely one
   contact at the origin. Independently certify both point witnesses.
+  For this point-only path, an interior requested trim is admissible when
+  the unique root lies strictly inside it. Positive power-of-two weights
+  in [1/2, 2] are also admitted: reconstruct the exact weighted numerator
+  of the signed plane height, whose denominator is strictly positive.
+  The same global sign proof excludes every other zero; the original
+  rational surface is used for the interval witness. Graph certificates
+  retain the full polynomial chart restriction.
 * Triple transverse node (P2): exact coefficient equality, up to nonzero
   scale, with :math:`xy(x-y)` under square-chart symmetries proves three
   distinct lines and six half-branches, with no other zeros.
