@@ -80,3 +80,4 @@ Open questions that have to be researched before they can be decided live in [`d
 | [0062](0062-diataxis-documentation-structure.md) | Diátaxis as the structure of the user manual | 0 | Proposed |
 | [0063](0063-permanent-ad-release-gate.md) | Automatic differentiation compatibility as a permanent release gate | All releases from v0.2 | Accepted |
 | [0064](0064-compiler-explorer-integration.md) | Compiler Explorer integration and automated compiler-assisted performance engineering | v0.2 onward (staged) | Proposed |
+| [0065](0065-modular-arithmetic-and-exact-algebraic-certification.md) | Modular arithmetic and exact algebraic certification | 2 (experimental); 3–4 (staged) | Proposed |
