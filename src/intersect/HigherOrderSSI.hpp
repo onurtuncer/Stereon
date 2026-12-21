@@ -224,6 +224,221 @@ HigherIsolated(const BSplineSurface& s, const Box2& requested, const BSplineSurf
                             tolerance, ctx);
 }
 
+/// Recover one Cartesian component as an exact global power polynomial.
+/// Remove the positive degree-dependent scaling used by ExactGlobalPower
+/// so coordinates from different-degree surfaces can be compared.
+[[nodiscard]] std::optional<HigherPower> HigherCoordinate(const BSplineSurface& s,
+                                                          const std::size_t axis)
+{
+    const auto p = static_cast<std::size_t>(s.DegreeU);
+    const auto q = static_cast<std::size_t>(s.DegreeV);
+    ReducedNet net{PoleCountU(s), PoleCountV(s), {}};
+    for (const Point3& point : s.Poles) {
+        net.Values.push_back(SeamExactOffset(point, Point3{})[axis]);
+    }
+    ReducedRaise(net, s.KnotsU, p, true);
+    ReducedRaise(net, s.KnotsV, q, false);
+    auto h = ExactGlobalPower<5>(net, p, q);
+    if (h) {
+        const double factor = std::ldexp(1.0, -static_cast<int>(p + q));
+        for (auto& row : *h) {
+            for (auto& term : row) {
+                term = Scaled(term, factor);
+            }
+        }
+    }
+    return h;
+}
+
+/// The exact coordinate identity must be constant plus one nonzero
+/// linear term in the indicated parameter; no nonlinear projection
+/// or coupling is silently discarded.
+[[nodiscard]] bool HigherLinearCoordinate(const HigherPower& h, const bool alongU)
+{
+    const std::size_t u = alongU ? 1 : 0;
+    const std::size_t v = alongU ? 0 : 1;
+    if (h[u][v].IsZero()) {
+        return false;
+    }
+    for (std::size_t i = 0; i < h.size(); ++i) {
+        for (std::size_t j = 0; j < h[i].size(); ++j) {
+            if ((i != 0 || j != 0) && (i != u || j != v) && !h[i][j].IsZero()) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+/// Bounded dyadic proposal for a common-chart map. Its identity is
+/// verified exactly below, not accepted on the basis of interval proximity.
+[[nodiscard]] std::optional<double> HigherMapCandidate(const Interval& x)
+{
+    if (!x.IsBounded() || x.GetLower() < -8.0 || x.GetUpper() > 8.0) {
+        return std::nullopt;
+    }
+    constexpr double Grid = 4096.0;
+    return std::round(Midpoint(x) * Grid) / Grid;
+}
+
+/// One axis of the map from partner to source centered coordinates.
+struct HigherAxisMap {
+    double Shift;
+    double Scale;
+};
+
+/// Propose the affine parameter correspondence and verify both exact
+/// coefficient identities. Nonzero slopes prove injectivity of this
+/// projected coordinate on each original surface.
+[[nodiscard]] std::optional<HigherAxisMap>
+HigherCommonAxis(const HigherPower& s, const HigherPower& p, const bool alongU)
+{
+    if (!HigherLinearCoordinate(s, alongU) || !HigherLinearCoordinate(p, alongU)) {
+        return std::nullopt;
+    }
+    const std::size_t u = alongU ? 1 : 0;
+    const std::size_t v = alongU ? 0 : 1;
+    const auto& slope = s[u][v];
+    const Interval a = ReducedEnclose(slope);
+    if (a.GetLower() <= 0.0 && a.GetUpper() >= 0.0) {
+        return std::nullopt;
+    }
+    const auto delta = Difference(p[0][0], s[0][0]);
+    const auto shift = HigherMapCandidate(ReducedEnclose(delta) / a);
+    const auto scale = HigherMapCandidate(ReducedEnclose(p[u][v]) / a);
+    if (!shift || !scale || *scale == 0.0 ||
+        !Difference(Scaled(slope, *shift), delta).IsZero() ||
+        !Difference(Scaled(slope, *scale), p[u][v]).IsZero()) {
+        return std::nullopt;
+    }
+    return HigherAxisMap{*shift, *scale};
+}
+
+/// Compose one polynomial axis with x = shift + scale * X using only
+/// exact expansion operations; no floating-point power is formed.
+[[nodiscard]] HigherPower HigherComposeAxis(const HigherPower& h, const HigherAxisMap& map,
+                                            const bool alongU)
+{
+    auto composed = HigherShiftAxis(h, map.Shift, alongU);
+    for (std::size_t i = 0; i < composed.size(); ++i) {
+        for (std::size_t j = 0; j < composed[i].size(); ++j) {
+            const std::size_t degree = alongU ? i : j;
+            for (std::size_t k = 0; k < degree; ++k) {
+                composed[i][j] = Scaled(composed[i][j], map.Scale);
+            }
+        }
+    }
+    return composed;
+}
+
+/// A complete scalar residual in the partner chart, with the exact
+/// parameter correspondence forced by two Cartesian coordinates.
+struct HigherCommonChart {
+    HigherPower Residual;
+    HigherAxisMap U;
+    HigherAxisMap V;
+};
+
+/// Find a common axis-aligned affine projection. Every component is
+/// reconstructed from stored poles and every refined piece must agree.
+/// Two distinct Cartesian coordinates establish an injective graph
+/// representation; equality of the third is then necessary and sufficient.
+[[nodiscard]] std::optional<HigherCommonChart>
+HigherCommonChartOf(const BSplineSurface& s, const BSplineSurface& p)
+{
+    std::array<HigherPower, 3> source{};
+    std::array<HigherPower, 3> partner{};
+    for (std::size_t axis = 0; axis < source.size(); ++axis) {
+        auto a = HigherCoordinate(s, axis);
+        auto b = HigherCoordinate(p, axis);
+        if (!a || !b) {
+            return std::nullopt;
+        }
+        source[axis] = std::move(*a);
+        partner[axis] = std::move(*b);
+    }
+    for (std::size_t i = 0; i < source.size(); ++i) {
+        const auto u = HigherCommonAxis(source[i], partner[i], true);
+        if (!u) {
+            continue;
+        }
+        for (std::size_t j = 0; j < source.size(); ++j) {
+            if (i == j) {
+                continue;
+            }
+            const auto v = HigherCommonAxis(source[j], partner[j], false);
+            if (!v) {
+                continue;
+            }
+            const std::size_t k = 3 - i - j;
+            auto residual = HigherComposeAxis(HigherComposeAxis(source[k], *u, true), *v, false);
+            for (std::size_t m = 0; m < residual.size(); ++m) {
+                for (std::size_t n = 0; n < residual[m].size(); ++n) {
+                    residual[m][n] = Difference(residual[m][n], partner[k][m][n]);
+                }
+            }
+            return HigherCommonChart{std::move(residual), *u, *v};
+        }
+    }
+    return std::nullopt;
+}
+
+/// Map a certified dyadic partner root to the source parameter chart.
+/// The candidate grid and bounded map coefficients make these dyadic
+/// products and sums exactly representable in binary64.
+[[nodiscard]] Point2 HigherCommonSource(const HigherCommonChart& chart, const Point2& at)
+{
+    return {0.5 * (1.0 + chart.U.Shift + chart.U.Scale * (2.0 * at.X - 1.0)),
+            0.5 * (1.0 + chart.V.Shift + chart.V.Scale * (2.0 * at.Y - 1.0))};
+}
+
+/// Independently enclose both original polynomial surface witnesses,
+/// not the reconstructed height graph, at the certified parameters.
+[[nodiscard]] std::optional<IntersectionPoint>
+HigherCommonWitness(const BSplineSurface& s, const Point2& a, const BSplineSurface& p,
+                     const Point2& b, const Context& ctx)
+{
+    const auto first = ReducedPointBox(s, Interval{a.X}, Interval{a.Y});
+    const auto second = ReducedPointBox(p, Interval{b.X}, Interval{b.Y});
+    if (!first || !second) {
+        return std::nullopt;
+    }
+    const Point3 point = Middle(*first);
+    const auto radius = [&](const Bounds& box) {
+        return DistanceBetween(MinusOf(box, Exactly(ToVec(point)))).GetUpper();
+    };
+    const double error = std::max(radius(*first), radius(*second));
+    if (!(error <= ctx.GetResolution())) {
+        return std::nullopt;
+    }
+    return IntersectionPoint{point, a, b, error};
+}
+
+/// A quartic contact between two nonrational graphs with certified
+/// common Cartesian coordinates. The initial bounded family admits
+/// degree-four source and degree-two partner charts only.
+[[nodiscard]] std::optional<IntersectionPoint>
+HigherCurvedIsolated(const BSplineSurface& s, const Box2& requested, const BSplineSurface& p,
+                     const Box2& partnerRequested, const double tolerance, const Context& ctx)
+{
+    if (!(tolerance > 0.0) || s.DegreeU != 4 || s.DegreeV != 4 || p.DegreeU != 2 ||
+        p.DegreeV != 2 || !s.Weights.empty() || !p.Weights.empty() ||
+        !HigherLayout(s, requested, true) || !HigherLayout(p, partnerRequested, true) ||
+        !ReducedExactDomain(s, p)) {
+        return std::nullopt;
+    }
+    const auto chart = HigherCommonChartOf(s, p);
+    const auto b = chart ? HigherQuarticRoot(chart->Residual) : std::nullopt;
+    if (!b || !HigherRootInside(SearchedDomain(p, partnerRequested), *b)) {
+        return std::nullopt;
+    }
+    const Point2 a = HigherCommonSource(*chart, *b);
+    if (!HigherRootInside(SearchedDomain(s, requested), a)) {
+        return std::nullopt;
+    }
+    return HigherCommonWitness(s, a, p, *b, ctx);
+}
+
 /// Recognize complete factorizations, never just a leading jet. These
 /// are the first bounded P2/P3/P4 branch topologies.
 enum class HigherFactor { Triple, Cusp, Mixed };

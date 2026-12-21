@@ -2982,7 +2982,14 @@ HigherPointInEitherOrder(const BSplineSurface& a, const Box2& domainA, const BSp
     if (auto point = HigherIsolated(a, domainA, b, domainB, tolerance, ctx)) {
         return point;
     }
-    auto point = HigherIsolated(b, domainB, a, domainA, tolerance, ctx);
+    if (auto point = HigherIsolated(b, domainB, a, domainA, tolerance, ctx)) {
+        std::swap(point->OnA, point->OnB);
+        return point;
+    }
+    if (auto point = HigherCurvedIsolated(a, domainA, b, domainB, tolerance, ctx)) {
+        return point;
+    }
+    auto point = HigherCurvedIsolated(b, domainB, a, domainA, tolerance, ctx);
     if (point) {
         std::swap(point->OnA, point->OnB);
     }

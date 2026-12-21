@@ -168,6 +168,20 @@ above, so a chart either of those certifies keeps its answer.
   The same global sign proof excludes every other zero; the original
   rational surface is used for the interval witness. Graph certificates
   retain the full polynomial chart restriction.
+  A separate common-chart path admits a nonrational biquartic source
+  and biquadratic partner with two distinct Cartesian coordinates that
+  are nonconstant affine functions of their respective parameters.
+  Reconstruct all three coordinate polynomials exactly, normalizing the
+  degree-dependent positive scale. Propose bounded dyadic affine maps
+  from partner parameters to source parameters, and verify each
+  projected coordinate identity coefficient by coefficient. Nonzero
+  slopes establish injectivity; the third-coordinate difference after
+  exact composition is the complete scalar residual, not a local jet.
+  Its homogeneous quartic sign certificate proves uniqueness, and
+  independent interval evaluation of both original surface witnesses
+  certifies the point. A root outside either requested chart declines.
+  This path does not admit arbitrary coupled projections, rational
+  curved partners or higher-degree partner surfaces.
 * Triple transverse node (P2): exact coefficient equality, up to nonzero
   scale, with :math:`xy(x-y)` under square-chart symmetries proves three
   distinct lines and six half-branches, with no other zeros.

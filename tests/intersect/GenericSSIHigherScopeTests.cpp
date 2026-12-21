@@ -839,9 +839,50 @@ TEST_CASE("rank-zero quartic chart extensions reject nonzero constant terms",
 }
 
 TEST_CASE("blocker 4 scope: a rank-zero quartic touch against a curved graph",
-          "[.][intersect][generic][higher-order][scope][slow]")
+          "[intersect][generic][higher-order][scope]")
 {
-    Check(WithPartner(QuarticTouch()));
+    Fixture f = WithPartner(QuarticTouch());
+    f.Pending = false;
+    Check(f);
+}
+
+/// The chart proof is unchanged by a dyadic spatial transformation or
+/// reversal of the source's affine parameter coordinate.
+TEST_CASE("curved quartic contact survives chart reversal and spatial motion",
+          "[intersect][generic][higher-order][scope][metamorphic]")
+{
+    const Fixture f = WithPartner(QuarticTouch());
+    for (const double scale : {1.0, 8.0}) {
+        CheckMovedQuarticPoint(Build(f), Trim(), scale);
+    }
+}
+
+/// A signed displacement of the actual curved partner changes the
+/// complete residual, so neither offset can certify a lone quartic point.
+TEST_CASE("curved quartic contact rejects signed partner offsets",
+          "[intersect][generic][higher-order][scope][near-event]")
+{
+    for (const double offset : {-0.125, 0.125}) {
+        Built b = Build(WithPartner(QuarticTouch()));
+        for (Point3& p : b.Cover.Poles) {
+            p.Z += offset;
+        }
+        const Surface s{b.Spline};
+        const Surface c{b.Cover};
+        for (const bool swapped : {false, true}) {
+            const auto r = swapped ? Intersect(c, Box2::Everything(), s, Trim(), tolerance, ctx)
+                                   : Intersect(s, Trim(), c, Box2::Everything(), tolerance, ctx);
+            if (r) {
+                REQUIRE(r->Points.empty());
+                REQUIRE(r->Overlaps.empty());
+                if (offset < 0.0) {
+                    REQUIRE(r->Branches.empty());
+                }
+            } else {
+                REQUIRE(r.error().GetCode() == ErrorCode::IntersectionFailed);
+            }
+        }
+    }
 }
 
 TEST_CASE("blocker 4 scope: a rank-zero quartic touch off the centre",
