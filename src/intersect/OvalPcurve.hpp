@@ -10,8 +10,9 @@
 // cubic interpolant through the conic's longitudes and latitudes, sampled
 // more densely until CertifyDeviation proves it within half the Context's
 // resolution of the surface (ADR-0009, D3), each piece between the
-// crossings of the chart's seam. A conic through a pole of the chart,
-// where the longitude has no rate, fails closed.
+// crossings of the chart's seam and at its passes through a pole of the
+// chart, where the longitude jumps by a half turn: each piece ends there at
+// the longitude's limit from its side, at the latitude of the pole.
 //
 // Included in the purview of the handlers' implementation units, after
 // `import :Dispatch;`, with <algorithm>, <cmath>, <cstddef>, <utility> and
@@ -96,6 +97,83 @@ struct OvalUv {
     return {Point2{WrappedAngle(s.Y, s.X), std::atan2(s.Z, radial)}, Vec2{du, dv}};
 }
 
+/// How near the chart's polar axis, in space, a pass of the conic is taken
+/// as one through the pole: an eighth of the resolution, well inside the
+/// half of it that the pcurve is certified to (FitCertifiedOvalPcurve).
+[[nodiscard]] inline double PoleReach(const Context& ctx)
+{
+    return 0.125 * ctx.GetResolution();
+}
+
+/// The conic's offset from the chart's centre across its polar axis, in
+/// space, at the conic's angle t.
+[[nodiscard]] inline Vec2 AcrossPoleAxis(const OvalChart& f, const Oval& o, const double t)
+{
+    const Vec3 w = (o.Center - f.Center) + std::cos(t) * o.P + std::sin(t) * o.Q;
+    return {Dot(w, f.X), Dot(w, f.Y)};
+}
+
+/// The angle in [lo, hi] nearest the polar axis, by golden-section search
+/// on the squared offset, a trigonometric polynomial of degree two with at
+/// most two minima a turn.
+[[nodiscard]] inline double NearestPoleAxis(const OvalChart& f, const Oval& o, double lo, double hi)
+{
+    const auto offset2 = [&](const double t) { return LengthSquared(AcrossPoleAxis(f, o, t)); };
+    const double golden = 0.5 * (std::sqrt(5.0) - 1.0);
+    for (int k = 0; k < 96 && lo < hi; ++k) {
+        const double a = hi - golden * (hi - lo);
+        const double b = lo + golden * (hi - lo);
+        (offset2(a) <= offset2(b) ? hi : lo) = offset2(a) <= offset2(b) ? b : a;
+    }
+    return 0.5 * (lo + hi);
+}
+
+/// Where the conic passes through a pole of the chart, within `reach` of
+/// its polar axis in space, in [0, 2 pi), in order: the minima of the
+/// offset from the axis, bracketed on 64 samples and refined.
+[[nodiscard]] inline std::vector<double> OvalPoleCrossings(const OvalChart& f, const Oval& o,
+                                                           const double reach)
+{
+    constexpr int Samples = 64;
+    const double step = CirclePeriod / Samples;
+    const auto offset2 = [&](const int k) {
+        return LengthSquared(AcrossPoleAxis(f, o, step * static_cast<double>(k)));
+    };
+    std::vector<double> crossings;
+    for (int k = 0; k < Samples; ++k) {
+        if (offset2(k) <= offset2(k - 1) && offset2(k) < offset2(k + 1)) {
+            const double t = NearestPoleAxis(f, o, step * (k - 1), step * (k + 1));
+            if (Length(AcrossPoleAxis(f, o, t)) <= reach) {
+                crossings.push_back(t - CirclePeriod * std::floor(t / CirclePeriod));
+            }
+        }
+    }
+    std::ranges::sort(crossings);
+    return crossings;
+}
+
+/// The longitude and latitude at the pole the conic passes at t, as their
+/// limits on the piece that leaves it (`after`) or reaches it, with their
+/// rates. Near the pole the conic's offset across the axis is a tau + b
+/// tau^2 / 2, tau = t - t_p, so the longitude tends to the angle of +-a and
+/// turns at cross(a, b) / (2 |a|^2) on either side, and the latitude moves
+/// off the pole at |a|.
+[[nodiscard]] inline OvalUv PoleLimit(const OvalChart& f, const Oval& o, const double t,
+                                      const bool after)
+{
+    const double c = std::cos(t);
+    const double sn = std::sin(t);
+    const Vec3 s = OvalLocal(f, (o.Center - f.Center) + c * o.P + sn * o.Q);
+    const Vec3 ds = OvalLocal(f, c * o.Q - sn * o.P);
+    const Vec3 dds = OvalLocal(f, -(c * o.P + sn * o.Q));
+    const double side = after ? 1.0 : -1.0;
+    const double a2 = ds.X * ds.X + ds.Y * ds.Y;
+    const double du = (ds.X * dds.Y - ds.Y * dds.X) / (2.0 * a2);
+    const double dv = -side * std::sqrt(a2) / s.Z;
+    const double pole = std::copysign(0.5 * std::numbers::pi, s.Z);
+    return {Point2{WrappedAngle(side * ds.Y, side * ds.X), pole}, Vec2{du, dv}};
+}
+
 /// Where the conic crosses the chart's seam, the half-plane of local y = 0
 /// and x > 0, in [0, 2 pi), in order. A touch of the seam is not a
 /// crossing: the pcurve there reaches u = 0 or 2 pi and turns back.
@@ -124,9 +202,12 @@ struct OvalUv {
 
 /// The longitudes along a piece, unwrapped from its middle, which lies off
 /// the seam, and clamped into the base turn: at a piece's ends on the seam
-/// they reach 0 or 2 pi to rounding.
+/// they reach 0 or 2 pi to rounding. An end within `reach` of the polar
+/// axis is at a pole the conic passes through (OvalPoleCrossings): its
+/// sample is the limit there from the piece's side (PoleLimit).
 [[nodiscard]] inline std::vector<OvalUv> OvalSamples(const OvalChart& f, const Oval& o,
-                                                     const Interval& piece, const std::size_t n)
+                                                     const Interval& piece, const std::size_t n,
+                                                     const double reach)
 {
     STEREON_PROFILE_SCOPE("SSI: sample oval pcurve");
     std::vector<OvalUv> samples(n + 1);
@@ -136,6 +217,9 @@ struct OvalUv {
             k == n ? piece.GetUpper()
                    : piece.GetLower() + width * (static_cast<double>(k) / static_cast<double>(n));
         samples[k] = OvalUvAt(f, o, t);
+        if ((k == 0 || k == n) && Length(AcrossPoleAxis(f, o, t)) <= reach) {
+            samples[k] = PoleLimit(f, o, t, k == 0);
+        }
     }
     const auto unwrap = [&](const std::size_t from, const std::size_t to) {
         const double near = samples[from].At.X;
@@ -268,9 +352,10 @@ struct CertifiedOvalFit {
 
 /// The pcurve on the surface over a piece: samples doubled from 32 to 2^14
 /// until the interpolant is proved within half the Context's resolution of
-/// the surface along the conic. Past the budget, or at a sample on a pole,
-/// the conic passes within rounding of a pole of the chart, where its
-/// longitude turns by a half turn in no distance: IntersectionFailed.
+/// the surface along the conic, its ends at a pole of the chart at the
+/// limits there. Past the budget, or at a sample within rounding of a pole
+/// inside the piece, IntersectionFailed: the conic passes so near a pole
+/// that its longitude turns by a half turn in a short distance.
 [[nodiscard]] inline Result<CertifiedOvalFit>
 FitCertifiedOvalPcurve(const OvalChart& f, const Oval& o, const Curve& conic,
                        const Surface& surface, const Interval& piece, const Context& ctx,
@@ -282,7 +367,7 @@ FitCertifiedOvalPcurve(const OvalChart& f, const Oval& o, const Curve& conic,
         STEREON_PROFILE_SCOPE("SSI: oval fit attempt");
         STEREON_PROFILE_COUNTER("SSI oval attempted intervals", n);
         STEREON_TRY(const std::optional<Curve2d> pcurve,
-                    OvalInterpolant(OvalSamples(f, o, piece, n), piece));
+                    OvalInterpolant(OvalSamples(f, o, piece, n, PoleReach(ctx)), piece));
         if (!pcurve) {
             STEREON_PROFILE_COUNTER("SSI oval fit outcome", 2);
             break;

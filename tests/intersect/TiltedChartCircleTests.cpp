@@ -24,6 +24,7 @@
 #include <functional>
 #include <numbers>
 #include <string>
+#include <utility>
 #include <vector>
 
 import Stereon.Intersect;
@@ -212,29 +213,6 @@ void CheckCircles(const Stereon::SurfaceSurfaceIntersection& result, const Surfa
     }
 }
 
-/// Either a refusal, IntersectionFailed, or every branch certified on both
-/// surfaces at its pcurves, in both orders.
-void CheckRefusedOrCertified(const Surface& a, const Surface& b)
-{
-    for (const bool swapped : {false, true}) {
-        CAPTURE(swapped);
-        const Surface& first = swapped ? b : a;
-        const Surface& second = swapped ? a : b;
-        const Box2 boxFirst = first.Target<Cylinder>() != nullptr ? Ruled : All;
-        const Box2 boxSecond = second.Target<Cylinder>() != nullptr ? Ruled : All;
-        const auto result = Intersect(first, boxFirst, second, boxSecond, 1e-5, ctx);
-        if (!result) {
-            REQUIRE(result.error().GetCode() == Stereon::ErrorCode::IntersectionFailed);
-            continue;
-        }
-        for (const Stereon::IntersectionBranch& branch : result->Branches) {
-            REQUIRE(branch.IsCertified());
-            REQUIRE(IntersectTest::PcurveDeviation(branch, first, second, 512) <=
-                    ctx.GetResolution());
-        }
-    }
-}
-
 } // namespace
 
 /// Closed forms: circles on a chart that does not turn about the axis are
@@ -260,23 +238,45 @@ TEST_CASE("circles on a chart that does not turn about the common axis are exact
     }
 }
 
-/// A circle through a pole of the tilted chart has no longitude there: it
-/// fails closed, never answered with a pcurve that skips the pole.
-TEST_CASE("a circle through a pole of the tilted chart fails closed",
+/// A circle through a pole of the tilted chart, through one pole or both,
+/// is answered in every placement and both orders: its pcurve is cut at
+/// the pole, each piece ending there at the longitude's limit from its
+/// side, and certified like the rest (owner's decision of 2026-12-06).
+TEST_CASE("a circle through a pole of the tilted chart answers",
           "[intersect][elementary][tilted-chart]")
 {
-    // The unit sphere with poles +-(0, -0.8, 0.6): the cylinder of radius
-    // 0.8 cuts it in the circles at z = +-0.6, the upper through the pole
-    // (0, -0.8, 0.6), the lower through the other.
-    const Placement& p = Placements[0];
-    const Surface sphere = TiltedSphere(p, 0.0, 1.0);
-    const Surface cylinder{Cylinder{p.At(0, 0, 0), 0.8, p.X, p.Y, true}};
-    // The spheroid about its frame's x axis: its equator, the circle the
-    // cylinder of radius 2 touches, holds both poles of its chart, +-2 y'.
-    const Surface spheroid{Ellipsoid{p.At(0, 0, 0), 3.0, 2.0, 2.0, p.Z(), p.X, true}};
-    const Surface round{Cylinder{p.At(0, 0, 0), 2.0, p.X, p.Y, true}};
-    CheckRefusedOrCertified(cylinder, sphere);
-    CheckRefusedOrCertified(round, spheroid);
+    for (const Placement& p : Placements) {
+        CAPTURE(p.Name);
+        // The unit sphere with poles +-(0, -0.8, 0.6): the cylinder of radius
+        // 0.8 cuts it in the circles at z = +-0.6, the upper through the pole
+        // (0, -0.8, 0.6), the lower through the other.
+        const Surface sphere = TiltedSphere(p, 0.0, 1.0);
+        const Surface cylinder{Cylinder{p.At(0, 0, 0), 0.8 * p.Scale, p.X, p.Y, true}};
+        // The spheroid about its frame's x axis: its equator, the circle the
+        // cylinder of radius 2 touches, holds both poles of its chart, +-2 y'.
+        const Surface spheroid{Ellipsoid{p.At(0, 0, 0), 3.0 * p.Scale, 2.0 * p.Scale, 2.0 * p.Scale,
+                                         p.Z(), p.X, true}};
+        const Surface round{Cylinder{p.At(0, 0, 0), 2.0 * p.Scale, p.X, p.Y, true}};
+        const std::array<std::pair<std::array<Surface, 2>, std::vector<Expected>>, 2> cases{{
+            {{cylinder, sphere}, {{0.8, 0.6, false}, {0.8, -0.6, false}}},
+            {{round, spheroid}, {{2.0, 0.0, true}}},
+        }};
+        for (const auto& [surfaces, circles] : cases) {
+            for (const bool swapped : {false, true}) {
+                CAPTURE(swapped);
+                const Surface& first = surfaces[swapped ? 1 : 0];
+                const Surface& second = surfaces[swapped ? 0 : 1];
+                const Box2 boxFirst = swapped ? All : Ruled;
+                const Box2 boxSecond = swapped ? Ruled : All;
+                const auto result =
+                    Intersect(first, boxFirst, second, boxSecond, 1e-5 * p.Scale, ctx);
+                INFO(IntersectTest::ErrorText(result));
+                REQUIRE(result.has_value());
+                CheckCircles(*result, first, second, p, circles);
+                IntersectTest::CheckToleranceEvidence(*result, 1e-5 * p.Scale);
+            }
+        }
+    }
 }
 
 /// A near-aligned but not exactly aligned sphere chart: the analytical
