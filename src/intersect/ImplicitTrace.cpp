@@ -734,13 +734,15 @@ struct SecondOrder {
 }
 
 /// f's rounded value at a point; near a node, the middle of the
-/// expansion's enclosure, whose sign rounding there does not decide.
+/// sharpened enclosure (Sharpened), whose sign rounding there does not
+/// decide. Farther out the direct enclosure is the narrower and the
+/// middle is f's value to its rounding, as it would be without the node.
 [[nodiscard]] double NominalValue(const Roles& r, const Point2& uv)
 {
     const Interval u{uv.X};
     const Interval v{uv.Y};
-    if (const NodeExpansion* n = NodeNear(r, u, v)) {
-        return Middle(Expanded(r, *n, u, v));
+    if (NodeNear(r, u, v) != nullptr) {
+        return Middle(ValueOf(r, uv));
     }
     return NominalAt(r.Carrier, r.Implicit, uv).F;
 }
