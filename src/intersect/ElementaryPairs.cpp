@@ -1199,7 +1199,7 @@ private:
     }
     STEREON_TRY(CertifiedOvalFit fit,
                 FitCertifiedOvalPcurve(OvalChartOf(*side.Geometry), OvalOf(circle), Curve(circle),
-                                       *side.Erased, piece, ctx, "Intersect"));
+                                       *side.Erased, piece, ctx, "Intersect", PoleReach(ctx)));
     return CircleSideCurve{std::move(fit), circle, *side.Erased, piece};
 }
 

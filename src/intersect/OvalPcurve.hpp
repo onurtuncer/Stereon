@@ -203,8 +203,8 @@ struct OvalUv {
 /// The longitudes along a piece, unwrapped from its middle, which lies off
 /// the seam, and clamped into the base turn: at a piece's ends on the seam
 /// they reach 0 or 2 pi to rounding. An end within `reach` of the polar
-/// axis is at a pole the conic passes through (OvalPoleCrossings): its
-/// sample is the limit there from the piece's side (PoleLimit).
+/// axis is treated as a pole only by callers that explicitly enable pole
+/// splitting (OvalPoleCrossings); use the one-sided limit (PoleLimit).
 [[nodiscard]] inline std::vector<OvalUv> OvalSamples(const OvalChart& f, const Oval& o,
                                                      const Interval& piece, const std::size_t n,
                                                      const double reach)
@@ -216,9 +216,10 @@ struct OvalUv {
         const double t =
             k == n ? piece.GetUpper()
                    : piece.GetLower() + width * (static_cast<double>(k) / static_cast<double>(n));
-        samples[k] = OvalUvAt(f, o, t);
-        if ((k == 0 || k == n) && Length(AcrossPoleAxis(f, o, t)) <= reach) {
+        if (reach > 0.0 && (k == 0 || k == n) && Length(AcrossPoleAxis(f, o, t)) <= reach) {
             samples[k] = PoleLimit(f, o, t, k == 0);
+        } else {
+            samples[k] = OvalUvAt(f, o, t);
         }
     }
     const auto unwrap = [&](const std::size_t from, const std::size_t to) {
@@ -352,14 +353,16 @@ struct CertifiedOvalFit {
 
 /// The pcurve on the surface over a piece: samples doubled from 32 to 2^14
 /// until the interpolant is proved within half the Context's resolution of
-/// the surface along the conic, its ends at a pole of the chart at the
-/// limits there. Past the budget, or at a sample within rounding of a pole
+/// the surface along the conic. Only callers that split the chart at poles
+/// opt into one-sided endpoint limits with a positive poleReach. Other
+/// callers retain the original sampling and fail-closed behavior.
+/// Past the budget, or at a sample within rounding of a pole
 /// inside the piece, IntersectionFailed: the conic passes so near a pole
 /// that its longitude turns by a half turn in a short distance.
 [[nodiscard]] inline Result<CertifiedOvalFit>
 FitCertifiedOvalPcurve(const OvalChart& f, const Oval& o, const Curve& conic,
                        const Surface& surface, const Interval& piece, const Context& ctx,
-                       const std::string_view handler)
+                       const std::string_view handler, const double poleReach = 0.0)
 {
     STEREON_PROFILE_SCOPE("SSI: fit and certify oval pcurve");
     const double target = 0.5 * ctx.GetResolution();
@@ -367,7 +370,7 @@ FitCertifiedOvalPcurve(const OvalChart& f, const Oval& o, const Curve& conic,
         STEREON_PROFILE_SCOPE("SSI: oval fit attempt");
         STEREON_PROFILE_COUNTER("SSI oval attempted intervals", n);
         STEREON_TRY(const std::optional<Curve2d> pcurve,
-                    OvalInterpolant(OvalSamples(f, o, piece, n, PoleReach(ctx)), piece));
+                    OvalInterpolant(OvalSamples(f, o, piece, n, poleReach), piece));
         if (!pcurve) {
             STEREON_PROFILE_COUNTER("SSI oval fit outcome", 2);
             break;
