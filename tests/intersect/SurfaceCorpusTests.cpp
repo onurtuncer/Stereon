@@ -366,10 +366,10 @@ TEST_CASE("a ring torus outer support plane has exactly one contact",
 /// test (IsolatedContactTests.cpp): the cylinder of radius 4 round the
 /// ellipsoid of semi-axes 4, 3 and 2 at the ends of its long axis, the
 /// cylinder of radius 1/2 about (4.5, 0) on the torus's outer equator, and
-/// two such ellipsoids end to end at (4, 0, 0). Every placement at scale 1,
-/// in both orders; the larger scale is still marked (its contact lies below
-/// what the doubles resolve within the tolerance, 1e-5 at 400).
-TEST_CASE("isolated contacts off a common axis answer at scale 1 in both orders",
+/// two such ellipsoids end to end at (4, 0, 0). Every placement and both
+/// scales, in both orders: at scale 100 the tolerance stays 1e-5 at 400,
+/// which the proof meets from its exact centre.
+TEST_CASE("isolated contacts off a common axis answer in both orders",
           "[intersect][surface-surface][corpus][contact]")
 {
     std::size_t count = 0;
@@ -377,17 +377,18 @@ TEST_CASE("isolated contacts off a common axis answer at scale 1 in both orders"
          {"cylinder-ellipsoid/touching-long-axis-", "cylinder-torus/touching-outside-",
           "ellipsoid-ellipsoid/shifted-x-touching-"}) {
         for (const char* placement : {"origin", "far", "tilted"}) {
-            const auto file =
-                corpus / "curved-ssi" / (std::string(regime) + placement + "-x1.json");
-            const auto c = StereonTest::ReadJsonFile(file);
-            INFO(c["id"].AsString());
-            REQUIRE_FALSE(c["expected"].Has("may_fail_closed"));
-            CheckCase(c, false);
-            CheckCase(c, true);
-            ++count;
+            for (const char* scale : {"-x1.json", "-x100.json"}) {
+                const auto file = corpus / "curved-ssi" / (std::string(regime) + placement + scale);
+                const auto c = StereonTest::ReadJsonFile(file);
+                INFO(c["id"].AsString());
+                REQUIRE_FALSE(c["expected"].Has("may_fail_closed"));
+                CheckCase(c, false);
+                CheckCase(c, true);
+                ++count;
+            }
         }
     }
-    REQUIRE(count == 9);
+    REQUIRE(count == 18);
 }
 
 /// The plane x = a touches the ellipsoid of semi-axes a, b and c at the end

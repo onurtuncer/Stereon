@@ -243,6 +243,62 @@ TEST_CASE("a near contact is declared within the tolerance, a near overlap trace
     }
 }
 
+/// At a large scale with the tolerance held at 1e-5, the contact lies
+/// below what f over intervals resolves (its terms are some 2^50 times
+/// the tolerance's effect on it): the proof centres on an exact point of
+/// the carrier, where F is computed exactly. Each configuration, scaled by
+/// 2^7 in two exact frames, in both orders, is its points; a gap of twice
+/// the tolerance is a proved miss and an overlap of twice it is no point.
+TEST_CASE("an isolated contact at a large scale is proved within a fixed tolerance",
+          "[intersect][elementary][contact]")
+{
+    const double tolerance = 1e-5;
+    const std::array<Placement, 2> large{{
+        {"origin, scaled 2^7", {1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {}, 0x1p7},
+        {"permuted, scaled 2^7", {0.0, 1.0, 0.0}, {0.0, 0.0, 1.0}, {256.0, -128.0, 64.0}, 0x1p7},
+    }};
+    for (const Configuration& c : Configurations()) {
+        for (const Placement& p : large) {
+            CAPTURE(c.Name, p.Name);
+            const auto [a, b] = c.Build(p);
+            for (const bool swapped : {false, true}) {
+                CAPTURE(swapped);
+                const auto result = swapped
+                                        ? Intersect(b, c.Boxes[1], a, c.Boxes[0], tolerance, ctx)
+                                        : Intersect(a, c.Boxes[0], b, c.Boxes[1], tolerance, ctx);
+                INFO(IntersectTest::ErrorText(result));
+                REQUIRE(result.has_value());
+                CheckContacts(*result, swapped ? b : a, swapped ? a : b, p, c.Points, tolerance);
+            }
+        }
+    }
+    // The cylinder outside the torus, moved off it by 2e-5 and onto it by
+    // 2e-5: a miss, and a loop some 0.04 across, never one point.
+    const Placement& p = large[0];
+    const Surface torus = TorusAt(p, 0, 0, 0);
+    for (const double offset : {2.0 * tolerance, -2.0 * tolerance}) {
+        const Surface cylinder{
+            Cylinder{p.At(4.5, 0.0, 0.0) + Vec3{offset, 0.0, 0.0}, p.Scale * 0.5, p.X, p.Y, true}};
+        for (const bool swapped : {false, true}) {
+            CAPTURE(offset, swapped);
+            const auto result = swapped ? Intersect(torus, All, cylinder, Bounded, tolerance, ctx)
+                                        : Intersect(cylinder, Bounded, torus, All, tolerance, ctx);
+            INFO(IntersectTest::ErrorText(result));
+            if (offset > 0.0) {
+                REQUIRE(result.has_value());
+                CHECK(result->IsEmpty());
+                continue;
+            }
+            if (result) {
+                CHECK(result->Points.empty());
+                CHECK(IntersectTest::ConnectivityOf(*result, 2.0 * tolerance).Curves == 1);
+            } else {
+                CHECK(result.error().GetCode() == Stereon::ErrorCode::IntersectionFailed);
+            }
+        }
+    }
+}
+
 /// A Newton centre outside a trimmed carrier chart is not a publishable
 /// contact. Full-turn equivalence must not be applied to partial turns.
 TEST_CASE("isolated contacts respect a trimmed carrier parameter box",
