@@ -44,6 +44,7 @@ import Stereon.Robust;
 #include "Implicit.hpp"
 #include "OvalPcurve.hpp"
 #include "TorusNode.hpp"
+#include "TraceEntry.hpp"
 
 /// The pairs of planes, cylinders, cones, spheres and tori that
 /// PlanePlane.cpp, PlaneCylinder.cpp and the cylinder handlers do not take
@@ -2018,7 +2019,7 @@ Result<SurfaceSurfaceIntersection> ElementaryPair(const Surface& a, const Box2& 
         if (result) {
             return std::move(*result);
         }
-        return ImplicitTrace(a, boxA, b, boxB, ctx);
+        return ImplicitTraceWithin(a, boxA, b, boxB, tolerance, ctx);
     }
     using Closed =
         Result<std::optional<SurfaceSurfaceIntersection>> (*)(const Pair&, const Context&);
@@ -2029,7 +2030,7 @@ Result<SurfaceSurfaceIntersection> ElementaryPair(const Surface& a, const Box2& 
             return std::move(*result);
         }
     }
-    return ImplicitTrace(a, boxA, b, boxB, ctx);
+    return ImplicitTraceWithin(a, boxA, b, boxB, tolerance, ctx);
 }
 
 } // namespace Stereon::Detail
