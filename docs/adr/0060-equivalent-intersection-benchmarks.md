@@ -1,6 +1,6 @@
 # ADR-0060: Equivalent intersection workloads and assurance-aware benchmarks
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-21)
 - **Date:** 2026-12-14
 - **Owner:** Onur Tuncer
 - **Phase:** 2 (v0.2), extended to later modelling operations
@@ -129,6 +129,24 @@ not gated. Only a separate reviewed change approved by the owner may replace
 or supplement the existing B2 gate with the equivalent M/C rows, retaining
 the 10x ceiling on correctness-qualified comparisons. No retrospective
 reinterpretation of historical benchmark results.
+
+## Owner's decision (2026-12-21)
+
+Option 2 is accepted, with the G, M and C profiles as specified above. The
+owner also approves the gate migration that the previous section reserves for
+a separate decision, for B2.3 only:
+
+- For v0.2, B2.3's speed gate is judged on the qualified `B2.M/SSI/<family>`
+  rows of the six B2.3 analytic families. The 10x ceiling applies to
+  correctness-qualified comparisons where OCCT's M output is correct in the
+  same run.
+- The raw `IntAna_QuadQuadGeo` comparison (profile G) stays in the report as
+  a diagnostic and is not gated.
+- B2.3's exactness gate, and the B2.1 and B2.2 gates, are unchanged.
+- An M row that is missing, or that does not meet the M adapter's
+  requirements above, is MISSING, not PASS. The diagnostic M0 rows do not
+  qualify.
+- No historical result is reinterpreted.
 
 ## Implementation and acceptance
 
