@@ -10,6 +10,24 @@ Surface–surface intersections and branch assembly
 
 Plane and elementary-pair handlers exploit closed forms or profile intersections. Skew cylinders are parameterised by angle on one cylinder; the quadratic in axial height has two sheets, which merge where the discriminant vanishes. A parametric–implicit pair traces the zero set of F(S(u,v)). Search the requested charts, including their seams, before joining arcs.
 
+For an oblique plane--cylinder section, write the plane normal in the
+cylinder chart with radial coefficients :math:`n_x=n\cdot X` and
+:math:`n_y=n\cdot Y`, and axial coefficient :math:`\gamma=n\cdot A`.
+The ellipse phase is :math:`u_0=\operatorname{atan2}(n_y,n_x)`;
+its lifted major direction is
+:math:`\cos u_0 X+\sin u_0 Y+\lambda A`, where
+:math:`\lambda=-\operatorname{hypot}(n_x,n_y)/\gamma`.
+The minor direction is :math:`-\sin u_0 X+\cos u_0 Y`.
+Compute the radial coefficients from the exact stored plane normal with
+expansions, rounding only their estimates. This avoids normalizing the
+cancellation residual :math:`n-(n\cdot A)A` when the section is nearly
+circular; its direction can otherwise contain an order-one axial error.
+The exact circle-versus-ellipse predicate, the requested angle chart and
+the deviation certificate are unchanged. The regression in
+`tests/intersect/PlaneCylinderTests.cpp` includes the shrunk #456 AD
+counterexample, operand exchange, handedness and dyadic scaling, with
+an independent generator--plane intersection oracle.
+
 A ring torus has support height along a plane normal :math:`n`
 given by :math:`R q + r\sqrt{q^2+z^2}`, where
 :math:`q=\sqrt{(n\cdot X)^2+(n\cdot Y)^2}` and :math:`z=n\cdot A`.
