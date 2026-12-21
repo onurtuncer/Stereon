@@ -367,3 +367,16 @@ if(Python3_Interpreter_FOUND)
         COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/tools/check_dependencies.py"
                 --root "${PROJECT_SOURCE_DIR}" --deps-dir "${FETCHCONTENT_BASE_DIR}")
 endif()
+
+# LOCAL ONLY (not committed): narrow SSI test executable.
+add_executable(stereon_ssi_narrow
+    intersect/GenericSSITangentMultiPatchTests.cpp intersect/GenericSSITangentTests.cpp
+    intersect/GenericSSITests.cpp intersect/GenericSSINodeTests.cpp
+    intersect/GenericSSICutNodeTests.cpp intersect/GenericSSITouchTests.cpp
+    intersect/GenericSSITranslationTests.cpp intersect/SurfaceCorpusTests.cpp
+    intersect/SsiCorpusGateTests.cpp)
+target_link_libraries(stereon_ssi_narrow
+    PRIVATE stereon::intersect stereon_options Catch2::Catch2WithMain stereon_rapidcheck_catch)
+target_include_directories(stereon_ssi_narrow PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/support")
+target_compile_definitions(stereon_ssi_narrow PRIVATE
+    STEREON_CORPUS_DIR="${PROJECT_SOURCE_DIR}/corpus")

@@ -76,14 +76,17 @@
 // fails over a pair of Bezier patches is not tried again from another pair
 // of their cells.
 //
+// A valley that turns to run along a parameter line of S is handed over
+// to a trace with S's other parameter across ("Turning" below).
+//
 // What is not settled fails closed as before: a curve of tangency that
-// leaves S's searched domain across a (it turns along a parameter line, or
-// closes up), that reaches a knot line or seam of either surface across
-// which the surface is not proved C^1 (CreasesOf), or the boundary of C's
+// leaves S's searched domain across a without turning, or closes up, that
+// reaches a knot line or seam of either surface across which the surface is
+// not C^1 within a rounding (TangentPieces.hpp), or the boundary of C's
 // domain, that ends inside both surfaces, or whose surfaces part by more
-// than the tolerance; and
-// surfaces tangent along curves of both kinds, across u and across v, or
-// with either surface as S: the first trace fixes both for the search.
+// than the tolerance; a turn whose legs' arcs do not meet; and surfaces
+// tangent along curves with either surface as S: the first trace fixes it
+// for the search.
 
 namespace Stereon::Detail {
 namespace {
@@ -122,17 +125,19 @@ struct ValleyTrace {
     double Join;
 };
 
-/// S's searched stretch across the valley: a trace reaches across S's knot
-/// lines along the valley (TangentPieces.hpp).
+/// S's searched stretch across the valley, a period past either end where
+/// the chart wraps: a trace reaches across S's knot lines and seam along the
+/// valley (TangentPieces.hpp).
 [[nodiscard]] Interval AcrossRange(const ValleyTrace& t)
 {
-    return t.AcrossU ? t.S.Of.Searched.X : t.S.Of.Searched.Y;
+    return ReachAlong(t.S.Of, t.AcrossU);
 }
 
-/// C's searched box: a trace's foot reaches across C's knot lines.
-[[nodiscard]] const Box2& CoverDomain(const ValleyTrace& t)
+/// C's searched box, likewise reaching across C's seams: a trace's foot
+/// reaches across C's knot lines and seams.
+[[nodiscard]] Box2 CoverDomain(const ValleyTrace& t)
 {
-    return t.C.Of.Searched;
+    return Box2{ReachAlong(t.C.Of, true), ReachAlong(t.C.Of, false)};
 }
 
 /// C's normal C_u x C_v at a foot, in doubles; zero where it is not enclosed.
@@ -246,6 +251,12 @@ ValleyAt(const ValleyTrace& t, const std::array<Vec3, 2>& e, ValleyPoint p, cons
     return acrossU ? box.X : box.Y;
 }
 
+/// S's box along the valley.
+[[nodiscard]] Interval AlongOf(const Box2& box, const bool acrossU)
+{
+    return acrossU ? box.Y : box.X;
+}
+
 /// The root of fact 3 on the line b = along of S's box: Krawczyk's operator
 /// on e . (S - C) = 0, S_a . N_C = 0 in (a, u_C, v_C), the Jacobian
 /// enclosed over the hull of the pieces' jets and the system evaluated on
@@ -268,16 +279,20 @@ ValleyAt(const ValleyTrace& t, const std::array<Vec3, 2>& e, ValleyPoint p, cons
         const Point2 uv = OnSmall(acrossU, m[0], along);
         const BoxPiece* small = PieceAt(pp.S, uv);
         const BoxPiece* cover = PieceAt(pp.C, Point2{m[1], m[2]});
-        const std::optional<Jet> at =
+        const std::optional<Jet> s =
             small != nullptr ? JetAt(small->P, small->Nets, Interval{uv.X}, Interval{uv.Y})
                              : std::nullopt;
-        const std::optional<Jet> on =
+        const std::optional<Jet> c =
             cover != nullptr ? JetAt(cover->P, cover->Nets, Interval{m[1]}, Interval{m[2]})
                              : std::nullopt;
-        if (!at || !on) {
+        if (!s || !c) {
             const Interval all = Interval::Everything();
             return IntervalsN<3>{all, all, all};
         }
+        // The surrogates' values ("Allowances at joints"), whose system is
+        // continuous across the joints.
+        const std::optional<Jet> at = Allowed(*s, pp.S.Joints, Interval{uv.X}, Interval{uv.Y});
+        const std::optional<Jet> on = Allowed(*c, pp.C.Joints, Interval{m[1]}, Interval{m[2]});
         const Bounds r = MinusOf(at->P, on->P);
         return IntervalsN<3>{DotOf(f.E1, r), DotOf(f.E2, r),
                              DotOf(acrossU ? at->Pu : at->Pv, CrossOf(on->Pu, on->Pv))};
@@ -356,6 +371,8 @@ struct ValleyBox {
     Box2 OnC;
     std::array<Vec3, 2> Plane;
     ValleyPoint End;
+    ValleyPoint Middle;
+    ValleyPoint Begin;
 };
 
 /// A seed at a root, in the pair's own order (S, C); nothing when its
@@ -369,7 +386,9 @@ struct ValleyBox {
     if (small == nullptr) {
         return std::nullopt;
     }
-    return Seed{Middle(XyzOver(small->P, Interval{uv.X}, Interval{uv.Y})), uv, Point2{m[1], m[2]}};
+    const Point3 moved = Middle(XyzOver(small->P, Interval{uv.X}, Interval{uv.Y}));
+    const Point3& c = pp.About;
+    return Seed{Point3{moved.X + c.X, moved.Y + c.Y, moved.Z + c.Z}, uv, Point2{m[1], m[2]}};
 }
 
 /// The valley's points at the ends and the middle of a step, in doubles.
@@ -535,6 +554,27 @@ constexpr double BandTolerances = 8.0;
     return wide ? Box2{Snapped(cu, domain.X), Snapped(cv, domain.Y)} : Box2{cu, cv};
 }
 
+/// A box's side widened outward to a dyadic grid, 2^-32 of the period, where
+/// the chart wraps: its labels then move by a period exactly
+/// (TangentPieces.hpp, "Across seams").
+[[nodiscard]] Interval Gridded(const Atlas& atlas, const bool alongU, const Interval& x)
+{
+    const double period = PeriodAlong(atlas, alongU);
+    if (!(period > 0.0)) {
+        return x;
+    }
+    const double grid = std::ldexp(1.0, std::ilogb(period) - 32);
+    const double origin = DomainAlong(atlas, alongU).GetLower();
+    return Interval{origin + std::floor((x.GetLower() - origin) / grid) * grid,
+                    origin + std::ceil((x.GetUpper() - origin) / grid) * grid};
+}
+
+/// A box gridded where either chart direction wraps.
+[[nodiscard]] Box2 Gridded(const Atlas& atlas, const Box2& box)
+{
+    return {Gridded(atlas, true, box.X), Gridded(atlas, false, box.Y)};
+}
+
 /// A step's boxes on S and C, narrow about the valley or wide across the band.
 [[nodiscard]] std::optional<ValleyBoxes> BoxesOver(const ValleyTrace& t,
                                                    const std::array<Vec3, 2>& e,
@@ -546,12 +586,14 @@ constexpr double BandTolerances = 8.0;
     if (!across) {
         return std::nullopt;
     }
-    const Box2 onS = t.AcrossU ? Box2{*across, along} : Box2{along, *across};
+    // Across only: the step along b is the stretch the proof is of.
+    const Interval acrossGrid = Gridded(t.S.Of, t.AcrossU, *across);
+    const Box2 onS = t.AcrossU ? Box2{acrossGrid, along} : Box2{along, acrossGrid};
     const std::optional<Box2> onC = CoverOver(t, e, *at, g, onS, wide);
     if (!onC) {
         return std::nullopt;
     }
-    return ValleyBoxes{onS, *onC};
+    return ValleyBoxes{onS, Gridded(t.C.Of, *onC)};
 }
 
 /// A pair's derivative nets and its jets over the whole of each patch.
@@ -604,14 +646,46 @@ RootsAtEnds(const PiecePair& pp, const NodeFrame& frame, const bool acrossU, con
     return std::array{first.Box, last.Box};
 }
 
+/// eps of "Allowances at joints" (TangentPieces.hpp): how far the height of
+/// S over C may lie from the surrogates', 2 (E_S + E_C) (1 + L), L bounding
+/// the gradient (g1, g2) of C's graph over every piece of C's box; zero
+/// where neither box reaches across a joint, infinite where L is not
+/// enclosed.
+[[nodiscard]] double AllowanceOf(const PiecePair& pp, const NodeFrame& f)
+{
+    const double moved = pp.S.Allowance + pp.C.Allowance;
+    if (!(moved > 0.0)) {
+        return 0.0;
+    }
+    Interval slope{0.0};
+    for (const BoxPiece& c : pp.C.Each) {
+        const std::optional<Matrix2> inverse =
+            InverseOf(ProjectedJacobian(f, c.Over.Pu, c.Over.Pv));
+        if (!inverse) {
+            return Infinity;
+        }
+        const Interval w1 = DotOf(f.N, c.Over.Pu);
+        const Interval w2 = DotOf(f.N, c.Over.Pv);
+        const Interval g1 = (*inverse)[0][0] * w1 + (*inverse)[1][0] * w2;
+        const Interval g2 = (*inverse)[0][1] * w1 + (*inverse)[1][1] * w2;
+        slope = Hull(slope, Interval{MagnitudeOf(g1)} + Interval{MagnitudeOf(g2)});
+    }
+    return (Interval{2.0} * Interval{moved} * (Interval{1.0} + slope)).GetUpper();
+}
+
 /// Facts 1 to 5 on the narrow pair (S's box, C's box) in a frame, from b =
 /// along's lower end to its upper: the two roots, or nothing. The pair lies
-/// inside the band ConvexAcross proved.
+/// inside the band ConvexAcross proved. Across joints the facts are proved
+/// of the surrogates with the tolerance less eps, at most a quarter of it.
 [[nodiscard]] std::optional<std::array<IntervalsN<3>, 2>> ProvedValley(const ValleyTrace& t,
                                                                        const PiecePair& pp,
                                                                        const NodeFrame& frame,
                                                                        const Interval& along)
 {
+    const double eps = AllowanceOf(pp, frame);
+    if (!(eps <= 0.25 * t.Tolerance)) {
+        return std::nullopt;
+    }
     const std::optional<Matrix2> hessian =
         PiecesCovered(pp, frame) ? PiecesHessian(pp, frame) : std::nullopt;
     const std::optional<std::array<IntervalsN<3>, 2>> roots =
@@ -621,8 +695,9 @@ RootsAtEnds(const PiecePair& pp, const NodeFrame& frame, const bool acrossU, con
     }
     const std::optional<ValleyHeight> at =
         HeightAtRoot(pp, frame, t.AcrossU, (*roots)[0], along.GetLower());
-    if (!at || !ValleySpans(*hessian, t.AcrossU, AcrossOf(pp.S.Box, t.AcrossU), along,
-                            (*roots)[0][0], *at, t.Tolerance)) {
+    if (!at ||
+        !ValleySpans(*hessian, t.AcrossU, AcrossOf(pp.S.Box, t.AcrossU), along, (*roots)[0][0], *at,
+                     (Interval{t.Tolerance} - Interval{eps}).GetLower())) {
         return std::nullopt;
     }
     return roots;
@@ -648,15 +723,37 @@ struct StepBoxes {
     return StepBoxes{*narrow, *wide};
 }
 
-/// A step's boxes tiled by the atlases' pieces.
-[[nodiscard]] std::optional<PiecePair> PiecesOfBoxes(const ValleyTrace& t, const ValleyBoxes& boxes)
+/// A step's boxes tiled by the atlases' pieces, moved about a point.
+[[nodiscard]] std::optional<PiecePair> PiecesOfBoxes(const ValleyTrace& t, const ValleyBoxes& boxes,
+                                                     const Point3& about)
 {
-    std::optional<TiledBox> small = PiecesOver(t.S.Of, boxes.OnS);
-    std::optional<TiledBox> cover = small ? PiecesOver(t.C.Of, boxes.OnC) : std::nullopt;
+    std::optional<TiledBox> small = PiecesOver(t.S.Of, boxes.OnS, about);
+    std::optional<TiledBox> cover = small ? PiecesOver(t.C.Of, boxes.OnC, about) : std::nullopt;
     if (!cover) {
         return std::nullopt;
     }
-    return PiecePair{std::move(*small), std::move(*cover)};
+    return PiecePair{std::move(*small), std::move(*cover), about};
+}
+
+/// The point of S at a guess of the valley, in doubles: where a step's
+/// pieces are moved about.
+[[nodiscard]] std::optional<Point3> PointAt(const ValleyTrace& t, const ValleyPoint& p)
+{
+    const std::optional<Jet> j = JetAtPoint(t.S, OnSmall(t.AcrossU, p.Across, p.Along));
+    return j ? std::optional<Point3>{Middle(j->P)} : std::nullopt;
+}
+
+/// The narrow pair of a step tiled by pieces, moved about S's point at the
+/// middle guess, once the wide pair is proved convex across (facts 1 and 2).
+[[nodiscard]] std::optional<PiecePair> NarrowPieces(const ValleyTrace& t, const StepBoxes& boxes,
+                                                    const NodeFrame& frame,
+                                                    const ValleyPoint& middle)
+{
+    const std::optional<Point3> about = PointAt(t, middle);
+    const std::optional<PiecePair> wide =
+        about ? PiecesOfBoxes(t, boxes.Wide, *about) : std::nullopt;
+    return wide && ConvexAcross(t, *wide, frame) ? PiecesOfBoxes(t, boxes.Narrow, *about)
+                                                 : std::nullopt;
 }
 
 /// One step of a trace, from the valley's point `start` on b = along's
@@ -672,9 +769,8 @@ struct StepBoxes {
     const std::optional<ValleyGuesses> guesses = GuessesOver(t, e, start, along);
     const std::optional<StepBoxes> boxes =
         guesses ? StepBoxesOver(t, e, *guesses, along) : std::nullopt;
-    const std::optional<PiecePair> wide = boxes ? PiecesOfBoxes(t, boxes->Wide) : std::nullopt;
     const std::optional<PiecePair> pp =
-        wide && ConvexAcross(t, *wide, *frame) ? PiecesOfBoxes(t, boxes->Narrow) : std::nullopt;
+        boxes ? NarrowPieces(t, *boxes, *frame, guesses->Middle) : std::nullopt;
     const std::optional<std::array<IntervalsN<3>, 2>> roots =
         pp ? ProvedValley(t, *pp, *frame, along) : std::nullopt;
     if (!roots) {
@@ -685,7 +781,8 @@ struct StepBoxes {
     if (!from || !to) {
         return std::nullopt;
     }
-    return ValleyBox{*from, *to, boxes->Wide.OnS, boxes->Wide.OnC, e, guesses->Last};
+    return ValleyBox{*from, *to,           boxes->Wide.OnS, boxes->Wide.OnC,
+                     e,     guesses->Last, guesses->Middle, guesses->First};
 }
 
 /// The valley's point on S's edge b = b0, walked back from a point of it in
@@ -705,36 +802,341 @@ struct StepBoxes {
     return p;
 }
 
-/// The boxes of the valley across the whole of S's patch, each proved, the
-/// step along b halved where one is not and doubled where one is; nothing
-/// unless they reach from edge to edge.
-[[nodiscard]] std::optional<std::vector<ValleyBox>> BoxesAcross(const ValleyTrace& t,
-                                                                const ValleyPoint& start)
+/// Which side of the seams a label lies on, where the chart wraps: the whole
+/// periods from the domain's lower end, or nothing within SeamSlack of a
+/// seam, where the valley counts as on it.
+[[nodiscard]] std::optional<double> SideOf(const Atlas& atlas, const bool alongU, const double x)
 {
-    const Interval range = t.Row;
-    const double longest = 0.125 * Width(range);
-    const double shortest = std::ldexp(Width(range), -ValleyHalvings);
-    std::vector<ValleyBox> boxes;
-    ValleyPoint p = start;
-    double at = range.GetLower();
-    double step = longest;
-    while (at < range.GetUpper()) {
-        if (boxes.size() >= ValleyBoxLimit || !(step >= shortest)) {
+    const double period = PeriodAlong(atlas, alongU);
+    if (!(period > 0.0)) {
+        return 0.0;
+    }
+    const double t = (x - DomainAlong(atlas, alongU).GetLower()) / period;
+    const double n = std::round(t);
+    if (std::abs(t - n) <= SeamSlack) {
+        return std::nullopt;
+    }
+    return std::floor(t);
+}
+
+/// The labels of a valley point where the charts wrap: S's across and C's
+/// two parameters.
+struct Wrapping {
+    const Atlas& Of;
+    bool AlongU;
+    bool OnS;
+};
+
+/// A wrapping label of a valley point.
+[[nodiscard]] double LabelOf(const Wrapping& w, const ValleyPoint& p)
+{
+    return w.OnS ? p.Across : (w.AlongU ? p.OnC.X : p.OnC.Y);
+}
+
+/// Whether the valley crosses a seam between two of its points: the label
+/// on either side of it, off it at both.
+[[nodiscard]] bool CrossesSeamBetween(const Wrapping& w, const ValleyPoint& a, const ValleyPoint& b)
+{
+    const std::optional<double> sa = SideOf(w.Of, w.AlongU, LabelOf(w, a));
+    const std::optional<double> sb = SideOf(w.Of, w.AlongU, LabelOf(w, b));
+    return sa && sb && *sa != *sb;
+}
+
+/// Halvings of a step to find where the valley's guess crosses a seam.
+constexpr int SeamHalvings = 48;
+
+/// Where between two of its points the valley's guess crosses a seam of a
+/// wrapping label, by halving, in doubles: the first point found past it.
+[[nodiscard]] std::optional<ValleyPoint> SeamCrossing(const ValleyTrace& t, const Wrapping& w,
+                                                      ValleyPoint near, ValleyPoint far)
+{
+    for (int k = 0; k < SeamHalvings; ++k) {
+        const double middle = 0.5 * (near.Along + far.Along);
+        if (middle == near.Along || middle == far.Along) {
+            break;
+        }
+        const std::optional<ValleyPoint> m = ValleyNear(t, near, middle);
+        if (!m) {
             return std::nullopt;
         }
-        // No sliver at the end: a last step up to a quarter longer.
-        const double to = at + 1.25 * step >= range.GetUpper() ? range.GetUpper() : at + step;
-        std::optional<ValleyBox> box = ProvedStep(t, p, Interval{at, to});
+        if (!SideOf(w.Of, w.AlongU, LabelOf(w, *m))) {
+            return m;
+        }
+        (CrossesSeamBetween(w, near, *m) ? far : near) = *m;
+    }
+    return far;
+}
+
+/// The end of a step [from, to] brought back to where the valley's guess
+/// first crosses a seam of either surface inside it, so that each box's arc
+/// lies on one side of every seam (RecordOf): a pcurve is continuous in its
+/// chart. A guess: the proof checks whatever step it is given.
+[[nodiscard]] double SeamCut(const ValleyTrace& t, const ValleyPoint& from, const double to)
+{
+    const std::array<Wrapping, 3> labels{Wrapping{t.S.Of, t.AcrossU, true},
+                                         Wrapping{t.C.Of, true, false},
+                                         Wrapping{t.C.Of, false, false}};
+    const bool any = std::ranges::any_of(
+        labels, [](const Wrapping& w) { return PeriodAlong(w.Of, w.AlongU) > 0.0; });
+    const std::optional<ValleyPoint> end = any ? ValleyNear(t, from, to) : std::nullopt;
+    if (!end) {
+        return to;
+    }
+    double cut = to;
+    for (const Wrapping& w : labels) {
+        if (!(PeriodAlong(w.Of, w.AlongU) > 0.0) || !CrossesSeamBetween(w, from, *end)) {
+            continue;
+        }
+        const std::optional<ValleyPoint> at = SeamCrossing(t, w, from, *end);
+        if (at && at->Along != from.Along &&
+            std::abs(at->Along - from.Along) < std::abs(cut - from.Along)) {
+            cut = at->Along;
+        }
+    }
+    return cut;
+}
+
+/// How much steeper than along b the valley may run across, in space,
+/// before a trace hands over to the other parameter (Turning).
+constexpr double TurnRatio = 1.25;
+
+/// How steep the valley runs over a proved step: its run across over its
+/// run along, in space, from the guesses at the step's ends and S's speeds
+/// at its middle.
+[[nodiscard]] double SteepnessOf(const ValleyTrace& t, const ValleyBox& box)
+{
+    const std::optional<ValleyJets> at = JetsAt(t, box.Middle);
+    if (!at) {
+        return 0.0;
+    }
+    const double across = Length(MiddleVec(t.AcrossU ? at->S.Pu : at->S.Pv));
+    const double along = Length(MiddleVec(t.AcrossU ? at->S.Pv : at->S.Pu));
+    const double run = std::abs(box.End.Along - box.Begin.Along) * along;
+    return run > 0.0 ? std::abs(box.End.Across - box.Begin.Across) * across / run : 0.0;
+}
+
+/// Where a step from `at` toward `to` of the given length ends: no sliver
+/// at the end, a last step up to a quarter longer.
+[[nodiscard]] double StepEnd(const double at, const double to, const double step)
+{
+    const double sense = to > at ? 1.0 : -1.0;
+    return sense * (to - at) <= 1.25 * step ? to : at + sense * step;
+}
+
+/// Whether a leg hands over after a proved step short of its end: the
+/// valley ran steeper than TurnRatio over it.
+[[nodiscard]] bool TurnsAfter(const ValleyTrace& t, const ValleyBox& box, const bool shortOfEnd)
+{
+    return shortOfEnd && SteepnessOf(t, box) > TurnRatio;
+}
+
+/// The boxes of one leg of a trace, in the order they were proved, and
+/// whether it stopped where the valley turned.
+struct LegRun {
+    std::vector<ValleyBox> Boxes;
+    bool Turned = false;
+};
+
+/// The boxes of the valley from b = from, where `start` lies, to b = to,
+/// either way along, each proved, the step halved where one is not and
+/// doubled where one is; nothing unless they reach the end. Where `mayTurn`,
+/// it stops after a step short of the end over which the valley runs
+/// steeper than TurnRatio.
+[[nodiscard]] std::optional<LegRun> RunLeg(const ValleyTrace& t, const ValleyPoint& start,
+                                           const double from, const double to, const bool mayTurn)
+{
+    const double longest = 0.125 * Width(t.Row);
+    const double shortest = std::ldexp(Width(t.Row), -ValleyHalvings);
+    const double sense = to > from ? 1.0 : -1.0;
+    LegRun run;
+    ValleyPoint p = start;
+    double at = from;
+    double step = longest;
+    while (sense * (to - at) > 0.0) {
+        if (run.Boxes.size() >= ValleyBoxLimit || !(step >= shortest)) {
+            return std::nullopt;
+        }
+        const double next = SeamCut(t, p, StepEnd(at, to, step));
+        std::optional<ValleyBox> box =
+            ProvedStep(t, p, Interval{std::min(at, next), std::max(at, next)});
         if (!box) {
             step *= 0.5;
             continue;
         }
-        p = box->End;
-        at = to;
+        p = sense > 0.0 ? box->End : box->Begin;
+        at = next;
         step = std::min(2.0 * step, longest);
-        boxes.push_back(std::move(*box));
+        const bool steep = mayTurn && TurnsAfter(t, *box, at != to);
+        run.Boxes.push_back(std::move(*box));
+        if (steep) {
+            run.Turned = true;
+            return run;
+        }
     }
-    return boxes;
+    return run;
+}
+
+// --- Turning ------------------------------------------------------------------
+//
+// A valley that turns to run along a parameter line of S is a graph over
+// neither parameter of S over the whole of it. A trace hands over where the
+// valley runs steeper than TurnRatio across b, in space, at a point J at the
+// end of a proved step: the leg so far settles b up to J's b, and a new leg,
+// S's other parameter across, starts at J's a and runs, the way the valley
+// goes, to the end of S's Bezier patch along it (or hands over again). Each
+// leg is proved exactly as a trace is (facts 1 to 5), so each of its regions
+// is accounted for by its own stretch of the valley. About J the two legs'
+// regions leave a corner uncovered, past J along both; each leg is proved one
+// step further past J, as wide as the other leg's band, and that step's
+// region settled without its arc, which the other leg reports: on every line
+// of that step the zeros are joined across to the valley, and along the
+// valley, within the tolerance, to J. What is left of the corner lies a band
+// away from the valley, where the surfaces part by several tolerances.
+//
+// The two legs' arcs meet at J, each end a root of its own system (h_a = 0
+// on b = b_J, h_b = 0 on a = a_J); they coincide where the gradient of h
+// vanishes along the valley, as it does where the surfaces touch exactly or
+// part by a constant; elsewhere the arcs do not join, and the search fails
+// closed (CheckGraph). Charts that wrap do not turn, legs are at most
+// LegLimit, and the regions of legs not next to each other may not meet, so
+// that a valley that closes up is not reported twice.
+
+/// The legs one trace may have.
+constexpr std::size_t LegLimit = 3;
+
+/// One leg: its orientation and row, the boxes whose arcs it reports, and
+/// those it settles only (past a turn).
+struct Leg {
+    ValleyTrace Trace;
+    std::vector<ValleyBox> Boxes;
+    std::vector<ValleyBox> Extra;
+};
+
+/// A guess of the valley seen from the other parameter across.
+[[nodiscard]] ValleyPoint Turned(const ValleyPoint& p)
+{
+    return {p.Along, p.Across, p.OnC};
+}
+
+/// The leg after a turn: S's other parameter across, over the stretch of
+/// S's Bezier patch along it holding J; nothing where a chart wraps or J
+/// lies in no patch.
+[[nodiscard]] std::optional<ValleyTrace> TurnedTrace(const ValleyTrace& t, const ValleyPoint& j)
+{
+    if (t.S.Of.WrapU || t.S.Of.WrapV || t.C.Of.WrapU || t.C.Of.WrapV) {
+        return std::nullopt;
+    }
+    const std::optional<PatchAtPoint> holding = PatchAt(t.S, OnSmall(t.AcrossU, j.Across, j.Along));
+    if (!holding) {
+        return std::nullopt;
+    }
+    return ValleyTrace{
+        t.S, t.C, StretchOf(*holding->P, t.AcrossU), t.SmallIsA, !t.AcrossU, t.Tolerance, t.Join};
+}
+
+/// A step past J the other leg's band wide, proved and settled without its
+/// arc; nothing at the end of the row, empty when the leg cannot go on.
+[[nodiscard]] std::optional<std::vector<ValleyBox>>
+PastTurn(const ValleyTrace& t, const ValleyPoint& j, const double sense, const double width)
+{
+    const double end = sense > 0.0 ? t.Row.GetUpper() : t.Row.GetLower();
+    const double to = sense > 0.0 ? std::min(end, j.Along + width) : std::max(end, j.Along - width);
+    if (to == j.Along) {
+        return std::vector<ValleyBox>{};
+    }
+    const std::optional<LegRun> run = RunLeg(t, j, j.Along, to, false);
+    if (!run) {
+        return std::nullopt;
+    }
+    return run->Boxes;
+}
+
+/// How many of the other leg's bands each leg is proved past a turn.
+constexpr double PastTurnBands = 2.0;
+
+/// The band's half-width across at a guess of the valley (BandAt).
+[[nodiscard]] std::optional<double> BandNear(const ValleyTrace& t, const ValleyPoint& p)
+{
+    const std::optional<ValleyJets> at = JetsAt(t, p);
+    return at ? BandAt(t, *at) : std::nullopt;
+}
+
+/// The point where a leg's last step ends, the way it ran.
+[[nodiscard]] const ValleyPoint& EndOf(const ValleyBox& box, const double sense)
+{
+    return sense > 0.0 ? box.End : box.Begin;
+}
+
+/// Both legs' steps past J, each by twice the other leg's band (BandAt);
+/// nothing unless both are proved.
+[[nodiscard]] std::optional<std::array<std::vector<ValleyBox>, 2>>
+PastBoth(const ValleyTrace& old, const ValleyTrace& next, const ValleyPoint& j, const double sense,
+         const double turn)
+{
+    const std::optional<double> bandNew = BandNear(next, Turned(j));
+    const std::optional<double> bandOld = BandNear(old, j);
+    if (!bandNew || !bandOld) {
+        return std::nullopt;
+    }
+    std::optional<std::vector<ValleyBox>> pastOld =
+        PastTurn(old, j, sense, PastTurnBands * *bandNew);
+    std::optional<std::vector<ValleyBox>> pastNew =
+        PastTurn(next, Turned(j), -turn, PastTurnBands * *bandOld);
+    if (!pastOld || !pastNew) {
+        return std::nullopt;
+    }
+    return std::array{std::move(*pastOld), std::move(*pastNew)};
+}
+
+/// One turn: the last leg, which ran the way `sense` says and ended at J,
+/// handed over to a new leg run from J, both proved past J. The new leg's
+/// run and the way it ran, or nothing.
+[[nodiscard]] std::optional<std::pair<LegRun, double>> HandOver(std::vector<Leg>& legs,
+                                                                const double sense)
+{
+    const Leg& old = legs.back();
+    const ValleyBox& last = old.Boxes.back();
+    const ValleyPoint j = EndOf(last, sense);
+    const std::optional<ValleyTrace> next = TurnedTrace(old.Trace, j);
+    if (!next) {
+        return std::nullopt;
+    }
+    const double turn = j.Across > EndOf(last, -sense).Across ? 1.0 : -1.0;
+    std::optional<LegRun> run = RunLeg(
+        *next, Turned(j), j.Across, turn > 0.0 ? next->Row.GetUpper() : next->Row.GetLower(), true);
+    std::optional<std::array<std::vector<ValleyBox>, 2>> past =
+        run && !run->Boxes.empty() ? PastBoth(old.Trace, *next, j, sense, turn) : std::nullopt;
+    if (!past) {
+        return std::nullopt;
+    }
+    legs.back().Extra = std::move((*past)[0]);
+    legs.push_back({*next, run->Boxes, std::move((*past)[1])});
+    return std::pair{std::move(*run), turn};
+}
+
+/// The legs of a trace from `start` at S's edge b = b0: the first across
+/// the row, each turn handing over to a new leg; nothing unless every leg
+/// reaches the end of its row and each past-turn step is proved.
+[[nodiscard]] std::optional<std::vector<Leg>> LegsFrom(const ValleyTrace& t,
+                                                       const ValleyPoint& start)
+{
+    std::optional<LegRun> run = RunLeg(t, start, t.Row.GetLower(), t.Row.GetUpper(), true);
+    if (!run) {
+        return std::nullopt;
+    }
+    std::vector<Leg> legs{{t, run->Boxes, {}}};
+    double sense = 1.0;
+    bool turned = run->Turned;
+    while (turned) {
+        std::optional<std::pair<LegRun, double>> next =
+            legs.size() < LegLimit ? HandOver(legs, sense) : std::nullopt;
+        if (!next) {
+            return std::nullopt;
+        }
+        turned = next->first.Turned;
+        sense = next->second;
+    }
+    return legs;
 }
 
 /// Whether nothing found so far lies in a box's region: no arc of a pair of
@@ -755,41 +1157,170 @@ struct StepBoxes {
     return !arc && !region;
 }
 
-/// The trace's boxes into arcs and settled regions. Each box's far end is
-/// the next one's near end, found in the next one's frame, so that the arcs
-/// join exactly.
-void RecordValley(const ValleyTrace& t, std::vector<ValleyBox> boxes, Findings& found)
+/// What a trace's box records, cut back into the domains: its arc, in the
+/// pair's own order (A, B), and the boxes of its region.
+struct ValleyRecord {
+    Arc Stretch;
+    std::vector<Box2> OnA;
+    std::vector<Box2> OnB;
+};
+
+/// The periods a box's arc is taken by into each domain (HomeShift): S's
+/// across and C's two parameters, by where the valley's middle guess lies.
+struct HomeShifts {
+    int S;
+    int Cu;
+    int Cv;
+};
+
+/// A seed of labels taken home: S's parameter across and C's moved by the
+/// box's shifts and clamped into the domains.
+[[nodiscard]] Seed HomeSeed(const ValleyTrace& t, Seed seed, const HomeShifts& n)
 {
+    double& across = t.AcrossU ? seed.OnA.X : seed.OnA.Y;
+    across = HomeOf(t.S.Of, t.AcrossU, across, n.S);
+    seed.OnB = {HomeOf(t.C.Of, true, seed.OnB.X, n.Cu), HomeOf(t.C.Of, false, seed.OnB.Y, n.Cv)};
+    return seed;
+}
+
+/// One box's record, or nothing when its arc's boxes leave the domains.
+[[nodiscard]] std::optional<ValleyRecord> RecordOf(const ValleyTrace& t, const ValleyBox& box)
+{
+    const HomeShifts n{HomeShift(t.S.Of, t.AcrossU, box.Middle.Across),
+                       HomeShift(t.C.Of, true, box.Middle.OnC.X),
+                       HomeShift(t.C.Of, false, box.Middle.OnC.Y)};
+    const std::optional<Box2> onS =
+        HomeBox(t.S.Of, box.OnS, t.AcrossU ? n.S : 0, t.AcrossU ? 0 : n.S);
+    const std::optional<Box2> onC = HomeBox(t.C.Of, box.OnC, n.Cu, n.Cv);
+    if (!onS || !onC) {
+        return std::nullopt;
+    }
+    const auto ordered = [&](const Seed& seed) {
+        const Seed home = HomeSeed(t, seed, n);
+        return t.SmallIsA ? home : Swapped(home);
+    };
+    ValleyRecord r{Arc{ordered(box.From), ordered(box.To), Vec3{}, t.SmallIsA ? *onS : *onC,
+                       t.SmallIsA ? *onC : *onS,
+                       TangentChart{t.SmallIsA, t.AcrossU, box.Plane[0], box.Plane[1]}},
+                   DomainBoxes(t.S.Of, box.OnS), DomainBoxes(t.C.Of, box.OnC)};
+    if (!t.SmallIsA) {
+        std::swap(r.OnA, r.OnB);
+    }
+    return r;
+}
+
+/// A leg's boxes into records, in order along b. Each box's far end is the
+/// next one's near end, found in the next one's frame, so that the arcs
+/// join exactly; each is taken home by its own box's shifts. The boxes past
+/// a turn settle their regions only.
+[[nodiscard]] std::optional<std::vector<ValleyRecord>> RecordsOf(const Leg& leg)
+{
+    std::vector<ValleyBox> boxes = leg.Boxes;
+    std::ranges::sort(boxes, [&](const ValleyBox& x, const ValleyBox& y) {
+        return AlongOf(x.OnS, leg.Trace.AcrossU).GetLower() <
+               AlongOf(y.OnS, leg.Trace.AcrossU).GetLower();
+    });
     for (std::size_t k = 0; k + 1 < boxes.size(); ++k) {
         boxes[k].To = boxes[k + 1].From;
     }
-    const auto ordered = [&](const Seed& seed) { return t.SmallIsA ? seed : Swapped(seed); };
+    std::vector<ValleyRecord> out;
     for (const ValleyBox& box : boxes) {
-        const Box2& onA = t.SmallIsA ? box.OnS : box.OnC;
-        const Box2& onB = t.SmallIsA ? box.OnC : box.OnS;
-        found.Arcs.push_back({ordered(box.From), ordered(box.To), Vec3{}, onA, onB,
-                              TangentChart{t.SmallIsA, t.AcrossU, box.Plane[0], box.Plane[1]}});
-        found.Regions.push_back({{onA}, {onB}});
+        std::optional<ValleyRecord> r = RecordOf(leg.Trace, box);
+        if (!r) {
+            return std::nullopt;
+        }
+        out.push_back(std::move(*r));
+    }
+    for (const ValleyBox& box : leg.Extra) {
+        std::optional<ValleyRecord> r = RecordOf(leg.Trace, box);
+        if (!r) {
+            return std::nullopt;
+        }
+        r->Stretch.Tangent.reset();
+        out.push_back(std::move(*r));
+    }
+    return out;
+}
+
+/// Whether two legs' regions share area on S.
+[[nodiscard]] bool LegsMeet(const std::vector<ValleyRecord>& a, const std::vector<ValleyRecord>& b,
+                            const bool smallIsA)
+{
+    return std::ranges::any_of(a, [&](const ValleyRecord& x) {
+        return std::ranges::any_of(b, [&](const ValleyRecord& y) {
+            return std::ranges::any_of(smallIsA ? x.OnA : x.OnB, [&](const Box2& p) {
+                return std::ranges::any_of(smallIsA ? y.OnA : y.OnB,
+                                           [&](const Box2& q) { return HasAreaOverlap(p, q); });
+            });
+        });
+    });
+}
+
+/// The legs' records, or nothing when a record leaves the domains or the
+/// regions of two legs not next to each other meet.
+[[nodiscard]] std::optional<std::vector<ValleyRecord>> RecordsOf(const std::vector<Leg>& legs)
+{
+    std::vector<std::vector<ValleyRecord>> each;
+    for (const Leg& leg : legs) {
+        std::optional<std::vector<ValleyRecord>> r = RecordsOf(leg);
+        if (!r) {
+            return std::nullopt;
+        }
+        each.push_back(std::move(*r));
+    }
+    const bool smallIsA = legs.front().Trace.SmallIsA;
+    for (std::size_t i = 0; i < each.size(); ++i) {
+        for (std::size_t k = i + 2; k < each.size(); ++k) {
+            if (LegsMeet(each[i], each[k], smallIsA)) {
+                return std::nullopt;
+            }
+        }
+    }
+    std::vector<ValleyRecord> out;
+    for (std::vector<ValleyRecord>& r : each) {
+        std::ranges::move(r, std::back_inserter(out));
+    }
+    return out;
+}
+
+/// Whether nothing found so far lies in a record's region: no arc and no
+/// settled region shares area with it on both surfaces.
+[[nodiscard]] bool NothingFoundIn(const ValleyRecord& r, const Findings& found)
+{
+    return std::ranges::all_of(r.OnA, [&](const Box2& a) {
+        return std::ranges::all_of(r.OnB,
+                                   [&](const Box2& b) { return NothingFoundIn(a, b, found); });
+    });
+}
+
+/// The records into arcs and settled regions; a record past a turn settles
+/// its region only.
+void RecordValley(const ValleyTrace& t, std::vector<ValleyRecord> records, Findings& found)
+{
+    for (ValleyRecord& r : records) {
+        if (r.Stretch.Tangent) {
+            found.Arcs.push_back(std::move(r.Stretch));
+        }
+        found.Regions.push_back({std::move(r.OnA), std::move(r.OnB)});
     }
     found.Tangent = std::array{t.SmallIsA, t.AcrossU};
 }
 
 /// A trace from a point of the valley: walked back to S's edge, proved box
-/// by box to the other edge, and recorded when nothing was found there.
+/// by box to the other edge, turning where the valley does, and recorded
+/// when nothing was found there.
 [[nodiscard]] bool TraceValley(const ValleyTrace& t, const ValleyPoint& at, Findings& found)
 {
     const std::optional<ValleyPoint> start = WalkedBack(t, at);
-    std::optional<std::vector<ValleyBox>> boxes = start ? BoxesAcross(t, *start) : std::nullopt;
-    if (!boxes || boxes->empty()) {
+    const std::optional<std::vector<Leg>> legs = start ? LegsFrom(t, *start) : std::nullopt;
+    std::optional<std::vector<ValleyRecord>> records =
+        legs && !legs->front().Boxes.empty() ? RecordsOf(*legs) : std::nullopt;
+    if (!records || !std::ranges::all_of(*records, [&](const ValleyRecord& r) {
+            return NothingFoundIn(r, found);
+        })) {
         return false;
     }
-    for (const ValleyBox& box : *boxes) {
-        if (!NothingFoundIn(t.SmallIsA ? box.OnS : box.OnC, t.SmallIsA ? box.OnC : box.OnS,
-                            found)) {
-            return false;
-        }
-    }
-    RecordValley(t, std::move(*boxes), found);
+    RecordValley(t, std::move(*records), found);
     return true;
 }
 
@@ -834,7 +1365,10 @@ void RecordValley(const ValleyTrace& t, std::vector<ValleyBox> boxes, Findings& 
     const std::optional<ValleyPoint> p = ValleyNear(t, guess, guess.Along);
     // A valley on a side of the cell, such as a knot line, converges to
     // either side of it by roundings: a guess a sliver outside still counts.
-    const bool inside = p && Contains(Inflated(across, 0x1p-24 * Width(across)), p->Across);
+    const Interval near = Inflated(across, 0x1p-24 * Width(across));
+    const double period = PeriodAlong(t.S.Of, t.AcrossU);
+    const bool inside = p && (Contains(near, p->Across) || Contains(near, p->Across - period) ||
+                              Contains(near, p->Across + period));
     return inside && NearTangent(t, *p) ? p : std::nullopt;
 }
 
@@ -875,8 +1409,9 @@ PatchesHolding(const PatchPair& pair, const SearchSettings& s, const bool smallI
                               const TracePatches& patches, Findings& found)
 {
     const FailedTrace tried{patches.S->Parameters, patches.C->Parameters, t.SmallIsA, t.AcrossU};
-    if ((found.Tangent && *found.Tangent != std::array{t.SmallIsA, t.AcrossU}) ||
-        FailedBefore(found, tried)) {
+    // The first trace fixes which surface is S; a trace may turn, so either
+    // parameter may run across (Turning).
+    if ((found.Tangent && (*found.Tangent)[0] != t.SmallIsA) || FailedBefore(found, tried)) {
         return false;
     }
     const Box2& cellS = (t.SmallIsA ? pair.A : pair.B).Parameters;

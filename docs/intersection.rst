@@ -2198,14 +2198,119 @@ the derivative's two one-sided poles there,
 :math:`(P_{r-1} - P_{r-2}) / (t_{r+p-1} - t_{r-1})` and
 :math:`(P_r - P_{r-1}) / (t_{r+p} - t_r)` in homogeneous coordinates, are
 proved equal on the doubles (every difference and product exact), as for a
-plane given as a bilinear B-spline with knots inserted. Elsewhere, as at a
-rational circle's double knot whose middle weights are rounded, or a seam, no
-box reaches across the line: the surface is continuous there only within
-roundings, and a crease's allowance (as for a node on a knot line) leaves no
-room within the tolerance a tangency is held to all along. Inserting a knot
-by Boehm's algorithm leaves the surface :math:`C^1` where it was, so it never
-turns an answer into a refusal; inserting one the degree's times keeps it
-answered where the inserted poles are exact.
+plane given as a bilinear B-spline with knots inserted. Inserting a knot by
+Boehm's algorithm leaves the surface :math:`C^1` where it was, so it never
+turns an answer into a refusal.
+
+*Knot lines smooth within rounding.* A rational circle's double knot fails
+that test even with exact data: its homogeneous derivative jumps by a
+multiple of the homogeneous point, which the projection removes; with its
+middle weights rounded, the Cartesian partial jumps by a few roundings. Such
+a line is a *joint* (``JointsOf`` in ``TangentPieces.hpp``). From the two
+Bézier patches that meet along :math:`a = k`, the jump
+:math:`D(b) = \partial_a S(k^+, b) - \partial_a S(k^-, b)` is
+
+.. math::
+
+   D = \frac{\delta A\, w - A\, \delta w}{w^2} = \frac{N}{w^2},
+
+with :math:`S = A / w` and :math:`\delta A`, :math:`\delta w` the jumps of
+:math:`A_a` and :math:`w_a`, polynomials in :math:`b` whose Bernstein
+coefficients are differences of the patches' poles. :math:`N`'s coefficients
+follow by the product rule of Bernstein polynomials, and every step is
+enclosed, so bounds of :math:`|D|`, :math:`|D'|` and :math:`|D''|` along the
+line (by the convex hull property, from :math:`N`'s and :math:`w`'s
+coefficients and their differences) hold of the exact surface. The line is a
+joint only where :math:`|D|` is at most :math:`2^{-40}` of the size of the
+partial's two terms, a rounding; a larger jump is a crease, and no box
+reaches across it. Over a box reaching across joints of one direction (two
+crossing joints in one box are refused), the surrogate
+
+.. math::
+
+   \tilde S = S - \sum_k D_k(b)\,(a - k)_+
+
+is :math:`C^1`: its partial across jumps by :math:`D_k - D_k = 0`, its partial
+along by :math:`D_k'(b)(a - k)_+`, which is continuous. Facts 1 to 5 are
+proved of :math:`\tilde S` and :math:`\tilde C`, as above, with every jet
+widened by the bounds (``Allowed``: the point by :math:`|D|\,r`, the partial
+across by :math:`|D|`, the partial along by :math:`|D'|\,r`, the mixed
+second partial by :math:`|D'|` and the second along by :math:`|D''|\,r`,
+:math:`r` the reach past the line). The surrogates move a point by at most
+:math:`E = \sum |D_k|\,r_k`, and so the height of :math:`S` over :math:`C`
+lies within
+
+.. math::
+
+   \varepsilon = 2\,(E_S + E_C)\,(1 + L)
+
+of :math:`\tilde h`'s, :math:`L` bounding the gradient of :math:`C`'s graph.
+The budget is explicit: a step is proved with the pair tolerance less
+:math:`\varepsilon`, and only where :math:`\varepsilon \le \tau / 4`. Then
+every zero of :math:`h` on a line :math:`b = \mathrm{const}` lies where
+:math:`|\tilde h| \le \varepsilon`; :math:`\tilde h` is convex across with
+its one extremum on :math:`\tilde S`'s valley, where
+:math:`|\tilde h| \le \tau - \varepsilon`; so between the zero and the
+valley :math:`|h| \le \max(\varepsilon, \tau - \varepsilon) +
+\varepsilon \le \tau`. Fact 1's containment is proved with :math:`S`'s
+projection widened by :math:`2 (E_S + E_C)`, which holds of the surfaces and
+of the surrogates alike. For rounded data :math:`\varepsilon` is some
+:math:`10^{-16}` of the size, far inside the tolerance a tangency is held to.
+
+*Across seams.* The seam of a chart proved closed on its doubles
+(``ClosesAlong``) and searched whole is a joint like any other where it
+passes the same test between the patches at the domain's two ends. A box may
+then reach up to one period past the domain's end in that direction: its
+parameters are labels, and the pieces past the end are the patches at the
+other end, clipped and relabelled by a whole period. The shifts are checked
+exact, so the labelled surface is the same parametrisation moved, and the
+proof above holds unchanged; the boxes' sides in such a direction are
+widened outward to a dyadic grid of :math:`2^{-32}` of the period, so that
+they move by a period exactly. Points are wrapped into the domain to be
+evaluated. What a box records is taken back into the domain: its region as
+the up to four boxes of the domain it covers, and its arc by the whole
+periods that put the valley's middle guess in the domain (on the seam,
+within :math:`2^{-36}` of the period, the upper end, so a valley along the
+seam stays on one side of it all along), its ends clamped. Where the
+valley's guess crosses a seam inside a step, the step is cut there, so each
+arc lies on one side of every seam and each pcurve is continuous in its
+chart; branches then meet at the seam, as transverse ones do, and a closed
+curve of tangency is one connected curve. An exact rational circle with
+weights :math:`(1, 1, 2)` and :math:`(2, 1, 1)` by turns is :math:`C^1` at
+every double knot and at its seam exactly, while a circle turned by knot
+insertion, or with :math:`\sqrt 2 / 2` rounded, is so within rounding; both
+are answered, with the seam on the valley, beside it or far from it.
+
+Each step's pieces of both surfaces are moved in space by :math:`-c`,
+:math:`c` the point of :math:`S` at the step's middle guess (``MovedNet``),
+as a node's charts are: the quotient rule's enclosures of a rational piece's
+partials widen with the size of its points' coordinates, and the proof is of
+the two moved surfaces, which meet as the given ones do. Seeds are moved
+back.
+
+*Turning.* A valley that turns to run along a parameter line of :math:`S` is
+a graph over neither parameter over the whole of it. The trace hands over
+where, over a proved step, the valley runs more than 1.25 times as far
+across :math:`b` as along it, in space, at the step's end :math:`J`: the leg
+so far settles :math:`b` up to :math:`b_J`, and a new leg, :math:`S`'s other
+parameter across, starts at :math:`a_J` and runs the way the valley goes to
+the end of :math:`S`'s Bézier patch along it, or hands over again (at most
+three legs). Each leg is proved as above, so each of its regions is
+accounted for by its own stretch of the valley. About :math:`J` the two legs'
+regions leave a corner uncovered, past :math:`J` along both; each leg is
+proved one more step past :math:`J`, twice the other leg's band long, and
+that step's region settled without its arc, which the other leg reports: on
+every line of that step, every zero is joined across to the valley by points
+within the tolerance, and along the valley, within it, to :math:`J`. What is
+left of the corner lies past both bands, where the surfaces part by several
+tolerances and the search proves the pairs apart. The two legs' arcs meet at
+:math:`J`, each end a root of its own system (:math:`h_a = 0` on
+:math:`b = b_J`, :math:`h_b = 0` on :math:`a = a_J`); they coincide where
+:math:`\nabla h` vanishes along the valley, as where the surfaces touch
+exactly or part by a constant. Elsewhere the arcs do not join and the search
+fails closed. The regions of legs not next to each other may not meet, so a
+valley that closes up is never reported twice, and charts that wrap do not
+turn.
 
 The search tries the trace at a pair with no advance direction whose
 :math:`S` cell holds a candidate (Newton's method in doubles: a valley point
@@ -2242,17 +2347,19 @@ certified within the larger of the pair tolerance and the resolution; past
 the resolution, its bound's cause is ``TolerantCoincidence`` (ADR-0050).
 
 Not covered, and failing closed: a curve of tangency that leaves
-:math:`S`'s searched domain across :math:`a` or turns along a parameter line
-of both surfaces (it is a graph over neither parameter of a row), or closes
-up inside a row; that reaches the boundary of :math:`C`'s domain (as where
-both surfaces' domains end together at the valley's ends); that crosses or
-runs along a knot line or seam of either surface across which the surface is
-not proved :math:`C^1`; that ends inside both surfaces; or whose surfaces part
-by more than the tolerance along it (for a polynomial valley the proof of
-fact 5 needs steps of about :math:`\sqrt{\tau}`; a tolerance of zero is never
-admitted); surfaces tangent along curves of both kinds, across :math:`u` and
-across :math:`v`, or with either surface as :math:`S`, since the first trace
-fixes both for the search; and a tangential branch meeting a transverse one.
+:math:`S`'s searched domain across :math:`a` without turning, closes up
+inside a row (it reaches no knot line of :math:`S` from which to trace), or
+turns more than the legs allow; that reaches the boundary of :math:`C`'s
+domain (as where both surfaces' domains end together at the valley's ends);
+that crosses or runs along a knot line or seam of either surface across
+which the surface is not :math:`C^1` within a rounding, or a seam on a cut of
+the requested domain; that has a singular point, such as a cusp; that ends
+inside both surfaces; or whose surfaces part by more than the tolerance along
+it (for a polynomial valley the proof of fact 5 needs steps of about
+:math:`\sqrt{\tau}`; a tolerance of zero is never admitted); a turn whose
+two legs' arcs do not meet; surfaces tangent along curves with either
+surface as :math:`S`, since the first trace fixes it for the search; and a
+tangential branch meeting a transverse one.
 
 A closed quadratic strip can meet a bilinear patch along its seam ruling.
 For this case the strip is linear in its second parameter, with equal

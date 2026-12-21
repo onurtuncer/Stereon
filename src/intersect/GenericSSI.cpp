@@ -651,6 +651,21 @@ struct Findings {
     std::vector<FailedTrace> FailedTraces;
 };
 
+/// A knot line, or the seam of a closed chart, across which a surface is
+/// C^1 within a proved allowance (TangentPieces.hpp, JointsOf): the line
+/// u = At (AcrossU) or v = At over the stretch Along of the other
+/// parameter, and bounds on the jump D of the partial across it and on the
+/// first and second derivatives of D along it. A seam's At is the upper end
+/// of the domain, which is also its lower end.
+struct Joint {
+    bool AcrossU;
+    double At;
+    Interval Along;
+    double Jump;
+    double Slope;
+    double Bend;
+};
+
 /// A surface's Bezier patches over the searched domain, its own domain, and
 /// whether its chart is proved closed along each direction (ClosesAlong).
 struct Atlas {
@@ -661,9 +676,17 @@ struct Atlas {
     /// The domain searched: the request met with Domain.
     Box2 Searched = Domain;
     /// The knot values inside the domain across which the surface is not
-    /// proved C^1, along u and along v (TangentPieces.hpp, CreasesOf).
+    /// proved C^1, even within an allowance, along u and along v
+    /// (TangentPieces.hpp, CreasesOf and JointsOf).
     std::vector<double> CreasesU{};
     std::vector<double> CreasesV{};
+    /// The knot lines and seams it is C^1 across within an allowance.
+    std::vector<Joint> Joints{};
+    /// Whether a trace's box may reach across the seam along u and along v:
+    /// the chart closed, searched whole, and C^1 across the seam within an
+    /// allowance (TangentPieces.hpp, "Across seams").
+    bool WrapU = false;
+    bool WrapV = false;
 };
 
 struct SearchSettings {
@@ -2573,13 +2596,15 @@ struct ShiftedSearch {
 [[nodiscard]] Result<Atlas> AtlasOf(const BSplineSurface& moved, const Box2& domain)
 {
     STEREON_TRY(std::vector<Patch> patches, PatchesOver(moved, domain));
-    return Atlas{std::move(patches),
-                 Domain(moved),
-                 ClosesAlong(moved, true),
-                 ClosesAlong(moved, false),
-                 SearchedDomain(moved, domain),
-                 CreasesOf(moved, true),
-                 CreasesOf(moved, false)};
+    Atlas atlas{std::move(patches),
+                Domain(moved),
+                ClosesAlong(moved, true),
+                ClosesAlong(moved, false),
+                SearchedDomain(moved, domain),
+                CreasesOf(moved, true),
+                CreasesOf(moved, false)};
+    WithJoints(atlas);
+    return atlas;
 }
 
 [[nodiscard]] Result<ShiftedSearch> SearchAbout(const BSplineSurface& sa, const Box2& domainA,
