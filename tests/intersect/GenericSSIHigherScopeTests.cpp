@@ -731,6 +731,111 @@ TEST_CASE("rank-zero quartic point outside the requested trim is not published",
     }
 }
 
+namespace {
+
+/// Cyclic axis permutation, dyadic scaling and translation preserve the
+/// exact support-height zero set and its physical point witness.
+void MoveQuarticChart(BSplineSurface& s, const double scale)
+{
+    for (Point3& p : s.Poles) {
+        p = {scale * p.Z + 8.0, scale * p.X - 16.0, scale * p.Y + 4.0};
+    }
+}
+
+/// Reverse the unit Bezier chart along u, moving the homogeneous poles
+/// together with their weights. The quartic fixture is symmetric in u.
+void ReverseQuarticChart(BSplineSurface& s)
+{
+    const auto nv = static_cast<std::size_t>(s.DegreeV + 1);
+    const auto nu = static_cast<std::size_t>(s.DegreeU + 1);
+    for (std::size_t i = 0; i < nu / 2; ++i) {
+        for (std::size_t j = 0; j < nv; ++j) {
+            const std::size_t a = i * nv + j;
+            const std::size_t b = (nu - 1 - i) * nv + j;
+            std::swap(s.Poles[a], s.Poles[b]);
+            if (!s.Weights.empty()) {
+                std::swap(s.Weights[a], s.Weights[b]);
+            }
+        }
+    }
+}
+
+/// Both operands retain the same certified isolated contact after a
+/// rigid motion, a scale change and an exact chart reversal (MR-01--04).
+void CheckMovedQuarticPoint(Built b, const Box2& domain, const double scale)
+{
+    ReverseQuarticChart(b.Spline);
+    MoveQuarticChart(b.Spline, scale);
+    MoveQuarticChart(b.Cover, scale);
+    const Surface spline{b.Spline};
+    const Surface cover{b.Cover};
+    const Point3 expected = Eval(spline, Point2{0.5, 0.5});
+    const double resolution = scale * ctx.GetResolution();
+    const auto policy =
+        ctx.WithToleranceCeiling(scale * ctx.GetToleranceCeiling()).WithResolution(resolution);
+    for (const bool swapped : {false, true}) {
+        const Surface& a = swapped ? cover : spline;
+        const Surface& c = swapped ? spline : cover;
+        const Box2 first = swapped ? Box2::Everything() : domain;
+        const Box2 second = swapped ? domain : Box2::Everything();
+        const auto r = Intersect(a, first, c, second, scale * tolerance, policy);
+        INFO(IntersectTest::ErrorText(r));
+        REQUIRE(r.has_value());
+        REQUIRE(r->Points.size() == 1);
+        REQUIRE(r->Branches.empty());
+        REQUIRE(r->Overlaps.empty());
+        const auto& p = r->Points.front();
+        REQUIRE(p.Bound <= resolution);
+        REQUIRE(Distance(p.Position, expected) <= resolution);
+        REQUIRE(Gap(swapped ? p.OnB : p.OnA, Point2{0.5, 0.5}) <= ExactReach);
+        REQUIRE(Distance(Eval(a, p.OnA), p.Position) <= resolution);
+        REQUIRE(Distance(Eval(c, p.OnB), p.Position) <= resolution);
+    }
+}
+
+} // namespace
+
+TEST_CASE("rank-zero quartic chart extensions preserve the point under MR-01 to MR-04",
+          "[intersect][generic][higher-order][scope][metamorphic]")
+{
+    for (const bool rational : {false, true}) {
+        Fixture f = QuarticTouch();
+        f.Rational = rational;
+        for (const double scale : {1.0, 8.0}) {
+            CheckMovedQuarticPoint(Build(f), Trim(), scale);
+        }
+    }
+}
+
+/// A signed offset changes the constant term, so a quartic height is
+/// no longer a homogeneous isolated zero. Neither sign may yield a
+/// lone point under the original point certificate.
+TEST_CASE("rank-zero quartic chart extensions reject nonzero constant terms",
+          "[intersect][generic][higher-order][scope][near-event]")
+{
+    for (const double offset : {-0.125, 0.125}) {
+        Built b = Build(Rational(QuarticTouch()));
+        for (Point3& p : b.Cover.Poles) {
+            p.Z += offset;
+        }
+        const Surface s{b.Spline};
+        const Surface c{b.Cover};
+        for (const bool swapped : {false, true}) {
+            const auto r = swapped ? Intersect(c, Box2::Everything(), s, Trim(), tolerance, ctx)
+                                   : Intersect(s, Trim(), c, Box2::Everything(), tolerance, ctx);
+            if (r) {
+                REQUIRE(r->Points.empty());
+                REQUIRE(r->Overlaps.empty());
+                if (offset < 0.0) {
+                    REQUIRE(r->Branches.empty());
+                }
+            } else {
+                REQUIRE(r.error().GetCode() == ErrorCode::IntersectionFailed);
+            }
+        }
+    }
+}
+
 TEST_CASE("blocker 4 scope: a rank-zero quartic touch against a curved graph",
           "[.][intersect][generic][higher-order][scope][slow]")
 {
