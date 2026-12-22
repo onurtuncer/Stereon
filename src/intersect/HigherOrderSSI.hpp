@@ -535,15 +535,15 @@ struct HigherMatch {
            SeamExactCrossAt(d, n, 0, 1).IsZero();
 }
 
-/// Compute the Greville abscissa from the knot sequence for affine reconstruction.
-[[nodiscard]] double HigherGreville(const std::vector<double>& knots, const std::size_t p,
+/// Sum the knots of the Greville abscissa without dividing by its degree.
+[[nodiscard]] double HigherGrevilleSum(const std::vector<double>& knots, const std::size_t p,
                                     const std::size_t i)
 {
     double sum = 0.0;
     for (std::size_t k = 1; k <= p; ++k) {
         sum += knots[i + k];
     }
-    return sum / static_cast<double>(p);
+    return sum;
 }
 
 /// Subtract the proposed affine combination using exact expansion coordinates.
@@ -557,9 +557,8 @@ struct HigherMatch {
     return result;
 }
 
-/// Verify every projected pole exactly. Single-span charts clear the
-/// Greville denominators by integer scaling; refined charts retain the
-/// existing dyadic degree-two/four knot restriction of their callers.
+/// Verify every projected pole exactly. Clear both Greville denominators
+/// by integer scaling, including the supported refined odd-degree charts.
 [[nodiscard]] bool HigherAffineProjection(const BSplineSurface& s, const BSplineSurface& cover)
 {
     const auto n = SeamExactNormal(cover);
@@ -569,28 +568,15 @@ struct HigherMatch {
     const auto v = SeamExactOffset(s.Poles[nv - 1], base);
     const auto pu = static_cast<std::size_t>(s.DegreeU);
     const auto pv = static_cast<std::size_t>(s.DegreeV);
-    if (PoleCountU(s) == pu + 1 && nv == pv + 1) {
-        for (std::size_t i = 0; i <= pu; ++i) {
-            for (std::size_t j = 0; j <= pv; ++j) {
-                auto d = SeamExactOffset(s.Poles[i * nv + j], base);
-                for (auto& term : d) {
-                    term = Scaled(term, static_cast<double>(pu * pv));
-                }
-                const auto r = HigherResidual(d, u, v, static_cast<double>(i * pv),
-                                              static_cast<double>(j * pu));
-                if (!HigherParallel(r, n)) {
-                    return false;
-                }
-            }
-        }
-        return true;
-    }
     for (std::size_t i = 0; i < PoleCountU(s); ++i) {
-        const double a = HigherGreville(s.KnotsU, static_cast<std::size_t>(s.DegreeU), i);
+        const double x = HigherGrevilleSum(s.KnotsU, pu, i) * static_cast<double>(pv);
         for (std::size_t j = 0; j < nv; ++j) {
-            const double b = HigherGreville(s.KnotsV, static_cast<std::size_t>(s.DegreeV), j);
-            const auto d = SeamExactOffset(s.Poles[i * nv + j], base);
-            if (!HigherParallel(HigherResidual(d, u, v, a, b), n)) {
+            const double y = HigherGrevilleSum(s.KnotsV, pv, j) * static_cast<double>(pu);
+            auto d = SeamExactOffset(s.Poles[i * nv + j], base);
+            for (auto& term : d) {
+                term = Scaled(term, static_cast<double>(pu * pv));
+            }
+            if (!HigherParallel(HigherResidual(d, u, v, x, y), n)) {
                 return false;
             }
         }
@@ -1081,7 +1067,7 @@ HigherTripleGraph(const BSplineSurface& s, const Box2& requested, const BSplineS
 /// cover image. The source pcurve is exactly the original parameter line.
 [[nodiscard]] std::optional<IntersectionBranch>
 HigherLiftedPlaneBranch(const BSplineSurface& s, const BSplineSurface& cover,
-                       const Point2& start, const Point2& end)
+                        const Point2& start, const Point2& end)
 {
     const auto h = HigherLinePoles(s, start, end);
     std::vector<Point3> xyz;
@@ -1814,9 +1800,51 @@ using ConeCubic = std::array<ReducedScalar, 4>;
     return single && knots;
 }
 
-/// Full Group B topology proof before constructing any stored branch.
+/// The complete repeated-line and oblique simple-line identity, including
+/// either orientation under reversal of the original u chart.
+[[nodiscard]] std::optional<double> ConeMixedSign(const ConePower& h)
+{
+    const auto& scale = h[1][2];
+    if (scale.IsZero()) {
+        return std::nullopt;
+    }
+    for (const double direction : {-1.0, 1.0}) {
+        bool matches = true;
+        for (std::size_t i = 0; i < h.size(); ++i) {
+            for (std::size_t j = 0; j < h[i].size(); ++j) {
+                const double factor = i == 1 && j == 2 ? 1.0 :
+                                      (i == 0 && j == 3 ? -direction : 0.0);
+                matches = matches && Difference(h[i][j], Scaled(scale, factor)).IsZero();
+            }
+        }
+        if (matches) {
+            return direction;
+        }
+    }
+    return std::nullopt;
+}
+
+/// A repeated horizontal line and a simple oblique line. Both are
+/// split at the unique incident node, but only the former is tangential.
+[[nodiscard]] std::vector<HigherPiece> ConeMixedPieces(const double direction)
+{
+    const auto node = HigherAt(0.5, 0.5);
+    std::vector<HigherPiece> pieces;
+    for (const double side : {-1.0, 1.0}) {
+        const double u = 0.5 + 0.5 * side;
+        const double v = 0.5 + 0.5 * side * direction;
+        pieces.push_back({{node, HigherAt(u, 0.5)}, true});
+        pieces.push_back({{node, HigherAt(u, v)}, false});
+    }
+    return pieces;
+}
+
+/// Full Group B and D topology proof before constructing any stored branch.
 [[nodiscard]] std::vector<HigherPiece> ConePieces(const ConePower& h)
 {
+    if (const auto direction = ConeMixedSign(h)) {
+        return ConeMixedPieces(*direction);
+    }
     if (ConeTacnode(h)) {
         return ConeTacnodePieces();
     }
@@ -1853,7 +1881,7 @@ HigherConeGraph(const BSplineSurface& s, const Box2& requested, const BSplineSur
     const HigherChart identity{false, false, false};
     for (const auto& piece : pieces) {
         auto curves = HigherControl(piece, identity, *projection, *cover);
-        auto br = HigherBranch(std::move(curves), false, ctx);
+        auto br = HigherBranch(std::move(curves), piece.Tangent, ctx);
         if (!br || !Keep(result, std::move(*br), a, b, ctx)) {
             return std::nullopt;
         }
@@ -1883,9 +1911,10 @@ HigherConeGraph(const BSplineSurface& s, const Box2& requested, const BSplineSur
             return false;
         }
     }
-    return std::ranges::all_of(k, [](double x) {
+    const auto quarter = [](double x) {
         return x == 0.0 || x == 0.25 || x == 0.5 || x == 0.75 || x == 1.0;
-    });
+    };
+    return std::ranges::all_of(k, quarter);
 }
 
 /// Integer power coefficients of a local quartic basis. At every Cox
@@ -1939,8 +1968,11 @@ void ValleyAccumulate(ValleyBasis& out, const ValleyBasis& in, const int c, cons
 /// A_i y^2 + B_i y + C_i for each original longitudinal B-spline row.
 /// Require B_i=0 and every A_i to have one strict sign. Nonnegative
 /// partition-of-unity basis functions then prove transverse definiteness.
-[[nodiscard]] std::optional<std::vector<ReducedScalar>>
-ValleyConstants(const BSplineSurface& s, const BSplineSurface& cover)
+using ValleyScalarList = std::vector<ReducedScalar>;
+
+/// Reconstruct the transverse quadratic and collect its constant coefficients.
+[[nodiscard]] std::optional<ValleyScalarList> ValleyConstants(const BSplineSurface& s,
+                                                              const BSplineSurface& cover)
 {
     const auto n = SeamExactNormal(cover);
     std::vector<ReducedScalar> constants;
@@ -2031,8 +2063,9 @@ ValleyZeroInterval(const BSplineSurface& s, const std::vector<ReducedScalar>& co
             return std::nullopt;
         }
         const bool zero = std::ranges::all_of(*signs, [](Sign s) { return s == Sign::Zero; });
-        spans.push_back({k[i], k[i + 1], zero, signs->front() == Sign::Zero,
-                         signs->back() == Sign::Zero});
+        const bool left = signs->front() == Sign::Zero;
+        const bool right = signs->back() == Sign::Zero;
+        spans.push_back({k[i], k[i + 1], zero, left, right});
     }
     std::optional<Interval> valley;
     for (std::size_t i = 0; i < spans.size(); ++i) {
@@ -2090,6 +2123,131 @@ HigherValleyGraph(const BSplineSurface& s, const Box2& requested, const BSplineS
         return std::nullopt;
     }
     if (result.Branches.size() != 1 || !HigherConnected(result, ctx.GetResolution())) {
+        return std::nullopt;
+    }
+    return result;
+}
+
+/// Bounded piecewise quintic/quadratic chart, with one simple midpoint
+/// knot and the entire clamped unit domain searched.
+[[nodiscard]] bool MixedKnotLayout(const BSplineSurface& s, const Box2& requested)
+{
+    if (s.DegreeU != 5 || s.DegreeV != 2 || !s.Weights.empty() ||
+        SearchedDomain(s, requested) != Domain(s)) {
+        return false;
+    }
+    const bool knots = ReducedKnots(s.KnotsU, 5) && ReducedKnots(s.KnotsV, 2);
+    return knots && std::ranges::count(s.KnotsU, 0.5) == 1 && PoleCountV(s) == 3;
+}
+
+/// Transverse coefficients of four times the height, in y=2v-1,
+/// on each longitudinal Bezier row. Symmetry removes the linear term.
+struct MixedRow {
+    ReducedScalar Quadratic;
+    ReducedScalar Constant;
+};
+
+/// Exact midpoint refinement preserves all stored height coefficients.
+/// The two quintic Bezier spans share precisely one row at the knot.
+[[nodiscard]] std::optional<std::vector<MixedRow>>
+MixedRows(const BSplineSurface& s, const BSplineSurface& cover)
+{
+    auto net = HigherNet(s, cover);
+    ReducedRaise(net, s.KnotsU, 5, true);
+    if (net.Nu != 11 || net.Nv != 3) {
+        return std::nullopt;
+    }
+    std::vector<MixedRow> rows;
+    for (std::size_t i = 0; i < net.Nu; ++i) {
+        const auto& a = net.Values[3 * i];
+        const auto& b = net.Values[3 * i + 1];
+        const auto& c = net.Values[3 * i + 2];
+        if (!Difference(a, c).IsZero()) {
+            return std::nullopt;
+        }
+        const auto ends = Sum(a, c);
+        rows.push_back({Difference(ends, Scaled(b, 2.0)), Sum(ends, Scaled(b, 2.0))});
+    }
+    return rows;
+}
+
+/// Prove the full piecewise identity A*x*y^2 + B*x_+^5, with A and B
+/// nonzero and of the same sign, for x=2u-1. The mirrored chart is
+/// checked by reversing the exact Bezier rows, not by resampling.
+/// On the left the degree-five Bernstein coefficients of x are (i-5)/5;
+/// on the right they are i/5, and x^5 has only its last coefficient nonzero.
+[[nodiscard]] bool MixedKnotMatches(const std::vector<MixedRow>& rows, const bool reverse)
+{
+    const auto row = [&](std::size_t i) -> const MixedRow& {
+        return rows[reverse ? 10 - i : i];
+    };
+    const auto& a = row(10).Quadratic;
+    const auto& b = row(10).Constant;
+    if (a.IsZero() || b.IsZero() || a.GetSign() != b.GetSign()) {
+        return false;
+    }
+    for (std::size_t i = 0; i <= 10; ++i) {
+        const auto& r = row(i);
+        const double coefficient = static_cast<double>(i) - 5.0;
+        const auto expected = Scaled(a, coefficient);
+        if (!Difference(Scaled(r.Quadratic, 5.0), expected).IsZero()) {
+            return false;
+        }
+        if (i != 10 && !r.Constant.IsZero()) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// The exact zero set consists of one terminating tangency on the
+/// inactive side and the two halves of the transverse line at the knot.
+[[nodiscard]] std::vector<HigherPiece> MixedKnotPieces(const bool reverse)
+{
+    const auto node = HigherAt(0.5, 0.5);
+    return {{{node, HigherAt(reverse ? 1.0 : 0.0, 0.5)}, true},
+            {{node, HigherAt(0.5, 0.0)}, false},
+            {{node, HigherAt(0.5, 1.0)}, false}};
+}
+
+/// Publish the complete three-branch knot graph. A nonzero transverse
+/// coordinate makes the derivative across x=0 nonzero, whereas the
+/// repeated transverse root on the inactive side has same-side contact.
+[[nodiscard]] std::optional<SurfaceSurfaceIntersection>
+HigherMixedKnotGraph(const BSplineSurface& s, const Box2& requested, const BSplineSurface& plane,
+                     const Box2& planeRequested, const Context& ctx)
+{
+    if (!MixedKnotLayout(s, requested) || !ReducedExactDomain(s, plane)) {
+        return std::nullopt;
+    }
+    const auto cover = ReducedCover(plane, planeRequested);
+    if (!cover || !ReducedCoverPoles(plane, *cover)) {
+        return std::nullopt;
+    }
+    const auto rows = MixedRows(s, *cover);
+    if (!rows) {
+        return std::nullopt;
+    }
+    const bool forward = MixedKnotMatches(*rows, false);
+    if (!forward && !MixedKnotMatches(*rows, true)) {
+        return std::nullopt;
+    }
+    const auto projection = HigherProject(s, *cover);
+    if (!projection) {
+        return std::nullopt;
+    }
+    SurfaceSurfaceIntersection result;
+    const Surface a{s};
+    const Surface b{plane};
+    const HigherChart identity{false, false, false};
+    for (const auto& piece : MixedKnotPieces(!forward)) {
+        auto curves = HigherControl(piece, identity, *projection, *cover);
+        auto branch = HigherBranch(std::move(curves), piece.Tangent, ctx);
+        if (!branch || !Keep(result, std::move(*branch), a, b, ctx)) {
+            return std::nullopt;
+        }
+    }
+    if (!HigherConnected(result, ctx.GetResolution())) {
         return std::nullopt;
     }
     return result;

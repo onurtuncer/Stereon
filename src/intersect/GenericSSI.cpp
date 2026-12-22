@@ -3078,7 +3078,13 @@ HigherGraphInEitherOrder(const BSplineSurface& a, const Box2& domainA, const BSp
     if (auto graph = HigherValleyGraph(a, domainA, b, domainB, ctx)) {
         return graph;
     }
-    auto graph = HigherValleyGraph(b, domainB, a, domainA, ctx);
+    if (auto graph = HigherValleyGraph(b, domainB, a, domainA, ctx)) {
+        return Swapped(std::move(*graph));
+    }
+    if (auto graph = HigherMixedKnotGraph(a, domainA, b, domainB, ctx)) {
+        return graph;
+    }
+    auto graph = HigherMixedKnotGraph(b, domainB, a, domainA, ctx);
     return graph ? std::optional<SurfaceSurfaceIntersection>{Swapped(std::move(*graph))}
                  : std::nullopt;
 }

@@ -281,6 +281,26 @@ above, so a chart either of those certifies keeps its answer.
   :math:`x^2y` proves a repeated tangential line and a simple crossing
   line, split into four half-branches. The multiplicity determines the
   local side transition away from the shared singular endpoint.
+  Group D additionally recognizes the exact oblique identity
+  y^2(x-d*y), d in {-1,1}, on the single-span polynomial chart.
+  Split the repeated horizontal and simple diagonal lines into four
+  incident rays, labeling only the repeated factor as tangential.
+  For a degree-(5,2) polynomial chart with a simple midpoint knot,
+  refine the exact signed-height net to two quintic Bezier spans.
+  Verify every transverse row has zero linear coefficient. In the
+  orientation with x=2u-1, the quadratic coefficient must be A*x:
+  in successive rows i=0,...,10, five times its coefficient equals
+  (i-5)*A. The constant coefficient vanishes in all rows except the
+  last, B, with A and B nonzero and of the same sign. These exact
+  identities prove A*x*y^2+B*x_+^5. Hence on x<0 only y=0 is a zero;
+  on x>0 none exists; on x=0 the full transverse line is a zero.
+  Reversing the exact rows admits the mirror chart. The knot line
+  is transverse away from the node, the terminating half-line is
+  tangential with same-side transition. Clear the Greville degree
+  denominators in the affine projection proof, including refined odd
+  degrees. Publish all three pieces only after native deviation and
+  shared-node checks. No numerical tolerance or endpoint sampling
+  substitutes for these polynomial identities.
 
 For the branch cases, exact expansion arithmetic checks the affine
 orthogonal projection of every source control pole using dyadic

@@ -1483,24 +1483,116 @@ TEST_CASE("terminating valleys reject signed offsets of the original zero interv
 
 // Group D: a tangency meeting a crossing.
 
-TEST_CASE("blocker 4 scope: a valley meeting an oblique crossing y^2 (x - y)",
-          "[intersect][generic][higher-order][scope]")
+namespace {
+
+/// Require per-edge multiplicity, exact endpoint incidence and the
+/// independent residual after reversing the source chart, rigid motion,
+/// dyadic scaling and operand exchange.
+void CheckMixedMotion(const Fixture& f)
+{
+    for (const bool reverse : {false, true}) {
+        Built b = Build(f);
+        if (reverse) {
+            ReverseQuarticChart(b.Spline);
+        }
+        constexpr double Scale = 8.0;
+        MoveQuarticChart(b.Spline, Scale);
+        MoveQuarticChart(b.Cover, Scale);
+        const Surface s{b.Spline};
+        const Surface c{b.Cover};
+        const auto scaled = ctx.WithToleranceCeiling(Scale * ctx.GetToleranceCeiling());
+        const auto policy = scaled.WithResolution(Scale * ctx.GetResolution());
+        const Box2 domain = Box2::Everything();
+        for (const bool swapped : {false, true}) {
+            const Surface& a = swapped ? c : s;
+            const Surface& cover = swapped ? s : c;
+            const auto r = Intersect(a, domain, cover, domain, Scale * tolerance, policy);
+            INFO(IntersectTest::ErrorText(r));
+            REQUIRE(r.has_value());
+            REQUIRE(r->Points.empty());
+            REQUIRE(r->Overlaps.empty());
+            REQUIRE(r->Branches.size() == f.Branches.size());
+            std::vector<bool> used(f.Branches.size(), false);
+            for (const auto& br : r->Branches) {
+                const bool tangent = br.Contact == Stereon::ContactType::Tangential;
+                if (tangent) {
+                    REQUIRE(br.Transition == Stereon::SideTransition::SameSide);
+                }
+                REQUIRE(br.Bound <= policy.GetResolution());
+                REQUIRE(IntersectTest::PcurveDeviation(br, a, cover, 64) <= br.Bound + 1e-12);
+                const auto original = [&](double param) {
+                    const Point2 uv = Eval(swapped ? br.OnB : br.OnA, param);
+                    return reverse ? Point2{1.0 - uv.X, uv.Y} : uv;
+                };
+                const auto from = original(br.Range.GetLower());
+                const auto to = original(br.Range.GetUpper());
+                bool found = false;
+                for (std::size_t i = 0; i < f.Branches.size() && !found; ++i) {
+                    const auto& expected = f.Branches[i];
+                    if (!used[i] && expected.Tangential == tangent &&
+                        EndsMatch(expected, from, to, ExactReach)) {
+                        used[i] = found = true;
+                    }
+                }
+                REQUIRE(found);
+                for (const double param : IntersectTest::SamplesOf(br.Range, 32)) {
+                    const auto uv = original(param);
+                    const double residual = std::abs(f.H.Eval(uv.X, uv.Y)) * b.Lift;
+                    REQUIRE(residual <= 8.0 * ctx.GetResolution());
+                }
+            }
+        }
+    }
+}
+
+/// The repeated horizontal line and simple diagonal intersect at the node.
+[[nodiscard]] Fixture ObliqueMixedFixture()
 {
     Fixture f =
         Make(2, 3, [](const Centre& c) { return Plus(c.M(1, 2), Scaled(c.M(0, 3), Q(-1))); });
     f.Branches = Star({0.5, 0.5}, {{0, 0.5}, {1, 0.5}}, true);
     const auto crossing = Star({0.5, 0.5}, {{0, 0}, {1, 1}});
     f.Branches.insert(f.Branches.end(), crossing.begin(), crossing.end());
-    Check(f);
+    return f;
 }
 
-TEST_CASE("blocker 4 scope: a valley ending at a crossing x y^2 + x_+^5",
-          "[intersect][generic][higher-order][scope]")
+/// A quintic truncated power terminates the tangency at the crossing.
+[[nodiscard]] Fixture KnotMixedFixture()
 {
     Fixture f = Make(5, 2, [](const Centre& c) { return c.M(1, 2); });
     f.InteriorU = {Q(1, 2)};
     f.H.Cuts = {{Q(1), 1, Q(0), 5}};
     f.Branches = Star({0.5, 0.5}, {{0.5, 0}, {0.5, 1}});
     f.Branches.push_back({{0.5, 0.5}, {0, 0.5}, true});
+    return f;
+}
+
+} // namespace
+
+/// Certify the four half-branches and distinguish repeated from simple factors.
+TEST_CASE("blocker 4 scope: a valley meeting an oblique crossing y^2 (x - y)",
+          "[intersect][generic][higher-order][scope]")
+{
+    Fixture f = ObliqueMixedFixture();
+    f.Pending = false;
     Check(f);
+    CheckMixedMotion(f);
+}
+
+/// Certify the three half-branches, with one exact interior valley termination.
+TEST_CASE("blocker 4 scope: a valley ending at a crossing x y^2 + x_+^5",
+          "[intersect][generic][higher-order][scope]")
+{
+    Fixture f = KnotMixedFixture();
+    f.Pending = false;
+    Check(f);
+    CheckMixedMotion(f);
+}
+
+/// A signed displacement cannot retain the original mixed singular node.
+TEST_CASE("mixed tangencies reject signed offsets at the former node",
+          "[.][intersect][generic][higher-order][scope][near-event][slow]")
+{
+    CheckConeOffsets(ObliqueMixedFixture());
+    CheckConeOffsets(KnotMixedFixture());
 }
