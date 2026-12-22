@@ -54,9 +54,9 @@ Stereon is measured against OpenCASCADE (OCCT) on **speed, memory and robustness
 | --- | --- | --- | --- | --- |
 | B2.1 | Curve–curve, curve–surface intersection | `Geom2dAPI_InterCurveCurve`, `GeomAPI_IntCS` | time; branches found | no missed roots; speed ≥ 0.1 where OCCT is correct |
 | B2.2 | Surface–surface intersection on the SSI corpus | `GeomAPI_IntSS` / `IntPatch` | time; missed / spurious branches; max deviation | 0 missed, 0 spurious; speed ≥ 0.1 where OCCT is correct |
-| B2.3 | Analytic SSI (plane, quadric pairs) | `IntAna_QuadQuadGeo` | time; exactness | exact results; speed ≥ 0.1 where OCCT is correct |
+| B2.3 | Analytic SSI (plane, quadric pairs) | `IntAna_QuadQuadGeo` (G, diagnostic); `GeomInt_IntSS` modelling-ready output (M, gated) | time; exactness | exact results; speed ≥ 0.1 on the qualified B2.M row where OCCT is correct (ADR-0060) |
 
-Proposed [ADR-0060](adr/0060-equivalent-intersection-benchmarks.md) adds separately labelled geometry-only, modelling-ready (both pcurves and domain clipping), and common-assurance comparison profiles. The existing B2 rows and 10x correctness-qualified gate remain unchanged until an explicit reviewed owner decision. No equivalent-output timings are claimed yet.
+[ADR-0060](adr/0060-equivalent-intersection-benchmarks.md), accepted on 2026-12-21, adds separately labelled geometry-only (G), modelling-ready (M: both pcurves and domain clipping) and common-assurance (C) comparison profiles. By the owner's decision of the same day, B2.3's speed gate is judged on the qualified B2.M rows of its six families, with the same 10x correctness-qualified ceiling. The raw `IntAna_QuadQuadGeo` timing stays reported as a G diagnostic. B2.1, B2.2 and B2.3's exactness gate are unchanged. Until a qualified M row exists for a family, that family's speed gate is MISSING, not PASS. No equivalent-output timings are claimed yet.
 
 The first ADR-0060 implementation, **M0 native pcurve materialization**, is
 deliberately diagnostic rather than a qualified M or C profile. The three
