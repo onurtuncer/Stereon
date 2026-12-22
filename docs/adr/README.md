@@ -75,9 +75,9 @@ Open questions that have to be researched before they can be decided live in [`d
 | [0057](0057-circle-seam-piece-storage.md) | Inline storage for analytic circle seam splitting | 2 | Proposed |
 | [0058](0058-public-geometric-api-ergonomics.md) | Ergonomics of public geometric operations | 2 | Proposed |
 | [0059](0059-sdk-distribution-channels-and-release-rollout.md) | SDK distribution channels and release rollout | Release 0.5.0 to 1.0.0 | Proposed |
-| [0060](0060-equivalent-intersection-benchmarks.md) | Equivalent intersection workloads and assurance-aware benchmarks | 2 (v0.2), staged | Proposed |
+| [0060](0060-equivalent-intersection-benchmarks.md) | Equivalent intersection workloads and assurance-aware benchmarks | 2 (v0.2), staged | Accepted |
 | [0061](0061-collision-proxy-tier.md) | Collision proxy tier with certified approximation bounds | M7 (staged) | Proposed |
-| [0062](0062-diataxis-documentation-structure.md) | Diátaxis as the structure of the user manual | 0 | Proposed |
+| [0062](0062-diataxis-documentation-structure.md) | Diátaxis as the structure of the user manual | 0 | Accepted |
 | [0063](0063-permanent-ad-release-gate.md) | Automatic differentiation compatibility as a permanent release gate | All releases from v0.2 | Accepted |
 | [0064](0064-compiler-explorer-integration.md) | Compiler Explorer integration and automated compiler-assisted performance engineering | v0.2 onward (staged) | Proposed |
 | [0065](0065-modular-arithmetic-and-exact-algebraic-certification.md) | Modular arithmetic and exact algebraic certification | 2 (experimental); 3–4 (staged) | Proposed |
