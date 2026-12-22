@@ -279,6 +279,50 @@ TEST_CASE("a circle through a pole of the tilted chart answers",
     }
 }
 
+/// The boundary of the pole cut. The cylinder of radius 0.8 + d cuts the
+/// tilted unit sphere in circles that miss its poles +-(0, -0.8, 0.6) by
+/// m = |0.8 z - 0.6 r| across the polar axis, about 5 d / 3. For m well
+/// outside the eighth of the resolution within which a pass is taken as
+/// one through the pole (PoleReach), no pole is declared: the case answers
+/// with certified pcurves none of whose pieces ends at a pole's latitude,
+/// or fails closed with IntersectionFailed; the widest miss must answer.
+TEST_CASE("a circle that misses a pole of the tilted chart is not cut there",
+          "[intersect][elementary][tilted-chart]")
+{
+    for (const Placement& p : Placements) {
+        for (const double factor : {2.0, 64.0, 4096.0}) {
+            CAPTURE(p.Name, factor);
+            const double d = 0.6 * factor * ctx.GetResolution() / p.Scale;
+            const double r = 0.8 + d;
+            const double z = std::sqrt(1.0 - r * r);
+            const double miss = std::abs(0.8 * z - 0.6 * r) * p.Scale;
+            REQUIRE(miss >= 1.5 * ctx.GetResolution());
+            const Surface sphere = TiltedSphere(p, 0.0, 1.0);
+            const Surface cylinder{Cylinder{p.At(0, 0, 0), r * p.Scale, p.X, p.Y, true}};
+            for (const bool swapped : {false, true}) {
+                CAPTURE(swapped);
+                const auto result =
+                    swapped ? Intersect(sphere, All, cylinder, Ruled, 1e-5 * p.Scale, ctx)
+                            : Intersect(cylinder, Ruled, sphere, All, 1e-5 * p.Scale, ctx);
+                INFO(IntersectTest::ErrorText(result));
+                if (!result) {
+                    REQUIRE(result.error().GetCode() == Stereon::ErrorCode::IntersectionFailed);
+                    REQUIRE(factor < 4096.0);
+                    continue;
+                }
+                CheckCircles(*result, swapped ? sphere : cylinder, swapped ? cylinder : sphere, p,
+                             {{r, z, false}, {r, -z, false}});
+                const double highest = 0.5 * pi - 0.5 * miss / p.Scale;
+                for (const Stereon::IntersectionBranch& branch : result->Branches) {
+                    const auto& onSphere = swapped ? branch.OnA : branch.OnB;
+                    REQUIRE(std::abs(Eval(onSphere, branch.Range.GetLower()).Y) <= highest);
+                    REQUIRE(std::abs(Eval(onSphere, branch.Range.GetUpper()).Y) <= highest);
+                }
+            }
+        }
+    }
+}
+
 /// A near-aligned but not exactly aligned sphere chart: the analytical
 /// unit-turn candidate is within the existing half-resolution budget.
 /// The visibly tilted control still requires the certified spline.
