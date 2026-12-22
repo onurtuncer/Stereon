@@ -747,13 +747,189 @@ TEST_CASE("B-splines of low degree are certified and their parameter corresponde
         std::vector<double>{1.0, 2.0});
     REQUIRE(rational.has_value());
     // Same geometric line, but unequal weights change its parameterization.
-    const auto mismatch =
-        CertifyDeviation(line, xy, Curve2d{*rational}, Interval{0.0, 1.0}, 1e-6);
+    const auto mismatch = CertifyDeviation(line, xy, Curve2d{*rational}, Interval{0.0, 1.0}, 1e-6);
     REQUIRE_FALSE(mismatch.has_value());
     REQUIRE(mismatch.error().GetCode() == ErrorCode::CertificationFailed);
     const auto loose = CertifyDeviation(line, xy, Curve2d{*rational}, Interval{0.0, 1.0}, 1.0);
     REQUIRE(loose.has_value());
     REQUIRE(loose->Bound >= SampledDeviation(line, xy, Curve2d{*rational}, Interval{0.0, 1.0}));
+}
+
+namespace {
+
+/// The quarter circle of radius r about (0, 0, z) as a rational quadratic,
+/// poles r (1, 0), r (1, 1), r (0, 1) and weights 1, 1, 2: the tangent
+/// half-angle form ((1 - t^2), 2 t) / (1 + t^2), angle 2 atan t, exactly.
+Stereon::BSplineCurve QuarterCircle(const double r, const double z)
+{
+    const auto made = Stereon::MakeBSplineCurve(
+        2, {0.0, 0.0, 0.0, 1.0, 1.0, 1.0}, std::vector<Point3>{{r, 0.0, z}, {r, r, z}, {0.0, r, z}},
+        std::vector<double>{1.0, 1.0, 2.0});
+    REQUIRE(made.has_value());
+    return *made;
+}
+
+/// The same quarter circle in a plane's parameters.
+Stereon::BSplineCurve2d QuarterCircle2d(const double r, const Point2 shift)
+{
+    const auto made = Stereon::MakeBSplineCurve(2, {0.0, 0.0, 0.0, 1.0, 1.0, 1.0},
+                                                std::vector<Point2>{{r + shift.X, shift.Y},
+                                                                    {r + shift.X, r + shift.Y},
+                                                                    {shift.X, r + shift.Y}},
+                                                std::vector<double>{1.0, 1.0, 2.0});
+    REQUIRE(made.has_value());
+    return *made;
+}
+
+} // namespace
+
+/// The tangent half-angle quarter circle matches cos and sin of 2 atan t.
+TEST_CASE("a rational quadratic quarter circle evaluates to its closed form", "[surface][certify]")
+{
+    // The oracle the rational certificates below rest on.
+    const Stereon::BSplineCurve arc = QuarterCircle(5.0, 3.0);
+    for (int k = 0; k <= 64; ++k) {
+        const double t = k / 64.0;
+        const double angle = 2.0 * std::atan(t);
+        const Point3 p = Eval(arc, t);
+        CHECK_THAT(p.X, WithinAbs(5.0 * std::cos(angle), 1e-13));
+        CHECK_THAT(p.Y, WithinAbs(5.0 * std::sin(angle), 1e-13));
+        CHECK_THAT(p.Z, WithinAbs(3.0, 1e-13));
+    }
+}
+
+/// A rational curve against a cylinder's turn: the bound brackets the exact
+/// largest chord within 0.1 %, and a target 0.1 % below it is refuted.
+TEST_CASE("a rational arc against a uniform turn is bounded by the closed-form chord",
+          "[surface][certify]")
+{
+    // The arc at angle 2 atan t and the cylinder's line u = pi t / 2,
+    // v = 3 lie on one circle of radius 5, a chord 10 sin(d / 2) apart for
+    // the angle d(t) = 2 atan t - pi t / 2 >= 0, largest where
+    // 2 / (1 + t^2) = pi / 2, at t* = sqrt(4 / pi - 1).
+    const Curve arc{QuarterCircle(5.0, 3.0)};
+    const Curve2d turn{Line2d{Point2{0.0, 3.0}, Vec2{pi / 2.0, 0.0}}};
+    const Interval unit{0.0, 1.0};
+    const double peak = std::sqrt(4.0 / pi - 1.0);
+    const double chord = 10.0 * std::sin((2.0 * std::atan(peak) - pi * peak / 2.0) / 2.0);
+    REQUIRE(chord > 0.7);
+    const auto proved = CertifyDeviation(arc, aboutZ, turn, unit, 1.001 * chord);
+    REQUIRE(proved.has_value());
+    CHECK(proved->Bound >= chord);
+    CHECK(proved->Bound <= 1.001 * chord);
+    const auto refuted = CertifyDeviation(arc, aboutZ, turn, unit, 0.999 * chord);
+    REQUIRE_FALSE(refuted.has_value());
+    CHECK(refuted.error().GetCode() == ErrorCode::CertificationFailed);
+}
+
+/// Rational curve and rational pcurve on rigidly placed planes (metamorphic
+/// under rigid motion), and a rational curve on a rational surface patch.
+TEST_CASE("a rational arc certifies on rotated planes and on a rational cylinder patch",
+          "[surface][certify]")
+{
+    // The arc in a plane and the same arc as the plane's rational pcurve:
+    // equal but for rounding, for every rigid placement of the plane and
+    // the arc (a metamorphic relation: the bound is invariant to rounding).
+    const Stereon::BSplineCurve2d onPlane = QuarterCircle2d(5.0, Point2{});
+    const Interval unit{0.0, 1.0};
+    const std::vector<std::pair<Vec3, Vec3>> frames{
+        {Vec3{1.0, 0.0, 0.0}, Vec3{0.0, 1.0, 0.0}},
+        {Vec3{0.6, 0.8, 0.0}, Vec3{0.0, 0.0, 1.0}},
+        {Normalized(Vec3{1.0, 1.0, 1.0}), Normalized(Vec3{1.0, -1.0, 0.0})}};
+    const Point3 origin{-2.0, 7.0, 1.5};
+    for (const auto& [x, y] : frames) {
+        const Surface plane{Plane{origin, x, y}};
+        std::vector<Point3> poles;
+        for (const Point2& q : onPlane.Poles) {
+            poles.push_back(origin + q.X * x + q.Y * y);
+        }
+        const auto placed = Stereon::MakeBSplineCurve(2, onPlane.Knots, poles, onPlane.Weights);
+        REQUIRE(placed.has_value());
+        const auto c = CertifyDeviation(Curve{*placed}, plane, Curve2d{onPlane}, unit, 1e-9);
+        REQUIRE(c.has_value());
+        CHECK(c->Bound <= 1e-9);
+        CHECK(c->Bound >= SampledDeviation(Curve{*placed}, plane, Curve2d{onPlane}, unit));
+    }
+    // The quarter cylinder of radius 5 and height 6 as a rational surface,
+    // quadratic around and linear along: its line v = 1/2 is the arc at
+    // height 3, with the same weights.
+    std::vector<Point3> poles;
+    std::vector<double> weights;
+    for (const Point3& p : QuarterCircle(5.0, 0.0).Poles) {
+        for (const double z : {0.0, 6.0}) {
+            poles.push_back({p.X, p.Y, z});
+        }
+    }
+    for (const double w : {1.0, 1.0, 2.0}) {
+        weights.insert(weights.end(), {w, w});
+    }
+    const auto patch = Stereon::MakeBSplineSurface(2, 1, {0.0, 0.0, 0.0, 1.0, 1.0, 1.0},
+                                                   {0.0, 0.0, 1.0, 1.0}, poles, weights);
+    REQUIRE(patch.has_value());
+    const Curve2d along{Line2d{Point2{0.0, 0.5}, Vec2{1.0, 0.0}}};
+    const auto onPatch =
+        CertifyDeviation(Curve{QuarterCircle(5.0, 3.0)}, Surface{*patch}, along, unit, 1e-6);
+    REQUIRE(onPatch.has_value());
+    CHECK(onPatch->Bound <= 1e-6);
+}
+
+/// A rational pcurve a known distance off its curve fails the tight target
+/// and is bounded at or above that distance at a loose one.
+TEST_CASE("a rational pcurve shifted off its arc is refuted, or bounded above the shift",
+          "[surface][certify]")
+{
+    // A rational curve moves with its poles (affine invariance): the pcurve
+    // with every pole shifted by (0, 1e-3) is the arc shifted by 1e-3,
+    // exactly that far from it on the plane at every parameter.
+    const Curve arc{QuarterCircle(5.0, 0.0)};
+    const Curve2d shifted{QuarterCircle2d(5.0, Point2{0.0, 1e-3})};
+    const Interval unit{0.0, 1.0};
+    const auto refuted = CertifyDeviation(arc, xy, shifted, unit, 1e-6);
+    REQUIRE_FALSE(refuted.has_value());
+    CHECK(refuted.error().GetCode() == ErrorCode::CertificationFailed);
+    const auto loose = CertifyDeviation(arc, xy, shifted, unit, 2e-3);
+    REQUIRE(loose.has_value());
+    CHECK(loose->Bound >= 1e-3);
+    CHECK(loose->Bound <= 2e-3);
+}
+
+/// Zero, negative and NaN weights on the curve or the pcurve, and a
+/// rational spline lacking a derivative curve: NotSupported.
+TEST_CASE("a rational B-spline without positive weights is refused", "[surface][certify]")
+{
+    // A weight of zero or below lets the denominator vanish: no bounded
+    // quotient, so the certificate refuses rather than guess. Built as
+    // aggregates, since MakeBSplineCurve refuses such weights itself.
+    const std::vector<double> knots{0.0, 0.0, 0.0, 1.0, 1.0, 1.0};
+    const Curve arc{QuarterCircle(5.0, 0.0)};
+    const Interval unit{0.0, 1.0};
+    for (const double bad : {0.0, -0.5, std::nan("")}) {
+        INFO("weight " << bad);
+        const Stereon::BSplineCurve2d pcurve{
+            2, knots, {Point2{5.0, 0.0}, Point2{5.0, 5.0}, Point2{0.0, 5.0}}, {1.0, bad, 2.0}};
+        CHECK(CertifyDeviation(arc, xy, Curve2d{pcurve}, unit, 1e-3).error().GetCode() ==
+              ErrorCode::NotSupported);
+        const Stereon::BSplineCurve curve{
+            2,
+            knots,
+            {Point3{5.0, 0.0, 0.0}, Point3{5.0, 5.0, 0.0}, Point3{0.0, 5.0, 0.0}},
+            {1.0, bad, 2.0}};
+        const Curve2d onPlane{QuarterCircle2d(5.0, Point2{})};
+        CHECK(CertifyDeviation(Curve{curve}, xy, onPlane, unit, 1e-3).error().GetCode() ==
+              ErrorCode::NotSupported);
+    }
+    // A rational cubic with a triple interior knot: its second derivative
+    // curve cannot be formed, and must not be taken as zero.
+    std::vector<Point2> poles;
+    for (int k = 0; k <= 6; ++k) {
+        poles.emplace_back(k / 6.0, 0.0);
+    }
+    const auto joined = Stereon::MakeBSplineCurve(3, {0, 0, 0, 0, 0.5, 0.5, 0.5, 1, 1, 1, 1}, poles,
+                                                  std::vector<double>{1, 2, 1, 1, 1, 2, 1});
+    REQUIRE(joined.has_value());
+    const Curve line{Line{Point3{}, Vec3{1.0, 0.0, 0.0}}};
+    CHECK(CertifyDeviation(line, xy, Curve2d{*joined}, unit, 1e-3).error().GetCode() ==
+          ErrorCode::NotSupported);
 }
 
 namespace {
@@ -1356,10 +1532,9 @@ TEST_CASE("rational tensor patch composition certifies both parameter curve type
           "[surface][certify][rational]")
 {
     const std::vector<double> knots{0.0, 0.0, 1.0, 1.0};
-    const std::vector<Point3> poles{{0.0, 0.0, 0.0}, {0.0, 1.0, 0.0},
-                                    {1.0, 0.0, 0.0}, {1.0, 1.0, 0.0}};
-    const auto patch = Stereon::MakeBSplineSurface(1, 1, knots, knots, poles,
-                                                   {1.0, 1.0, 2.0, 2.0});
+    const std::vector<Point3> poles{
+        {0.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {1.0, 0.0, 0.0}, {1.0, 1.0, 0.0}};
+    const auto patch = Stereon::MakeBSplineSurface(1, 1, knots, knots, poles, {1.0, 1.0, 2.0, 2.0});
     REQUIRE(patch.has_value());
     const Surface surface{*patch};
     const Interval unit{0.0, 1.0};
@@ -1388,8 +1563,8 @@ TEST_CASE("rational multi-span curves certify using homogeneous derivative jets"
 {
     const std::vector<double> knots{0.0, 0.0, 0.0, 0.5, 1.0, 1.0, 1.0};
     const std::vector<double> weights{1.0, 2.0, 0.75, 1.5};
-    const std::vector<Point3> xyz{{0.0, 0.0, 0.0}, {1.0, 2.0, 0.0},
-                                  {2.0, 1.0, 0.0}, {3.0, 0.0, 0.0}};
+    const std::vector<Point3> xyz{
+        {0.0, 0.0, 0.0}, {1.0, 2.0, 0.0}, {2.0, 1.0, 0.0}, {3.0, 0.0, 0.0}};
     const std::vector<Point2> uv{{0.0, 0.0}, {1.0, 2.0}, {2.0, 1.0}, {3.0, 0.0}};
     const auto c = Stereon::MakeBSplineCurve(2, knots, xyz, weights);
     const auto p = Stereon::MakeBSplineCurve(2, knots, uv, weights);

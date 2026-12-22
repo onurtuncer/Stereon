@@ -701,13 +701,16 @@ struct SplineEnclosure {
     }
 };
 
-/// Construct derivative curves from an already enclosed polynomial spline.
+/// The enclosure of a B-spline whose poles are already enclosures, read as
+/// a polynomial spline (its weights, if any, ignored), and its derivative
+/// curves. Nothing below degree 1 or for a knot difference not proved
+/// positive.
 template <std::size_t D>
 [[nodiscard]] std::optional<SplineEnclosure<D>>
-PolynomialEnclosure(BasicBSplineCurve<IntervalScalar, D> spline)
+PolynomialEnclosureOf(BasicBSplineCurve<IntervalScalar, D> wide)
 {
     SplineEnclosure<D> e;
-    e.Derivs.push_back(std::move(spline));
+    e.Derivs.push_back(std::move(wide));
     while (e.Derivs.size() <= static_cast<std::size_t>(TaylorOrder)) {
         std::optional<BasicBSplineCurve<IntervalScalar, D>> next = DerivativeCurve(e.Derivs.back());
         if (!next) {
@@ -724,7 +727,7 @@ PolynomialEnclosure(BasicBSplineCurve<IntervalScalar, D> spline)
     return e;
 }
 
-/// The original polynomial fast path: rational inputs use a separate trace.
+/// The enclosure of a non-rational B-spline and its derivative curves.
 template <std::size_t D>
 [[nodiscard]] std::optional<SplineEnclosure<D>>
 SplineEnclosureOf(const BasicBSplineCurve<double, D>& spline)
@@ -732,7 +735,145 @@ SplineEnclosureOf(const BasicBSplineCurve<double, D>& spline)
     if (IsRational(spline)) {
         return std::nullopt;
     }
-    return PolynomialEnclosure(Enclosed(spline));
+    return PolynomialEnclosureOf(Enclosed(spline));
+}
+
+/// C(k, i) for k <= TaylorOrder: the Leibniz rule's coefficients, exact.
+constexpr std::array<std::array<double, TaylorOrder + 1>, TaylorOrder + 1> Binomial{
+    {{1.0}, {1.0, 1.0}, {1.0, 2.0, 1.0}, {1.0, 3.0, 3.0, 1.0}, {1.0, 4.0, 6.0, 4.0, 1.0}}};
+
+/// The derivatives C^(k), 0 <= k <= top, of a rational curve C = A / w
+/// from enclosures of the derivatives of its numerator A and denominator w
+/// (the denominator in the first coordinate of `w`) and an enclosure `w0`
+/// of w itself, proved positive by the caller. Leibniz's rule on A = w C
+/// gives A^(k) = sum_i C(k, i) w^(i) C^(k - i), so
+/// C^(k) = (A^(k) - sum_{i >= 1} C(k, i) w^(i) C^(k - i)) / w
+/// (The NURBS Book, eq. 4.8). Interval arithmetic is inclusion isotone:
+/// evaluated on enclosures of A^(k)(t) and w^(k)(t) it encloses C^(k)(t).
+template <std::size_t D>
+[[nodiscard]] CurveJet<D> QuotientJet(const CurveJet<D>& a, const CurveJet<2>& w,
+                                      const Interval& w0, const std::size_t top)
+{
+    const IntervalScalar denominator{w0};
+    CurveJet<D> c{};
+    for (std::size_t k = 0; k <= top; ++k) {
+        BasicVecN<IntervalScalar, D> sum = a[k];
+        for (std::size_t i = 1; i <= k; ++i) {
+            sum = sum - (IntervalScalar{Binomial[k][i]} * w[i].X) * c[k - i];
+        }
+        c[k] = sum / denominator;
+    }
+    return c;
+}
+
+/// A rational B-spline C(t) = sum N_i w_i P_i / sum N_i w_i with every
+/// weight finite and positive, enclosed as the quotient of two polynomial
+/// splines (The NURBS Book, sec. 4.2): the numerator A, of poles w_i P_i
+/// enclosed, and the denominator w, of poles w_i, carried as the first
+/// coordinate of a plane spline of poles (w_i, 0) so that it shares
+/// SplineEnclosure's derivative curves, hulls and mean-value forms. Each
+/// order of C over a span is the quotient (QuotientJet) of theirs, met with
+/// two further enclosures: the rational convex hull property (positive
+/// weights keep C(t) within the hull of the poles active at t), and within
+/// one knot span, where C is smooth because w > 0, the mean-value form
+/// C^(n)(m) + C^(n+1)(span) (t - m).
+template <std::size_t D>
+struct RationalEnclosure {
+    SplineEnclosure<D> Numerator;
+    SplineEnclosure<2> Denominator;
+    /// The poles P_i themselves, for the convex hull.
+    BasicBSplineCurve<IntervalScalar, D> Points;
+    /// [min w_i, max w_i]: w(t) lies within, its basis functions being
+    /// non-negative and summing to 1 on the domain; the lower end is
+    /// positive, so every quotient is bounded.
+    Interval WeightRange;
+
+    /// The denominator's value from its jet, met with WeightRange; the
+    /// range alone if they do not meet, which enclosures never do.
+    [[nodiscard]] Interval WeightFrom(const CurveJet<2>& w) const
+    {
+        const Interval met = Intersection(w[0].X.Value, WeightRange);
+        return met.IsEmpty() ? WeightRange : met;
+    }
+
+    /// The jets for the span: at its midpoint, to the order TaylorOrder - 1,
+    /// and over it, to TaylorOrder, each the quotient of the numerator's and
+    /// the denominator's, then narrowed from the top order down.
+    [[nodiscard]] SpanJets<D> Jets(const Interval& span) const
+    {
+        const double m = 0.5 * (span.GetLower() + span.GetUpper());
+        const SpanJets<D> a = Numerator.Jets(span);
+        const SpanJets<2> w = Denominator.Jets(span);
+        constexpr auto order = static_cast<std::size_t>(TaylorOrder);
+        SpanJets<D> jets{
+            QuotientJet<D>(a.AtMidpoint, w.AtMidpoint, WeightFrom(w.AtMidpoint), order - 1),
+            QuotientJet<D>(a.Over, w.Over, WeightFrom(w.Over), order)};
+        if (Numerator.WithinOneSpan(span)) {
+            const IntervalScalar offset{OffsetOver(span, m)};
+            for (std::size_t n = order; n-- > 0;) {
+                jets.Over[n] = SplineEnclosure<D>::Meet(
+                    jets.Over[n], jets.AtMidpoint[n] + jets.Over[n + 1] * offset);
+            }
+        }
+        jets.Over[0] = SplineEnclosure<D>::Meet(jets.Over[0], ToVec(HullOver(Points, span)));
+        return jets;
+    }
+};
+
+/// The enclosure of a rational B-spline; nothing when a weight is not
+/// finite and positive (a denominator that may vanish has no bounded
+/// quotient: fail closed), when the weights do not match the poles, or
+/// when either polynomial spline lacks a derivative curve up to
+/// min(degree, TaylorOrder).
+template <std::size_t D>
+[[nodiscard]] std::optional<RationalEnclosure<D>>
+RationalEnclosureOf(const BasicBSplineCurve<double, D>& spline)
+{
+    if (spline.Weights.size() != spline.Poles.size()) {
+        return std::nullopt;
+    }
+    BasicBSplineCurve<IntervalScalar, D> numerator;
+    BasicBSplineCurve<IntervalScalar, 2> denominator;
+    numerator.Degree = denominator.Degree = spline.Degree;
+    numerator.Knots = denominator.Knots = spline.Knots;
+    double least = Infinity;
+    double most = 0.0;
+    for (std::size_t i = 0; i < spline.Poles.size(); ++i) {
+        const double w = spline.Weights[i];
+        if (!(std::isfinite(w) && w > 0.0)) {
+            return std::nullopt;
+        }
+        const IntervalScalar weight{w};
+        numerator.Poles.push_back(ToPoint(weight * ToVec(Wide(spline.Poles[i]))));
+        denominator.Poles.push_back(IPoint2{weight, IntervalScalar{}});
+        least = std::min(least, w);
+        most = std::max(most, w);
+    }
+    std::optional<SplineEnclosure<D>> a = PolynomialEnclosureOf(std::move(numerator));
+    std::optional<SplineEnclosure<2>> b = PolynomialEnclosureOf(std::move(denominator));
+    // A derivative curve that cannot be formed (a knot of multiplicity
+    // above the degree it needs) must not stand for zero in the quotient.
+    const auto needed = static_cast<std::size_t>(std::min(spline.Degree, TaylorOrder)) + 1;
+    if (!a || !b || a->Derivs.size() < needed || b->Derivs.size() < needed) {
+        return std::nullopt;
+    }
+    return RationalEnclosure<D>{std::move(*a), std::move(*b), Enclosed(spline),
+                                Interval{least, most}};
+}
+
+/// The trace of a rational B-spline, cut at its knots as the polynomial
+/// one is; nothing when RationalEnclosureOf refuses it.
+template <std::size_t D>
+[[nodiscard]] std::optional<Trace<D>> RationalTrace(const BasicBSplineCurve<double, D>& spline)
+{
+    std::optional<RationalEnclosure<D>> e = RationalEnclosureOf(spline);
+    if (!e) {
+        return std::nullopt;
+    }
+    std::vector<double> breaks = e->Numerator.Breaks();
+    auto c = std::make_shared<const RationalEnclosure<D>>(std::move(*e));
+    return Trace<D>{[c = std::move(c)](const Interval& span) { return c->Jets(span); },
+                    std::move(breaks)};
 }
 
 /// The trace of an enclosure already made.
@@ -744,103 +885,8 @@ template <std::size_t D>
                     std::move(breaks)};
 }
 
-/// Exact small binomial coefficients for the quotient-rule derivative recurrence.
-[[nodiscard]] constexpr int QuotientChoose(const std::size_t n, const std::size_t k)
-{
-    constexpr int table[5][5]{{1, 0, 0, 0, 0}, {1, 1, 0, 0, 0}, {1, 2, 1, 0, 0},
-                              {1, 3, 3, 1, 0}, {1, 4, 6, 4, 1}};
-    return table[n][k];
-}
-
-/// Enclose a rational derivative jet from homogeneous numerator N and
-/// denominator W using N^(n) = sum C(n,k) W^(k) C^(n-k).
-/// The positive weight hull is also a bound on W by partition of unity.
-template <std::size_t D>
-[[nodiscard]] CurveJet<D> RationalJet(const CurveJet<D>& numerator, const CurveJet<D>& weight,
-                                     const Interval& positive, const std::size_t top)
-{
-    CurveJet<D> result{};
-    const Interval w = Intersection(weight[0][0].Value, positive);
-    if (w.IsEmpty() || !(w.GetLower() > 0.0) || !w.IsBounded()) {
-        for (auto& derivative : result) {
-            for (std::size_t i = 0; i < D; ++i) {
-                derivative[i] = IntervalScalar{Interval::Everything()};
-            }
-        }
-        return result;
-    }
-    for (std::size_t n = 0; n <= top; ++n) {
-        auto value = numerator[n];
-        for (std::size_t k = 1; k <= n; ++k) {
-            const IntervalScalar choose{static_cast<double>(QuotientChoose(n, k))};
-            value = value - result[n - k] * (choose * weight[k][0]);
-        }
-        result[n] = value / IntervalScalar{w};
-    }
-    return result;
-}
-
-/// Polynomial enclosures of the homogeneous numerator and denominator.
-/// The denominator is stored in one coordinate of an ordinary vector
-/// spline, so the existing scalar-generic polynomial jet code is reused.
-template <std::size_t D>
-struct RationalEnclosure {
-    SplineEnclosure<D> Numerator;
-    SplineEnclosure<D> Weight;
-    Interval Positive;
-};
-
-/// Convert the stored positive weights and Cartesian poles by outward
-/// multiplication, without rounding a homogeneous pole to binary64.
-template <std::size_t D>
-[[nodiscard]] std::optional<RationalEnclosure<D>>
-RationalEnclosureOf(const BasicBSplineCurve<double, D>& spline)
-{
-    auto numerator = Enclosed(spline);
-    auto weight = numerator;
-    numerator.Weights.clear();
-    weight.Weights.clear();
-    for (std::size_t i = 0; i < spline.Poles.size(); ++i) {
-        const IntervalScalar w{spline.Weights[i]};
-        for (std::size_t k = 0; k < D; ++k) {
-            numerator.Poles[i][k] = numerator.Poles[i][k] * w;
-            weight.Poles[i][k] = w;
-        }
-    }
-    auto n = PolynomialEnclosure(std::move(numerator));
-    auto w = PolynomialEnclosure(std::move(weight));
-    if (!n || !w) {
-        return std::nullopt;
-    }
-    // A missing derivative below the degree must not be treated as zero.
-    const auto needed = static_cast<std::size_t>(std::min(spline.Degree, TaylorOrder)) + 1;
-    if (n->Derivs.size() < needed || w->Derivs.size() < needed) {
-        return std::nullopt;
-    }
-    const auto limits = std::ranges::minmax_element(spline.Weights);
-    const Interval positive{*limits.min, *limits.max};
-    return RationalEnclosure<D>{std::move(*n), std::move(*w), positive};
-}
-
-/// Rational traces retain the original knot breaks and enclose derivatives
-/// through fourth order even when the homogeneous spline degree is lower.
-template <std::size_t D>
-[[nodiscard]] std::optional<Trace<D>> RationalTrace(const BasicBSplineCurve<double, D>& spline)
-{
-    auto enclosure = RationalEnclosureOf(spline);
-    if (!enclosure) {
-        return std::nullopt;
-    }
-    const auto e = std::make_shared<const RationalEnclosure<D>>(std::move(*enclosure));
-    auto jets = [e](const Interval& span) {
-        const auto n = e->Numerator.Jets(span);
-        const auto w = e->Weight.Jets(span);
-        return SpanJets<D>{RationalJet(n.AtMidpoint, w.AtMidpoint, e->Positive, TaylorOrder - 1),
-                           RationalJet(n.Over, w.Over, e->Positive, TaylorOrder)};
-    };
-    return Trace<D>{std::move(jets), e->Numerator.Breaks()};
-}
-
+/// The trace of a B-spline curve: the polynomial enclosure, or for a
+/// rational one the quotient enclosure (RationalTrace).
 template <std::size_t D>
 [[nodiscard]] std::optional<Trace<D>> SplineTrace(const BasicBSplineCurve<double, D>& spline)
 {
@@ -2411,8 +2457,7 @@ template <std::size_t D>
 }
 
 /// Homogeneous image of a rational parameter curve under an affine plane.
-[[nodiscard]] HomogeneousBernstein ResidualPlane(const Plane& plane,
-                                                 const HomogeneousBernstein& uv)
+[[nodiscard]] HomogeneousBernstein ResidualPlane(const Plane& plane, const HomogeneousBernstein& uv)
 {
     HomogeneousBernstein h;
     h[3] = uv[3];
@@ -2430,8 +2475,8 @@ template <std::size_t D>
 /// Evaluate a homogeneous Bernstein basis B_i^p(U/W) W^p.
 /// This is C(p,i) U^i (W-U)^(p-i), without interval division.
 [[nodiscard]] ResidualBernstein ResidualBasis(const ResidualBernstein& u,
-                                              const ResidualBernstein& w,
-                                              const std::size_t p, const std::size_t i)
+                                              const ResidualBernstein& w, const std::size_t p,
+                                              const std::size_t i)
 {
     const auto complement = ResidualDifference(w, u);
     ResidualBernstein result{Interval{ResidualChoose(p, i)}};
@@ -2454,9 +2499,7 @@ template <std::size_t D>
     }
     const bool u = ResidualBezier(s.KnotsU, s.DegreeU, PoleCountU(s), unit);
     const bool v = ResidualBezier(s.KnotsV, s.DegreeV, PoleCountV(s), unit);
-    const auto inside = [&](const Point2& x) {
-        return Contains(unit, x.X) && Contains(unit, x.Y);
-    };
+    const auto inside = [&](const Point2& x) { return Contains(unit, x.X) && Contains(unit, x.Y); };
     return u && v && std::ranges::all_of(p.Poles, inside);
 }
 
@@ -2505,8 +2548,7 @@ template <std::size_t D>
     }
     std::array<ResidualBernstein, 3> residual;
     for (std::size_t k = 0; k < residual.size(); ++k) {
-        residual[k] = ResidualDifference(ResidualProduct(c[k], s[3]),
-                                         ResidualProduct(s[k], c[3]));
+        residual[k] = ResidualDifference(ResidualProduct(c[k], s[3]), ResidualProduct(s[k], c[3]));
     }
     double bound = 0.0;
     for (std::size_t i = 0; i < w.size(); ++i) {
@@ -2535,8 +2577,8 @@ ResidualImage(const Surface& surface, const BSplineCurve2d& p, const std::size_t
 /// A whole-domain proof also holds on every requested subrange. This
 /// optimization is attempted only for rational operands; polynomial
 /// certification keeps its existing code path.
-[[nodiscard]] std::optional<double>
-RationalBezierBound(const Curve& curve, const Surface& surface, const Curve2d& pcurve)
+[[nodiscard]] std::optional<double> RationalBezierBound(const Curve& curve, const Surface& surface,
+                                                        const Curve2d& pcurve)
 {
     const auto* c = curve.Target<BSplineCurve>();
     const auto* p = pcurve.Target<BSplineCurve2d>();
@@ -2598,8 +2640,9 @@ Result<DeviationCertificate> CertifyDeviation(const Curve& curve, const Surface&
     const std::optional<SurfaceTrace> s = TraceOf(surface);
     if (!c || !p || !s) {
         return Fail(ErrorCode::NotSupported,
-                    "CertifyDeviation: unsupported curve, pcurve or surface enclosure "
-                    "(including splines without the required derivative curves)");
+                    "CertifyDeviation: interval evaluation covers lines, conics and B-splines "
+                    "(rational ones with finite positive weights) on planes, cylinders, cones, "
+                    "spheres, tori, ellipsoids and B-spline surfaces");
     }
     // Eligible analytic chart sections have a bound over the whole range
     // in one step; one

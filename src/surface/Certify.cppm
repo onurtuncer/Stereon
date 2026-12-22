@@ -99,18 +99,20 @@ struct DeviationCertificate {
 /// third order at the midpoint m with its remainder from the fourth
 /// derivative enclosed over the span, from the geometry templates evaluated
 /// over IntervalScalar; a B-spline's derivatives over a span are the hulls
-/// of its derivative curves' poles, narrowed by mean-value forms.
+/// of its derivative curves' poles, narrowed by mean-value forms. A
+/// rational B-spline A / w is enclosed through its numerator A (poles
+/// w_i P_i) and denominator w, each order of the quotient by Leibniz's rule
+/// on A = w C, divided by an enclosure of w within [min w_i, max w_i]. A
+/// bounded single-span rational pair on a plane or unit Bezier patch can
+/// instead certify the cross-multiplied homogeneous Bernstein residual in
+/// one step.
 ///
-/// Covers lines, circles, ellipses, parabolas, hyperbolas and polynomial
-/// or positive-weight rational B-splines as the curve, lines, circles,
-/// ellipses and such B-splines as the pcurve, and planes, cylinders,
-/// cones, spheres, tori, ellipsoids and B-spline surfaces as the surface.
-/// For rational curves, homogeneous polynomial derivative enclosures
-/// and the quotient rule bound the Cartesian jet. A bounded single-span
-/// rational pair on a plane or unit Bezier patch can instead certify
-/// the cross-multiplied homogeneous Bernstein residual in one step.
-/// NotSupported if the required derivative curves cannot be constructed
-/// and the direct proof did not succeed, or for unsupported geometry. On a B-spline surface only the mean-value form is
+/// Covers lines, circles, ellipses, parabolas, hyperbolas and B-splines as
+/// the curve, lines, circles, ellipses and B-splines as the pcurve, and
+/// planes, cylinders, cones, spheres, tori, ellipsoids and B-spline
+/// surfaces, rational or not, as the surface; a rational B-spline curve or
+/// pcurve only when every weight is finite and positive. NotSupported
+/// otherwise. On a B-spline surface only the mean-value form is
 /// used, its derivatives enclosed by the hulls of the poles active over a
 /// parameter box, since the Taylor form needs a smoothness the surface may
 /// lack across its knot lines. InvalidInput
