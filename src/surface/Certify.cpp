@@ -835,8 +835,9 @@ template <std::size_t D>
     auto jets = [e](const Interval& span) {
         const auto n = e->Numerator.Jets(span);
         const auto w = e->Weight.Jets(span);
-        return SpanJets<D>{RationalJet(n.AtMidpoint, w.AtMidpoint, e->Positive, TaylorOrder - 1),
-                           RationalJet(n.Over, w.Over, e->Positive, TaylorOrder)};
+        const auto at = RationalJet<D>(n.AtMidpoint, w.AtMidpoint, e->Positive, TaylorOrder - 1);
+        const auto over = RationalJet<D>(n.Over, w.Over, e->Positive, TaylorOrder);
+        return SpanJets<D>{at, over};
     };
     return Trace<D>{std::move(jets), e->Numerator.Breaks()};
 }
