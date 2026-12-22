@@ -2574,15 +2574,29 @@ ResidualImage(const Surface& surface, const BSplineCurve2d& p, const std::size_t
     return std::nullopt;
 }
 
+/// Whether every weight is finite and positive (vacuously, for none): the
+/// residual's enclosures start from Interval{w}, which a NaN would break,
+/// and its denominator bound needs positive weights.
+[[nodiscard]] bool ResidualWeights(const std::vector<double>& weights)
+{
+    return std::ranges::all_of(weights, [](const double w) { return std::isfinite(w) && w > 0.0; });
+}
+
 /// A whole-domain proof also holds on every requested subrange. This
-/// optimization is attempted only for rational operands; polynomial
-/// certification keeps its existing code path.
+/// optimization is attempted only for rational operands with finite
+/// positive weights; polynomial certification keeps its existing code
+/// path, and other weights are left to the trace, which refuses them.
 [[nodiscard]] std::optional<double> RationalBezierBound(const Curve& curve, const Surface& surface,
                                                         const Curve2d& pcurve)
 {
     const auto* c = curve.Target<BSplineCurve>();
     const auto* p = pcurve.Target<BSplineCurve2d>();
     if (!c || !p || (!IsRational(*c) && !IsRational(*p))) {
+        return std::nullopt;
+    }
+    const auto* patch = surface.Target<BSplineSurface>();
+    if (!ResidualWeights(c->Weights) || !ResidualWeights(p->Weights) ||
+        (patch != nullptr && !ResidualWeights(patch->Weights))) {
         return std::nullopt;
     }
     const auto domain = Domain(*c);
