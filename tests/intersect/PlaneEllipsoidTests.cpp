@@ -252,6 +252,8 @@ TEST_CASE("a bounded plane box keeps the section's stretches inside it",
     REQUIRE(std::abs(covered - pi) <= 1e-9);
 }
 
+/// The PR-238 plane rounded off the pole: the ellipsoid still refuses, while the
+/// sphere answers the coaxial circle through its tilted chart's pole (question 5).
 TEST_CASE("a plane made through a pole and rounded off it fails closed on the ellipsoid, answers "
           "on the sphere",
           "[intersect][ellipsoid][plane-ellipsoid]")

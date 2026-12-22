@@ -520,6 +520,8 @@ TEST_CASE("MR PR-207 traced sliver at a box corner is a point",
     }
 }
 
+/// MR-04 on PR #238's counterexample: either representation may refuse; the
+/// ellipsoid fails closed and the sphere answers with certified branches.
 TEST_CASE("MR PR-238 rounded pole plane fails closed on the ellipsoid, answers on the sphere",
           "[intersect][metamorphic][backfill][PR-238]")
 {
