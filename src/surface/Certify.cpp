@@ -10,12 +10,14 @@ module;
 // The contract anchor (docs/toolchain/gcc16-feature-probe.md).
 #include "Profiling.hpp"
 #include <Stereon/Core/Contracts.hpp>
+#include <Stereon/Core/Try.hpp>
 
 #include <algorithm>
 #include <array>
 #include <charconv>
 #include <cmath>
 #include <cstddef>
+#include <expected>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -2625,13 +2627,11 @@ ResidualImage(const Surface& surface, const BSplineCurve2d& p, const std::size_t
     return spline == nullptr || Contains(Domain(*spline), range);
 }
 
-} // namespace
-
-Result<DeviationCertificate> CertifyDeviation(const Curve& curve, const Surface& surface,
-                                              const Curve2d& pcurve, const Interval& range,
-                                              const double target)
+/// CertifyDeviation's InvalidInput cases: an empty or unbounded range, a
+/// target not finite and positive, a range leaving a B-spline's domain.
+[[nodiscard]] Result<void> CheckDeviationInput(const Curve& curve, const Curve2d& pcurve,
+                                               const Interval& range, const double target)
 {
-    STEREON_PROFILE_SCOPE("Deviation: full certificate");
     if (range.IsEmpty() || !range.IsBounded()) {
         return Fail(ErrorCode::InvalidInput, "CertifyDeviation: the range must be bounded");
     }
@@ -2643,6 +2643,17 @@ Result<DeviationCertificate> CertifyDeviation(const Curve& curve, const Surface&
         return Fail(ErrorCode::InvalidInput,
                     "CertifyDeviation: the range leaves a B-spline's domain");
     }
+    return {};
+}
+
+} // namespace
+
+Result<DeviationCertificate> CertifyDeviation(const Curve& curve, const Surface& surface,
+                                              const Curve2d& pcurve, const Interval& range,
+                                              const double target)
+{
+    STEREON_PROFILE_SCOPE("Deviation: full certificate");
+    STEREON_TRY_VOID(CheckDeviationInput(curve, pcurve, range, target));
     // A coefficient proof uses the actual stored rational curves and surfaces.
     if (const auto bound = RationalBezierBound(curve, surface, pcurve); bound && *bound <= target) {
         return DeviationCertificate{*bound, 1};
