@@ -557,8 +557,9 @@ struct HigherMatch {
     return result;
 }
 
-/// Greville values are exact binary fractions for degrees two/four and
-/// the admitted knots. Verify every pole, including refined charts.
+/// Verify every projected pole exactly. Single-span charts clear the
+/// Greville denominators by integer scaling; refined charts retain the
+/// existing dyadic degree-two/four knot restriction of their callers.
 [[nodiscard]] bool HigherAffineProjection(const BSplineSurface& s, const BSplineSurface& cover)
 {
     const auto n = SeamExactNormal(cover);
@@ -566,6 +567,24 @@ struct HigherMatch {
     const auto& base = s.Poles.front();
     const auto u = SeamExactOffset(s.Poles[(PoleCountU(s) - 1) * nv], base);
     const auto v = SeamExactOffset(s.Poles[nv - 1], base);
+    const auto pu = static_cast<std::size_t>(s.DegreeU);
+    const auto pv = static_cast<std::size_t>(s.DegreeV);
+    if (PoleCountU(s) == pu + 1 && nv == pv + 1) {
+        for (std::size_t i = 0; i <= pu; ++i) {
+            for (std::size_t j = 0; j <= pv; ++j) {
+                auto d = SeamExactOffset(s.Poles[i * nv + j], base);
+                for (auto& term : d) {
+                    term = Scaled(term, static_cast<double>(pu * pv));
+                }
+                const auto r = HigherResidual(d, u, v, static_cast<double>(i * pv),
+                                              static_cast<double>(j * pu));
+                if (!HigherParallel(r, n)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
     for (std::size_t i = 0; i < PoleCountU(s); ++i) {
         const double a = HigherGreville(s.KnotsU, static_cast<std::size_t>(s.DegreeU), i);
         for (std::size_t j = 0; j < nv; ++j) {
@@ -1527,4 +1546,321 @@ HigherCurvedCusp(const BSplineSurface& s, const Box2& requested, const BSplineSu
         }
     }
     return HigherCuspArcs(s, domain, p, p, &*chart, *direction, ctx);
+}
+
+/// The full single-span polynomial height, including degree five.
+/// Integer power-basis coefficients avoid rounding non-dyadic
+/// Bernstein-to-power conversion factors.
+using ConePower = ExactSquarePower<6>;
+using ConeBasis = std::array<double, 6>;
+
+/// 2^p times the ith Bernstein basis in the centered unit coordinate.
+[[nodiscard]] ConeBasis ConePowerBasis(const std::size_t p, const std::size_t i)
+{
+    ConeBasis basis{};
+    for (std::size_t j = 0; j <= i; ++j) {
+        for (std::size_t k = 0; k <= p - i; ++k) {
+            const int sign = k % 2 == 0 ? 1 : -1;
+            const int term = sign * ReducedChoose(p, i) * ReducedChoose(i, j) *
+                             ReducedChoose(p - i, k);
+            basis[j + k] += static_cast<double>(term);
+        }
+    }
+    return basis;
+}
+
+/// Reconstruct the exact signed plane height from every original pole.
+[[nodiscard]] ConePower ConeHeight(const BSplineSurface& s, const BSplineSurface& cover)
+{
+    const auto p = static_cast<std::size_t>(s.DegreeU);
+    const auto q = static_cast<std::size_t>(s.DegreeV);
+    const auto normal = SeamExactNormal(cover);
+    ConePower h{};
+    for (std::size_t i = 0; i <= p; ++i) {
+        const auto u = ConePowerBasis(p, i);
+        for (std::size_t j = 0; j <= q; ++j) {
+            const auto v = ConePowerBasis(q, j);
+            const auto z = DegenerateHeight(s.Poles[i * (q + 1) + j], cover.Poles[0], normal);
+            for (std::size_t k = 0; k < h.size(); ++k) {
+                for (std::size_t l = 0; l < h[k].size(); ++l) {
+                    h[k][l] = Sum(h[k][l], Scaled(z, u[k] * v[l]));
+                }
+            }
+        }
+    }
+    return h;
+}
+
+/// A cubic tangent cone is sufficient only when it is the entire
+/// polynomial; reject all higher and lower terms exactly.
+[[nodiscard]] bool ConeHomogeneous(const ConePower& h)
+{
+    bool nonzero = false;
+    for (std::size_t i = 0; i < h.size(); ++i) {
+        for (std::size_t j = 0; j < h[i].size(); ++j) {
+            if (!h[i][j].IsZero()) {
+                if (i + j != 3) {
+                    return false;
+                }
+                nonzero = true;
+            }
+        }
+    }
+    return nonzero;
+}
+
+using ConeCubic = std::array<ReducedScalar, 4>;
+
+/// Exact sign at a dyadic projective coordinate by expansion Horner.
+[[nodiscard]] Sign ConeSignAt(const ConeCubic& c, const double x)
+{
+    auto value = c.back();
+    for (std::size_t k = c.size() - 1; k > 0; --k) {
+        value = Sum(Scaled(value, x), c[k - 1]);
+    }
+    return value.GetSign();
+}
+
+/// Isolate a sign-changing root to a narrow dyadic interval.
+[[nodiscard]] Interval ConeBisect(const ConeCubic& c, double lo, double hi, const Sign left)
+{
+    for (int i = 0; i < 40; ++i) {
+        const double m = lo + 0.5 * (hi - lo);
+        const auto sign = ConeSignAt(c, m);
+        if (sign == Sign::Zero) {
+            return Interval{m};
+        }
+        if (sign == left) {
+            lo = m;
+        } else {
+            hi = m;
+        }
+    }
+    return Interval{lo, hi};
+}
+
+/// Isolate sign-changing roots on one projective chart. Exact grid
+/// roots are counted once, and the second chart omits shared endpoints.
+/// Finding three distinct directions is the completeness certificate,
+/// so a missed or repeated root causes the caller to decline.
+[[nodiscard]] std::vector<Interval> ConeRoots(const ConeCubic& c, const bool boundary)
+{
+    constexpr int Cells = 64;
+    std::vector<Interval> roots;
+    double lo = -1.0;
+    auto left = ConeSignAt(c, lo);
+    if (boundary && left == Sign::Zero) {
+        roots.push_back(Interval{lo});
+    }
+    for (int i = 1; i <= Cells; ++i) {
+        const double hi = -1.0 + 2.0 * i / Cells;
+        const auto right = ConeSignAt(c, hi);
+        if (right == Sign::Zero) {
+            if (boundary || i < Cells) {
+                roots.push_back(Interval{hi});
+            }
+        } else if (left != Sign::Zero && left != right) {
+            roots.push_back(ConeBisect(c, lo, hi, left));
+        }
+        lo = hi;
+        left = right;
+    }
+    return roots;
+}
+
+/// Two projective charts cover every line direction: (1,t), |t|<=1,
+/// and (t,1), |t|<1. Three disjoint root enclosures exhaust a nonzero cubic.
+/// Each direction gives two opposite half-lines ending on the unit square.
+[[nodiscard]] std::vector<HigherPiece> ConeLinePieces(const ConePower& h)
+{
+    if (!ConeHomogeneous(h)) {
+        return {};
+    }
+    std::vector<HigherPiece> pieces;
+    const auto node = HigherAt(0.5, 0.5);
+    for (const bool swap : {false, true}) {
+        ConeCubic c{};
+        for (std::size_t k = 0; k < c.size(); ++k) {
+            c[k] = swap ? h[k][3 - k] : h[3 - k][k];
+        }
+        const auto roots = ConeRoots(c, !swap);
+        for (const auto& root : roots) {
+            if (swap && (root.GetLower() <= -1.0 || root.GetUpper() >= 1.0)) {
+                return {};
+            }
+            for (const double side : {-1.0, 1.0}) {
+                const Interval fixed{0.5 + 0.5 * side};
+                const Interval variable = Interval{0.5} + Interval{0.5 * side} * root;
+                const HigherUV end = swap ? HigherUV{variable, fixed} : HigherUV{fixed, variable};
+                pieces.push_back({{node, end}, false});
+            }
+        }
+    }
+    return pieces.size() == 6 ? pieces : std::vector<HigherPiece>{};
+}
+
+/// Test the complete centered tacnode-plus-line identity
+/// y(4 x^2 - y^4), up to a nonzero scalar.
+[[nodiscard]] bool ConeTacnode(const ConePower& h)
+{
+    const auto& scale = h[0][5];
+    if (scale.IsZero()) {
+        return false;
+    }
+    for (std::size_t i = 0; i < h.size(); ++i) {
+        for (std::size_t j = 0; j < h[i].size(); ++j) {
+            const double factor = i == 0 && j == 5 ? 1.0 : (i == 2 && j == 1 ? -4.0 : 0.0);
+            if (!Difference(h[i][j], Scaled(scale, factor)).IsZero()) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+/// The simple line and the two parabolas, split at their common node.
+/// Each parabola has the exact quadratic Bezier parameterization
+/// u=1/2 +/- t^2/4, v=1/2 +/- t/2.
+[[nodiscard]] std::vector<HigherPiece> ConeTacnodePieces()
+{
+    const auto node = HigherAt(0.5, 0.5);
+    std::vector<HigherPiece> pieces;
+    for (const double side : {-1.0, 1.0}) {
+        pieces.push_back({{node, HigherAt(0.5 + 0.5 * side, 0.5)}, false});
+        for (const double bend : {-1.0, 1.0}) {
+            const auto mid = HigherAt(0.5, 0.5 + 0.25 * side);
+            const auto end = HigherAt(0.5 + 0.25 * bend, 0.5 + 0.5 * side);
+            pieces.push_back({{node, mid, end}, false});
+        }
+    }
+    return pieces;
+}
+
+/// Exact complete oblique cusp identity (y-x)^2-x^3.
+[[nodiscard]] bool ConeOblique(const ConePower& h)
+{
+    const auto& scale = h[0][2];
+    if (scale.IsZero()) {
+        return false;
+    }
+    for (std::size_t i = 0; i < h.size(); ++i) {
+        for (std::size_t j = 0; j < h[i].size(); ++j) {
+            double factor = 0.0;
+            if ((i == 0 && j == 2) || (i == 2 && j == 0)) {
+                factor = 1.0;
+            } else if (i == 1 && j == 1) {
+                factor = -2.0;
+            } else if (i == 3 && j == 0) {
+                factor = -1.0;
+            }
+            if (!Difference(h[i][j], Scaled(scale, factor)).IsZero()) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+/// Isolate the unique positive exit t^2+t^3=1 by monotonicity.
+/// Bisection decisions use outward interval evaluation.
+[[nodiscard]] Interval ConeObliqueExit()
+{
+    double lo = 0.0;
+    double hi = 1.0;
+    for (int i = 0; i < 48; ++i) {
+        const double m = lo + 0.5 * (hi - lo);
+        const Interval x{m};
+        const Interval value = x * x * (Interval{1.0} + x);
+        if (value.GetUpper() < 1.0) {
+            lo = m;
+        } else if (value.GetLower() > 1.0) {
+            hi = m;
+        } else {
+            break;
+        }
+    }
+    return Interval{lo, hi};
+}
+
+/// Both oblique cusp halves have x=t^2, y=t^2 +/- t^3.
+/// The plus side exits at y=1, the minus side exits at x=1.
+/// On the latter, 0<=t^2(1-t)<=1 so it cannot exit earlier.
+[[nodiscard]] std::vector<HigherPiece> ConeObliquePieces()
+{
+    std::vector<HigherPiece> pieces;
+    const auto node = HigherAt(0.5, 0.5);
+    for (const double side : {-1.0, 1.0}) {
+        const Interval t = side > 0.0 ? ConeObliqueExit() : Interval{1.0};
+        const Interval r = t * t;
+        const Interval middle = Interval{0.5} + r / Interval{6.0};
+        const Interval u = Interval{0.5} + Interval{0.5} * r;
+        const Interval v{side > 0.0 ? 1.0 : 0.5};
+        pieces.push_back({{node, node, HigherUV{middle, middle}, HigherUV{u, v}}, false});
+    }
+    return pieces;
+}
+
+/// Admit only the bounded single-span polynomial chart family, with
+/// a full source rectangle and a certified affine covering projection.
+[[nodiscard]] bool ConeLayout(const BSplineSurface& s, const Box2& requested)
+{
+    const bool degrees = (s.DegreeU == 2 && (s.DegreeV == 3 || s.DegreeV == 5)) ||
+                         (s.DegreeU == 3 && s.DegreeV == 2);
+    if (!degrees || !s.Weights.empty() || SearchedDomain(s, requested) != Domain(s)) {
+        return false;
+    }
+    const auto pu = static_cast<std::size_t>(s.DegreeU + 1);
+    const auto pv = static_cast<std::size_t>(s.DegreeV + 1);
+    return PoleCountU(s) == pu && PoleCountV(s) == pv &&
+           ReducedKnots(s.KnotsU, s.DegreeU) && ReducedKnots(s.KnotsV, s.DegreeV);
+}
+
+/// Full Group B topology proof before constructing any stored branch.
+[[nodiscard]] std::vector<HigherPiece> ConePieces(const ConePower& h)
+{
+    if (ConeTacnode(h)) {
+        return ConeTacnodePieces();
+    }
+    if (ConeOblique(h)) {
+        return ConeObliquePieces();
+    }
+    return ConeLinePieces(h);
+}
+
+/// Exact complete scalar zero-set classification with native deviation
+/// and common-node checks. No partial line, cusp or tacnode is published.
+[[nodiscard]] std::optional<SurfaceSurfaceIntersection>
+HigherConeGraph(const BSplineSurface& s, const Box2& requested, const BSplineSurface& plane,
+                 const Box2& planeRequested, const Context& ctx)
+{
+    if (!ConeLayout(s, requested) || !ReducedExactDomain(s, plane)) {
+        return std::nullopt;
+    }
+    const auto cover = ReducedCover(plane, planeRequested);
+    if (!cover || !ReducedCoverPoles(plane, *cover)) {
+        return std::nullopt;
+    }
+    const auto projection = HigherProject(s, *cover);
+    if (!projection) {
+        return std::nullopt;
+    }
+    const auto pieces = ConePieces(ConeHeight(s, *cover));
+    if (pieces.empty()) {
+        return std::nullopt;
+    }
+    SurfaceSurfaceIntersection result;
+    const Surface a{s};
+    const Surface b{plane};
+    const HigherChart identity{false, false, false};
+    for (const auto& piece : pieces) {
+        auto curves = HigherControl(piece, identity, *projection, *cover);
+        auto br = HigherBranch(std::move(curves), false, ctx);
+        if (!br || !Keep(result, std::move(*br), a, b, ctx)) {
+            return std::nullopt;
+        }
+    }
+    if (!HigherConnected(result, ctx.GetResolution())) {
+        return std::nullopt;
+    }
+    return result;
 }

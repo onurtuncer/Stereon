@@ -238,6 +238,24 @@ above, so a chart either of those certifies keeps its answer.
   certificates and two-piece connectivity check are mandatory.
   Other trims, chart permutations and higher-order residual terms
   are outside this extension and decline.
+* General centered cones (Group B): on single polynomial degree-(2,3),
+  (3,2) and (2,5) charts, reconstruct the entire signed height using
+  integer-scaled Bernstein power bases. Verify the affine projection
+  with integer-cleared Greville denominators, including odd degrees.
+  For a nonzero homogeneous cubic isolate real projective directions
+  on (1,t) and (t,1), -1 <= t <= 1, excluding duplicate endpoints
+  from the second chart. Exact dyadic expansion signs and bisection
+  establish distinct root enclosures. Exactly three distinct directions
+  exhaust a cubic; otherwise decline. Each direction contributes two
+  opposite rays with interval-enclosed boundary endpoints.
+  The full identities y(4x^2-y^4) and (y-x)^2-x^3, up to nonzero
+  scalar, admit the bounded tacnode-plus-line and oblique cusp forms
+  in centered coordinates. For the first, lift the line and four
+  quadratic half-parabolas; for the second, lift x=t^2, y=t^2 +/- t^3
+  with the positive exit isolated by monotone interval bisection.
+  These are full zero-set identities, not classifications based on
+  a truncated tangent cone. All pieces must pass the existing native
+  deviation and shared-node checks before publication.
 * Mixed tangential/transverse node (P4): exact equality with
   :math:`x^2y` proves a repeated tangential line and a simple crossing
   line, split into four half-branches. The multiplicity determines the

@@ -3066,7 +3066,13 @@ HigherGraphInEitherOrder(const BSplineSurface& a, const Box2& domainA, const BSp
     if (auto graph = HigherCurvedCusp(a, domainA, b, domainB, ctx)) {
         return graph;
     }
-    auto graph = HigherCurvedCusp(b, domainB, a, domainA, ctx);
+    if (auto graph = HigherCurvedCusp(b, domainB, a, domainA, ctx)) {
+        return Swapped(std::move(*graph));
+    }
+    if (auto graph = HigherConeGraph(a, domainA, b, domainB, ctx)) {
+        return graph;
+    }
+    auto graph = HigherConeGraph(b, domainB, a, domainA, ctx);
     return graph ? std::optional<SurfaceSurfaceIntersection>{Swapped(std::move(*graph))}
                  : std::nullopt;
 }

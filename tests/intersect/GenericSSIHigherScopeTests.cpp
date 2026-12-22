@@ -1202,6 +1202,7 @@ TEST_CASE("blocker 4 scope: three distinct lines y(x - y)(x + 2y)",
         return Plus(Plus(c.M(2, 1), c.M(1, 2)), Scaled(c.M(0, 3), Q(-2)));
     });
     f.Branches = Star({0.5, 0.5}, {{0, 0.5}, {1, 0.5}, {0, 0}, {1, 1}, {0, 0.75}, {1, 0.25}});
+    f.Pending = false;
     Check(f);
 }
 
@@ -1213,15 +1214,17 @@ TEST_CASE("blocker 4 scope: three lines of irrational slope x(x^2 - 2y^2)",
     const double d = 0.5 / Root2;
     f.Branches = Star({0.5, 0.5},
                       {{0.5, 0}, {0.5, 1}, {0, 0.5 - d}, {0, 0.5 + d}, {1, 0.5 - d}, {1, 0.5 + d}});
+    f.Pending = false;
     Check(f);
 }
 
 TEST_CASE("blocker 4 scope: a tacnode and a line y(x - y^2)(x + y^2)",
-          "[.][intersect][generic][higher-order][scope][slow]")
+          "[intersect][generic][higher-order][scope]")
 {
     Fixture f =
         Make(2, 5, [](const Centre& c) { return Plus(c.M(2, 1), Scaled(c.M(0, 5), Q(-1))); });
     f.Branches = Star({0.5, 0.5}, {{0, 0.5}, {1, 0.5}, {0.75, 0}, {0.75, 1}, {0.25, 0}, {0.25, 1}});
+    f.Pending = false;
     Check(f);
 }
 
@@ -1233,6 +1236,7 @@ TEST_CASE("blocker 4 scope: a cusp with an oblique tangent (y - x)^2 - 2x^3",
                     Plus(c.M(2, 0), Scaled(c.M(3, 0), Q(-2))));
     });
     f.Branches = Star({0.5, 0.5}, {{0.5 + ObliqueCuspTop(), 1}, {1, 0.5}});
+    f.Pending = false;
     Check(f);
 }
 
