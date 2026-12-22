@@ -800,6 +800,82 @@ void ReverseQuarticChart(BSplineSurface& s)
     }
 }
 
+/// One operand order of a moved-chart run: the spline is the second
+/// operand when swapped, and its u chart is reversed when `Reversed`.
+struct MovedRun {
+    const Surface& First;
+    const Surface& Second;
+    const Stereon::Context& Policy;
+    bool Swapped = false;
+    bool Reversed = false;
+};
+
+/// Hold one branch of a moved-chart run to the original fixture: its
+/// bound and pcurve deviation, its exact endpoints mapped back to the
+/// original chart (claiming an unused expected half-branch, of the same
+/// contact kind when `matchContact`), and the independent height residual.
+void CheckMovedBranch(const Fixture& f, const Built& b, const Stereon::IntersectionBranch& br,
+                      const MovedRun& run, std::vector<bool>& used, const bool matchContact)
+{
+    REQUIRE(br.Bound <= run.Policy.GetResolution());
+    REQUIRE(IntersectTest::PcurveDeviation(br, run.First, run.Second, 64) <= br.Bound + 1e-12);
+    const auto original = [&](double param) {
+        const Point2 uv = Eval(run.Swapped ? br.OnB : br.OnA, param);
+        return run.Reversed ? Point2{1.0 - uv.X, uv.Y} : uv;
+    };
+    const auto from = original(br.Range.GetLower());
+    const auto to = original(br.Range.GetUpper());
+    const bool tangent = br.Contact == Stereon::ContactType::Tangential;
+    bool found = false;
+    for (std::size_t i = 0; i < f.Branches.size() && !found; ++i) {
+        const auto& expected = f.Branches[i];
+        const bool contact = !matchContact || expected.Tangential == tangent;
+        if (!used[i] && contact && EndsMatch(expected, from, to, ExactReach)) {
+            used[i] = found = true;
+        }
+    }
+    REQUIRE(found);
+    for (const double param : IntersectTest::SamplesOf(br.Range, 32)) {
+        const auto uv = original(param);
+        const double residual = std::abs(f.H.Eval(uv.X, uv.Y)) * b.Lift;
+        REQUIRE(residual <= 8.0 * ctx.GetResolution());
+    }
+}
+
+/// Reverse the spline's u chart, move both operands by a dyadic rigid
+/// motion and scale, and require `count` transverse half-branches in both
+/// operand orders, each held to the original fixture by CheckMovedBranch.
+void CheckMovedExtension(const Fixture& f, const bool trimmed, const std::size_t count)
+{
+    Built b = Build(f);
+    ReverseQuarticChart(b.Spline);
+    constexpr double Scale = 8.0;
+    MoveQuarticChart(b.Spline, Scale);
+    MoveQuarticChart(b.Cover, Scale);
+    const Surface s{b.Spline};
+    const Surface c{b.Cover};
+    const Box2 trim{Interval{0.25, 0.875}, Interval{0.25, 0.875}};
+    const Box2 domain = trimmed ? trim : Box2::Everything();
+    const auto scaled = ctx.WithToleranceCeiling(Scale * ctx.GetToleranceCeiling());
+    const auto policy = scaled.WithResolution(Scale * ctx.GetResolution());
+    for (const bool swapped : {false, true}) {
+        const MovedRun run{swapped ? c : s, swapped ? s : c, policy, swapped, true};
+        const auto first = swapped ? Box2::Everything() : domain;
+        const auto second = swapped ? domain : Box2::Everything();
+        const auto r = Intersect(run.First, first, run.Second, second, Scale * tolerance, policy);
+        INFO(IntersectTest::ErrorText(r));
+        REQUIRE(r.has_value());
+        REQUIRE(r->Points.empty());
+        REQUIRE(r->Overlaps.empty());
+        REQUIRE(r->Branches.size() == count);
+        std::vector<bool> used(f.Branches.size(), false);
+        for (const auto& br : r->Branches) {
+            REQUIRE(br.Contact != Stereon::ContactType::Tangential);
+            CheckMovedBranch(f, b, br, run, used, false);
+        }
+    }
+}
+
 /// Both operands retain the same certified isolated contact after a
 /// rigid motion, a scale change and an exact chart reversal (MR-01--04).
 void CheckMovedQuarticPoint(Built b, const Box2& domain, const double scale,
@@ -1015,53 +1091,7 @@ TEST_CASE("triple-node chart extensions preserve six branches under motion",
                                            {0.75, 0.5}, {0.25, 0.25}, {0.75, 0.75}};
             f.Branches = Star({0.5, 0.5}, ends);
         }
-        Built b = Build(f);
-        ReverseQuarticChart(b.Spline);
-        constexpr double Scale = 8.0;
-        MoveQuarticChart(b.Spline, Scale);
-        MoveQuarticChart(b.Cover, Scale);
-        const Surface s{b.Spline};
-        const Surface c{b.Cover};
-        const Box2 trim{Interval{0.25, 0.875}, Interval{0.25, 0.875}};
-        const Box2 domain = trimmed ? trim : Box2::Everything();
-        const auto scaled = ctx.WithToleranceCeiling(Scale * ctx.GetToleranceCeiling());
-        const auto policy = scaled.WithResolution(Scale * ctx.GetResolution());
-        for (const bool swapped : {false, true}) {
-            const Surface& a = swapped ? c : s;
-            const Surface& cover = swapped ? s : c;
-            const auto first = swapped ? Box2::Everything() : domain;
-            const auto second = swapped ? domain : Box2::Everything();
-            const auto r = Intersect(a, first, cover, second, Scale * tolerance, policy);
-            INFO(IntersectTest::ErrorText(r));
-            REQUIRE(r.has_value());
-            REQUIRE(r->Points.empty());
-            REQUIRE(r->Overlaps.empty());
-            REQUIRE(r->Branches.size() == 6);
-            std::vector<bool> used(f.Branches.size(), false);
-            for (const auto& br : r->Branches) {
-                REQUIRE(br.Contact != Stereon::ContactType::Tangential);
-                REQUIRE(br.Bound <= policy.GetResolution());
-                REQUIRE(IntersectTest::PcurveDeviation(br, a, cover, 64) <= br.Bound + 1e-12);
-                const auto original = [&](const double param) {
-                    const Point2 uv = Eval(swapped ? br.OnB : br.OnA, param);
-                    return Point2{1.0 - uv.X, uv.Y};
-                };
-                const auto from = original(br.Range.GetLower());
-                const auto to = original(br.Range.GetUpper());
-                bool found = false;
-                for (std::size_t i = 0; i < f.Branches.size() && !found; ++i) {
-                    if (!used[i] && EndsMatch(f.Branches[i], from, to, ExactReach)) {
-                        used[i] = found = true;
-                    }
-                }
-                REQUIRE(found);
-                for (const double param : IntersectTest::SamplesOf(br.Range, 32)) {
-                    const auto uv = original(param);
-                    const double residual = std::abs(f.H.Eval(uv.X, uv.Y)) * b.Lift;
-                    REQUIRE(residual <= 8.0 * ctx.GetResolution());
-                }
-            }
-        }
+        CheckMovedExtension(f, trimmed, 6);
     }
 }
 
@@ -1149,53 +1179,7 @@ TEST_CASE("cusp chart extensions preserve both halves under motion",
             const double y = Root2 / 8.0;
             f.Branches = Star({0.5, 0.5}, {{0.75, 0.5 - y}, {0.75, 0.5 + y}});
         }
-        Built b = Build(f);
-        ReverseQuarticChart(b.Spline);
-        constexpr double Scale = 8.0;
-        MoveQuarticChart(b.Spline, Scale);
-        MoveQuarticChart(b.Cover, Scale);
-        const Surface s{b.Spline};
-        const Surface c{b.Cover};
-        const Box2 trim{Interval{0.25, 0.875}, Interval{0.25, 0.875}};
-        const Box2 domain = trimmed ? trim : Box2::Everything();
-        const auto scaled = ctx.WithToleranceCeiling(Scale * ctx.GetToleranceCeiling());
-        const auto policy = scaled.WithResolution(Scale * ctx.GetResolution());
-        for (const bool swapped : {false, true}) {
-            const Surface& a = swapped ? c : s;
-            const Surface& cover = swapped ? s : c;
-            const auto first = swapped ? Box2::Everything() : domain;
-            const auto second = swapped ? domain : Box2::Everything();
-            const auto r = Intersect(a, first, cover, second, Scale * tolerance, policy);
-            INFO(IntersectTest::ErrorText(r));
-            REQUIRE(r.has_value());
-            REQUIRE(r->Points.empty());
-            REQUIRE(r->Overlaps.empty());
-            REQUIRE(r->Branches.size() == 2);
-            std::vector<bool> used(2, false);
-            for (const auto& br : r->Branches) {
-                REQUIRE(br.Contact != Stereon::ContactType::Tangential);
-                REQUIRE(br.Bound <= policy.GetResolution());
-                REQUIRE(IntersectTest::PcurveDeviation(br, a, cover, 64) <= br.Bound + 1e-12);
-                const auto original = [&](double param) {
-                    const Point2 uv = Eval(swapped ? br.OnB : br.OnA, param);
-                    return Point2{1.0 - uv.X, uv.Y};
-                };
-                const auto from = original(br.Range.GetLower());
-                const auto to = original(br.Range.GetUpper());
-                bool found = false;
-                for (std::size_t i = 0; i < 2 && !found; ++i) {
-                    if (!used[i] && EndsMatch(f.Branches[i], from, to, ExactReach)) {
-                        used[i] = found = true;
-                    }
-                }
-                REQUIRE(found);
-                for (const double param : IntersectTest::SamplesOf(br.Range, 32)) {
-                    const auto uv = original(param);
-                    const double residual = std::abs(f.H.Eval(uv.X, uv.Y)) * b.Lift;
-                    REQUIRE(residual <= 8.0 * ctx.GetResolution());
-                }
-            }
-        }
+        CheckMovedExtension(f, trimmed, 2);
     }
 }
 
@@ -1262,9 +1246,8 @@ void CheckConeMotion(const Fixture& f, const bool reverse)
     const auto policy = scaled.WithResolution(Scale * ctx.GetResolution());
     const Box2 domain = Box2::Everything();
     for (const bool swapped : {false, true}) {
-        const Surface& a = swapped ? c : s;
-        const Surface& cover = swapped ? s : c;
-        const auto r = Intersect(a, domain, cover, domain, Scale * tolerance, policy);
+        const MovedRun run{swapped ? c : s, swapped ? s : c, policy, swapped, reverse};
+        const auto r = Intersect(run.First, domain, run.Second, domain, Scale * tolerance, policy);
         INFO(IntersectTest::ErrorText(r));
         REQUIRE(r.has_value());
         REQUIRE(r->Points.empty());
@@ -1273,26 +1256,7 @@ void CheckConeMotion(const Fixture& f, const bool reverse)
         std::vector<bool> used(f.Branches.size(), false);
         for (const auto& br : r->Branches) {
             REQUIRE(br.Contact != Stereon::ContactType::Tangential);
-            REQUIRE(br.Bound <= policy.GetResolution());
-            REQUIRE(IntersectTest::PcurveDeviation(br, a, cover, 64) <= br.Bound + 1e-12);
-            const auto original = [&](double param) {
-                const Point2 uv = Eval(swapped ? br.OnB : br.OnA, param);
-                return reverse ? Point2{1.0 - uv.X, uv.Y} : uv;
-            };
-            const auto from = original(br.Range.GetLower());
-            const auto to = original(br.Range.GetUpper());
-            bool found = false;
-            for (std::size_t i = 0; i < f.Branches.size() && !found; ++i) {
-                if (!used[i] && EndsMatch(f.Branches[i], from, to, ExactReach)) {
-                    used[i] = found = true;
-                }
-            }
-            REQUIRE(found);
-            for (const double param : IntersectTest::SamplesOf(br.Range, 32)) {
-                const auto uv = original(param);
-                const double residual = std::abs(f.H.Eval(uv.X, uv.Y)) * b.Lift;
-                REQUIRE(residual <= 8.0 * ctx.GetResolution());
-            }
+            CheckMovedBranch(f, b, br, run, used, false);
         }
     }
 }
@@ -1334,6 +1298,7 @@ void CheckConeOffsets(const Fixture& f)
 
 } // namespace
 
+/// Group B: a cubic tangent cone of three distinct rational lines.
 TEST_CASE("blocker 4 scope: three distinct lines y(x - y)(x + 2y)",
           "[intersect][generic][higher-order][scope]")
 {
@@ -1549,9 +1514,9 @@ void CheckMixedMotion(const Fixture& f)
         const auto policy = scaled.WithResolution(Scale * ctx.GetResolution());
         const Box2 domain = Box2::Everything();
         for (const bool swapped : {false, true}) {
-            const Surface& a = swapped ? c : s;
-            const Surface& cover = swapped ? s : c;
-            const auto r = Intersect(a, domain, cover, domain, Scale * tolerance, policy);
+            const MovedRun run{swapped ? c : s, swapped ? s : c, policy, swapped, reverse};
+            const auto r =
+                Intersect(run.First, domain, run.Second, domain, Scale * tolerance, policy);
             INFO(IntersectTest::ErrorText(r));
             REQUIRE(r.has_value());
             REQUIRE(r->Points.empty());
@@ -1559,32 +1524,10 @@ void CheckMixedMotion(const Fixture& f)
             REQUIRE(r->Branches.size() == f.Branches.size());
             std::vector<bool> used(f.Branches.size(), false);
             for (const auto& br : r->Branches) {
-                const bool tangent = br.Contact == Stereon::ContactType::Tangential;
-                if (tangent) {
+                if (br.Contact == Stereon::ContactType::Tangential) {
                     REQUIRE(br.Transition == Stereon::SideTransition::SameSide);
                 }
-                REQUIRE(br.Bound <= policy.GetResolution());
-                REQUIRE(IntersectTest::PcurveDeviation(br, a, cover, 64) <= br.Bound + 1e-12);
-                const auto original = [&](double param) {
-                    const Point2 uv = Eval(swapped ? br.OnB : br.OnA, param);
-                    return reverse ? Point2{1.0 - uv.X, uv.Y} : uv;
-                };
-                const auto from = original(br.Range.GetLower());
-                const auto to = original(br.Range.GetUpper());
-                bool found = false;
-                for (std::size_t i = 0; i < f.Branches.size() && !found; ++i) {
-                    const auto& expected = f.Branches[i];
-                    if (!used[i] && expected.Tangential == tangent &&
-                        EndsMatch(expected, from, to, ExactReach)) {
-                        used[i] = found = true;
-                    }
-                }
-                REQUIRE(found);
-                for (const double param : IntersectTest::SamplesOf(br.Range, 32)) {
-                    const auto uv = original(param);
-                    const double residual = std::abs(f.H.Eval(uv.X, uv.Y)) * b.Lift;
-                    REQUIRE(residual <= 8.0 * ctx.GetResolution());
-                }
+                CheckMovedBranch(f, b, br, run, used, true);
             }
         }
     }

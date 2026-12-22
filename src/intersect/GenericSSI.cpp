@@ -3172,66 +3172,31 @@ SupportPointInEitherOrder(const BSplineSurface& a, const Box2& domainA, const BS
                        : HigherPointInEitherOrder(a, domainA, b, domainB, tolerance, ctx);
 }
 
+/// A higher-order graph certificate with the spline first.
+using HigherGraphCertificate = std::optional<SurfaceSurfaceIntersection> (*)(
+    const BSplineSurface&, const Box2&, const BSplineSurface&, const Box2&, const Context&);
+
 /// Higher-order graphs have their own complete factorization and
-/// all-or-nothing native branch certification.
+/// all-or-nothing native branch certification. Each certificate is tried
+/// in both operand orders before the next, in this fixed order.
 [[nodiscard]] std::optional<SurfaceSurfaceIntersection>
 HigherGraphInEitherOrder(const BSplineSurface& a, const Box2& domainA, const BSplineSurface& b,
                          const Box2& domainB, const Context& ctx)
 {
-    if (auto graph = HigherGraph(a, domainA, b, domainB, ctx)) {
-        return graph;
+    static constexpr std::array<HigherGraphCertificate, 9> Certificates{
+        &HigherGraph,        &HigherTripleGraph, &HigherRationalTriple,
+        &HigherCurvedTriple, &HigherPlaneCusp,   &HigherCurvedCusp,
+        &HigherConeGraph,    &HigherValleyGraph, &HigherMixedKnotGraph,
+    };
+    for (const HigherGraphCertificate certificate : Certificates) {
+        if (auto graph = certificate(a, domainA, b, domainB, ctx)) {
+            return graph;
+        }
+        if (auto graph = certificate(b, domainB, a, domainA, ctx)) {
+            return Swapped(std::move(*graph));
+        }
     }
-    if (auto graph = HigherGraph(b, domainB, a, domainA, ctx)) {
-        return Swapped(std::move(*graph));
-    }
-    if (auto graph = HigherTripleGraph(a, domainA, b, domainB, ctx)) {
-        return graph;
-    }
-    if (auto graph = HigherTripleGraph(b, domainB, a, domainA, ctx)) {
-        return Swapped(std::move(*graph));
-    }
-    if (auto graph = HigherRationalTriple(a, domainA, b, domainB, ctx)) {
-        return graph;
-    }
-    if (auto graph = HigherRationalTriple(b, domainB, a, domainA, ctx)) {
-        return Swapped(std::move(*graph));
-    }
-    if (auto graph = HigherCurvedTriple(a, domainA, b, domainB, ctx)) {
-        return graph;
-    }
-    if (auto graph = HigherCurvedTriple(b, domainB, a, domainA, ctx)) {
-        return Swapped(std::move(*graph));
-    }
-    if (auto graph = HigherPlaneCusp(a, domainA, b, domainB, ctx)) {
-        return graph;
-    }
-    if (auto graph = HigherPlaneCusp(b, domainB, a, domainA, ctx)) {
-        return Swapped(std::move(*graph));
-    }
-    if (auto graph = HigherCurvedCusp(a, domainA, b, domainB, ctx)) {
-        return graph;
-    }
-    if (auto graph = HigherCurvedCusp(b, domainB, a, domainA, ctx)) {
-        return Swapped(std::move(*graph));
-    }
-    if (auto graph = HigherConeGraph(a, domainA, b, domainB, ctx)) {
-        return graph;
-    }
-    if (auto graph = HigherConeGraph(b, domainB, a, domainA, ctx)) {
-        return Swapped(std::move(*graph));
-    }
-    if (auto graph = HigherValleyGraph(a, domainA, b, domainB, ctx)) {
-        return graph;
-    }
-    if (auto graph = HigherValleyGraph(b, domainB, a, domainA, ctx)) {
-        return Swapped(std::move(*graph));
-    }
-    if (auto graph = HigherMixedKnotGraph(a, domainA, b, domainB, ctx)) {
-        return graph;
-    }
-    auto graph = HigherMixedKnotGraph(b, domainB, a, domainA, ctx);
-    return graph ? std::optional<SurfaceSurfaceIntersection>{Swapped(std::move(*graph))}
-                 : std::nullopt;
+    return std::nullopt;
 }
 
 /// The singular cases with a global certificate bypass generic tracing.

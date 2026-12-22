@@ -17,14 +17,26 @@ using HigherPower = ExactSquarePower<5>;
     return degree == 2 || degree == 4;
 }
 
+/// Accept only the positive power-of-two weights 1/2, 1 and 2.
+[[nodiscard]] bool HigherDyadicWeight(const double w)
+{
+    return w == 0.5 || w == 1.0 || w == 2.0;
+}
+
+/// The supported even degrees on both axes with reduced clamped knots.
+[[nodiscard]] bool HigherEvenChart(const BSplineSurface& s)
+{
+    return HigherDegree(s.DegreeU) && HigherDegree(s.DegreeV) &&
+           ReducedKnots(s.KnotsU, s.DegreeU) && ReducedKnots(s.KnotsV, s.DegreeV);
+}
+
 /// Full polynomial chart for graphs; point certificates additionally
 /// admit interior trims and positive power-of-two weights in [1/2, 2].
 /// This bounded weight range preserves the existing exact exponent budget.
 [[nodiscard]] bool HigherLayout(const BSplineSurface& s, const Box2& requested,
                                 const bool pointOnly)
 {
-    if (!HigherDegree(s.DegreeU) || !HigherDegree(s.DegreeV) ||
-        !ReducedKnots(s.KnotsU, s.DegreeU) || !ReducedKnots(s.KnotsV, s.DegreeV)) {
+    if (!HigherEvenChart(s)) {
         return false;
     }
     const Box2 domain = SearchedDomain(s, requested);
@@ -32,8 +44,7 @@ using HigherPower = ExactSquarePower<5>;
         return s.Weights.empty() && domain == Domain(s);
     }
     return !domain.X.IsEmpty() && !domain.Y.IsEmpty() &&
-           std::ranges::all_of(s.Weights,
-                               [](double w) { return w == 0.5 || w == 1.0 || w == 2.0; });
+           std::ranges::all_of(s.Weights, HigherDyadicWeight);
 }
 
 /// Exact homogeneous signed-height numerator in original parameter order.
@@ -60,6 +71,20 @@ using HigherPower = ExactSquarePower<5>;
     ReducedRaise(net, s.KnotsU, p, true);
     ReducedRaise(net, s.KnotsV, q, false);
     return ExactGlobalPower<5>(net, p, q);
+}
+
+/// True when every coefficient that `allowed` does not admit is exactly zero.
+template <class Power, class Allowed>
+[[nodiscard]] bool HigherOnlyTerms(const Power& h, const Allowed& allowed)
+{
+    for (std::size_t i = 0; i < h.size(); ++i) {
+        for (std::size_t j = 0; j < h[i].size(); ++j) {
+            if (!allowed(i, j) && !h[i][j].IsZero()) {
+                return false;
+            }
+        }
+    }
+    return true;
 }
 
 /// A homogeneous binary quartic is definite iff its sign is fixed on
@@ -265,14 +290,8 @@ HigherIsolated(const BSplineSurface& s, const Box2& requested, const BSplineSurf
     if (h[u][v].IsZero()) {
         return false;
     }
-    for (std::size_t i = 0; i < h.size(); ++i) {
-        for (std::size_t j = 0; j < h[i].size(); ++j) {
-            if ((i != 0 || j != 0) && (i != u || j != v) && !h[i][j].IsZero()) {
-                return false;
-            }
-        }
-    }
-    return true;
+    return HigherOnlyTerms(
+        h, [&](std::size_t i, std::size_t j) { return (i == 0 && j == 0) || (i == u && j == v); });
 }
 
 /// Bounded dyadic proposal for a common-chart map. Its identity is
@@ -292,6 +311,29 @@ struct HigherAxisMap {
     double Scale;
 };
 
+/// Propose shift = delta / slope and scale = partner / slope on the
+/// bounded dyadic grid, then verify both products exactly.
+template <class Exact>
+[[nodiscard]] std::optional<HigherAxisMap>
+HigherVerifiedAxis(const Exact& slope, const Exact& delta, const Exact& partner)
+{
+    const Interval a = ReducedEnclose(slope);
+    if (a.GetLower() <= 0.0 && a.GetUpper() >= 0.0) {
+        return std::nullopt;
+    }
+    const auto shift = HigherMapCandidate(ReducedEnclose(delta) / a);
+    const auto scale = HigherMapCandidate(ReducedEnclose(partner) / a);
+    if (!shift || !scale || *scale == 0.0) {
+        return std::nullopt;
+    }
+    const bool sameShift = Difference(Scaled(slope, *shift), delta).IsZero();
+    const bool sameScale = Difference(Scaled(slope, *scale), partner).IsZero();
+    if (!sameShift || !sameScale) {
+        return std::nullopt;
+    }
+    return HigherAxisMap{*shift, *scale};
+}
+
 /// Propose the affine parameter correspondence and verify both exact
 /// coefficient identities. Nonzero slopes prove injectivity of this
 /// projected coordinate on each original surface.
@@ -303,23 +345,7 @@ struct HigherAxisMap {
     }
     const std::size_t u = alongU ? 1 : 0;
     const std::size_t v = alongU ? 0 : 1;
-    const auto& slope = s[u][v];
-    const Interval a = ReducedEnclose(slope);
-    if (a.GetLower() <= 0.0 && a.GetUpper() >= 0.0) {
-        return std::nullopt;
-    }
-    const auto delta = Difference(p[0][0], s[0][0]);
-    const auto shift = HigherMapCandidate(ReducedEnclose(delta) / a);
-    const auto scale = HigherMapCandidate(ReducedEnclose(p[u][v]) / a);
-    if (!shift || !scale || *scale == 0.0) {
-        return std::nullopt;
-    }
-    const bool sameShift = Difference(Scaled(slope, *shift), delta).IsZero();
-    const bool sameScale = Difference(Scaled(slope, *scale), p[u][v]).IsZero();
-    if (!sameShift || !sameScale) {
-        return std::nullopt;
-    }
-    return HigherAxisMap{*shift, *scale};
+    return HigherVerifiedAxis(s[u][v], Difference(p[0][0], s[0][0]), p[u][v]);
 }
 
 /// Compose one polynomial axis with x = shift + scale * X using only
@@ -347,6 +373,34 @@ struct HigherCommonChart {
     HigherAxisMap V;
 };
 
+/// All three Cartesian components as exact global power polynomials.
+[[nodiscard]] std::optional<std::array<HigherPower, 3>> HigherCoordinates(const BSplineSurface& s)
+{
+    std::array<HigherPower, 3> result{};
+    for (std::size_t axis = 0; axis < result.size(); ++axis) {
+        auto h = HigherCoordinate(s, axis);
+        if (!h) {
+            return std::nullopt;
+        }
+        result[axis] = std::move(*h);
+    }
+    return result;
+}
+
+/// The third source coordinate composed with the common chart, minus the
+/// partner's: the complete scalar residual in partner coordinates.
+[[nodiscard]] HigherPower HigherChartResidual(const HigherPower& source, const HigherPower& partner,
+                                              const HigherAxisMap& u, const HigherAxisMap& v)
+{
+    auto residual = HigherComposeAxis(HigherComposeAxis(source, u, true), v, false);
+    for (std::size_t m = 0; m < residual.size(); ++m) {
+        for (std::size_t n = 0; n < residual[m].size(); ++n) {
+            residual[m][n] = Difference(residual[m][n], partner[m][n]);
+        }
+    }
+    return residual;
+}
+
 /// Find a common axis-aligned affine projection. Every component is
 /// reconstructed from stored poles and every refined piece must agree.
 /// Two distinct Cartesian coordinates establish an injective graph
@@ -354,38 +408,24 @@ struct HigherCommonChart {
 [[nodiscard]] auto HigherCommonChartOf(const BSplineSurface& s, const BSplineSurface& p)
     -> std::optional<HigherCommonChart>
 {
-    std::array<HigherPower, 3> source{};
-    std::array<HigherPower, 3> partner{};
-    for (std::size_t axis = 0; axis < source.size(); ++axis) {
-        auto a = HigherCoordinate(s, axis);
-        auto b = HigherCoordinate(p, axis);
-        if (!a || !b) {
-            return std::nullopt;
-        }
-        source[axis] = std::move(*a);
-        partner[axis] = std::move(*b);
+    const auto source = HigherCoordinates(s);
+    const auto partner = HigherCoordinates(p);
+    if (!source || !partner) {
+        return std::nullopt;
     }
-    for (std::size_t i = 0; i < source.size(); ++i) {
-        const auto u = HigherCommonAxis(source[i], partner[i], true);
+    for (std::size_t i = 0; i < source->size(); ++i) {
+        const auto u = HigherCommonAxis((*source)[i], (*partner)[i], true);
         if (!u) {
             continue;
         }
-        for (std::size_t j = 0; j < source.size(); ++j) {
-            if (i == j) {
-                continue;
+        for (std::size_t j = 0; j < source->size(); ++j) {
+            const auto v =
+                i == j ? std::nullopt : HigherCommonAxis((*source)[j], (*partner)[j], false);
+            if (v) {
+                const std::size_t k = 3 - i - j;
+                return HigherCommonChart{HigherChartResidual((*source)[k], (*partner)[k], *u, *v),
+                                         *u, *v};
             }
-            const auto v = HigherCommonAxis(source[j], partner[j], false);
-            if (!v) {
-                continue;
-            }
-            const std::size_t k = 3 - i - j;
-            auto residual = HigherComposeAxis(HigherComposeAxis(source[k], *u, true), *v, false);
-            for (std::size_t m = 0; m < residual.size(); ++m) {
-                for (std::size_t n = 0; n < residual[m].size(); ++n) {
-                    residual[m][n] = Difference(residual[m][n], partner[k][m][n]);
-                }
-            }
-            return HigherCommonChart{std::move(residual), *u, *v};
         }
     }
     return std::nullopt;
@@ -422,6 +462,16 @@ HigherCommonWitness(const BSplineSurface& s, const Point2& a, const BSplineSurfa
     return IntersectionPoint{point, a, b, error};
 }
 
+/// The bounded curved point family: nonrational degree-four source and
+/// degree-two partner charts on exactly representable common domains.
+[[nodiscard]] bool HigherCurvedPointPair(const BSplineSurface& s, const Box2& requested,
+                                         const BSplineSurface& p, const Box2& partnerRequested)
+{
+    const bool degrees = s.DegreeU == 4 && s.DegreeV == 4 && p.DegreeU == 2 && p.DegreeV == 2;
+    return degrees && s.Weights.empty() && p.Weights.empty() && HigherLayout(s, requested, true) &&
+           HigherLayout(p, partnerRequested, true) && ReducedExactDomain(s, p);
+}
+
 /// A quartic contact between two nonrational graphs with certified
 /// common Cartesian coordinates. The initial bounded family admits
 /// degree-four source and degree-two partner charts only.
@@ -429,10 +479,7 @@ HigherCommonWitness(const BSplineSurface& s, const Point2& a, const BSplineSurfa
 HigherCurvedIsolated(const BSplineSurface& s, const Box2& requested, const BSplineSurface& p,
                      const Box2& partnerRequested, const double tolerance, const Context& ctx)
 {
-    if (!(tolerance > 0.0) || s.DegreeU != 4 || s.DegreeV != 4 || p.DegreeU != 2 ||
-        p.DegreeV != 2 || !s.Weights.empty() || !p.Weights.empty() ||
-        !HigherLayout(s, requested, true) || !HigherLayout(p, partnerRequested, true) ||
-        !ReducedExactDomain(s, p)) {
+    if (!(tolerance > 0.0) || !HigherCurvedPointPair(s, requested, p, partnerRequested)) {
         return std::nullopt;
     }
     const auto chart = HigherCommonChartOf(s, p);
@@ -787,6 +834,28 @@ struct HigherCurves {
     return true;
 }
 
+/// Publish every canonical piece or none: each stored curve passes the
+/// native deviation certificate, and all share the exact common node.
+[[nodiscard]] std::optional<SurfaceSurfaceIntersection>
+HigherPublish(const std::vector<HigherPiece>& pieces, const HigherChart& chart,
+              const HigherProjection& m, const BSplineSurface& cover, const BSplineSurface& s,
+              const BSplineSurface& plane, const Context& ctx)
+{
+    SurfaceSurfaceIntersection result;
+    const Surface a{s};
+    const Surface b{plane};
+    for (const auto& piece : pieces) {
+        auto branch = HigherBranch(HigherControl(piece, chart, m, cover), piece.Tangent, ctx);
+        if (!branch || !Keep(result, std::move(*branch), a, b, ctx)) {
+            return std::nullopt;
+        }
+    }
+    if (!HigherConnected(result, ctx.GetResolution())) {
+        return std::nullopt;
+    }
+    return result;
+}
+
 /// Publish every half-branch or none. Exact polynomial factorization and
 /// the injective projected chart prove completeness and incidence;
 /// independent native deviation certificates check the stored curves.
@@ -875,29 +944,40 @@ struct HigherTriple {
     return {root.X + reach * dir.X, root.Y + reach * dir.Y};
 }
 
+/// Every bound of the requested rectangle lies on the dyadic clipping grid.
+[[nodiscard]] bool HigherDyadicBox(const Box2& domain)
+{
+    return HigherTripleDyadic(domain.X.GetLower()) && HigherTripleDyadic(domain.X.GetUpper()) &&
+           HigherTripleDyadic(domain.Y.GetLower()) && HigherTripleDyadic(domain.Y.GetUpper());
+}
+
+/// A canonical ray direction under the matched chart symmetry.
+[[nodiscard]] Point2 HigherChartDirection(const HigherChart& chart, Point2 dir)
+{
+    if (chart.Swap) {
+        std::swap(dir.X, dir.Y);
+    }
+    if (chart.FlipU) {
+        dir.X = -dir.X;
+    }
+    if (chart.FlipV) {
+        dir.Y = -dir.Y;
+    }
+    return dir;
+}
+
 /// Enumerate all six rays of the proved factorization, respecting the
 /// matched chart symmetry and the exact requested source trim.
 [[nodiscard]] std::vector<HigherPiece> HigherTriplePieces(const HigherTriple& node,
                                                           const Box2& domain)
 {
-    if (!HigherRootInside(domain, node.Root) || !HigherTripleDyadic(domain.X.GetLower()) ||
-        !HigherTripleDyadic(domain.X.GetUpper()) || !HigherTripleDyadic(domain.Y.GetLower()) ||
-        !HigherTripleDyadic(domain.Y.GetUpper())) {
+    if (!HigherRootInside(domain, node.Root) || !HigherDyadicBox(domain)) {
         return {};
     }
     std::vector<HigherPiece> pieces;
     const auto root = HigherAt(node.Root.X, node.Root.Y);
     for (const Point2 direction : {Point2{1.0, 0.0}, Point2{0.0, 1.0}, Point2{1.0, 1.0}}) {
-        Point2 dir = direction;
-        if (node.Chart.Swap) {
-            std::swap(dir.X, dir.Y);
-        }
-        if (node.Chart.FlipU) {
-            dir.X = -dir.X;
-        }
-        if (node.Chart.FlipV) {
-            dir.Y = -dir.Y;
-        }
+        const Point2 dir = HigherChartDirection(node.Chart, direction);
         for (const double sign : {-1.0, 1.0}) {
             const auto end = HigherTripleEnd(node.Root, domain, {sign * dir.X, sign * dir.Y});
             pieces.push_back({{root, HigherAt(end.X, end.Y)}, false});
@@ -926,21 +1006,9 @@ HigherTripleGraph(const BSplineSurface& s, const Box2& requested, const BSplineS
     if (!projection || pieces.size() != 6) {
         return std::nullopt;
     }
-    SurfaceSurfaceIntersection result;
-    const Surface a{s};
-    const Surface b{plane};
+    // Every triple-node piece is a transverse ray (Tangent false).
     const HigherChart identity{false, false, false};
-    for (const auto& piece : pieces) {
-        auto curves = HigherControl(piece, identity, *projection, support->Cover);
-        auto branch = HigherBranch(std::move(curves), false, ctx);
-        if (!branch || !Keep(result, std::move(*branch), a, b, ctx)) {
-            return std::nullopt;
-        }
-    }
-    if (!HigherConnected(result, ctx.GetResolution())) {
-        return std::nullopt;
-    }
-    return result;
+    return HigherPublish(pieces, identity, *projection, support->Cover, s, plane, ctx);
 }
 
 /// This first lifted-branch family uses a single biquadratic Bezier patch.
@@ -1106,6 +1174,31 @@ HigherTripleGraph(const BSplineSurface& s, const Box2& requested, const BSplineS
                     Curve2d(std::move(*onCover)), Interval{0.0, 1.0});
 }
 
+/// Lift each straight ray piece from its node to its end and keep every
+/// lifted branch or none, then require the exact common node.
+template <class Lift>
+[[nodiscard]] std::optional<SurfaceSurfaceIntersection>
+HigherLiftAll(const std::vector<HigherPiece>& pieces, const BSplineSurface& s,
+              const BSplineSurface& p, const Context& ctx, const Lift& lift)
+{
+    SurfaceSurfaceIntersection result;
+    const Surface a{s};
+    const Surface b{p};
+    for (const auto& piece : pieces) {
+        const auto& uv = piece.Poles;
+        const Point2 start{Midpoint(uv[0][0]), Midpoint(uv[0][1])};
+        const Point2 end{Midpoint(uv[1][0]), Midpoint(uv[1][1])};
+        auto br = lift(start, end);
+        if (!br || !Keep(result, std::move(*br), a, b, ctx)) {
+            return std::nullopt;
+        }
+    }
+    if (!HigherConnected(result, ctx.GetResolution())) {
+        return std::nullopt;
+    }
+    return result;
+}
+
 /// A certified rational triple node against a full affine cover. The
 /// positive homogeneous denominator preserves the exact six-ray zero set.
 [[nodiscard]] std::optional<SurfaceSurfaceIntersection>
@@ -1124,22 +1217,10 @@ HigherRationalTriple(const BSplineSurface& s, const Box2& requested, const BSpli
     if (pieces.size() != 6) {
         return std::nullopt;
     }
-    SurfaceSurfaceIntersection result;
-    const Surface a{s};
-    const Surface b{plane};
-    for (const auto& piece : pieces) {
-        const auto& p = piece.Poles;
-        const Point2 start{Midpoint(p[0][0]), Midpoint(p[0][1])};
-        const Point2 end{Midpoint(p[1][0]), Midpoint(p[1][1])};
-        auto br = HigherLiftedPlaneBranch(s, support->Cover, start, end);
-        if (!br || !Keep(result, std::move(*br), a, b, ctx)) {
-            return std::nullopt;
-        }
-    }
-    if (!HigherConnected(result, ctx.GetResolution())) {
-        return std::nullopt;
-    }
-    return result;
+    const auto lift = [&](const Point2& start, const Point2& end) {
+        return HigherLiftedPlaneBranch(s, support->Cover, start, end);
+    };
+    return HigherLiftAll(pieces, s, plane, ctx, lift);
 }
 
 /// Map a source parameter to an enclosed partner parameter by inversion
@@ -1184,6 +1265,49 @@ HigherLiftedCurvedBranch(const BSplineSurface& s, const HigherCommonChart& chart
                     Curve2d(std::move(*onPartner)), Interval{0.0, 1.0});
 }
 
+/// Two nonrational charts on exactly representable common domains, with
+/// the partner searched over its entire domain.
+[[nodiscard]] bool HigherCurvedPartner(const BSplineSurface& s, const BSplineSurface& p,
+                                       const Box2& partnerRequested)
+{
+    return s.Weights.empty() && p.Weights.empty() && ReducedExactDomain(s, p) &&
+           SearchedDomain(p, partnerRequested) == Domain(p);
+}
+
+/// Every corner of the source rectangle maps strictly inside the partner.
+[[nodiscard]] bool HigherCornersInside(const HigherCommonChart& chart, const Box2& domain)
+{
+    for (const double u : {domain.X.GetLower(), domain.X.GetUpper()}) {
+        for (const double v : {domain.Y.GetLower(), domain.Y.GetUpper()}) {
+            if (!HigherInterior(HigherPartnerAt(chart, Point2{u, v}))) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+/// The residual's triple node mapped to a dyadic source node, with the
+/// chart symmetry flipped by negative slopes. Equal-magnitude slopes keep
+/// the canonical diagonal direction.
+[[nodiscard]] std::optional<HigherTriple> HigherCurvedTripleNode(const HigherCommonChart& chart)
+{
+    if (std::abs(chart.U.Scale) != std::abs(chart.V.Scale)) {
+        return std::nullopt;
+    }
+    const auto node = HigherTripleOf(chart.Residual);
+    if (!node) {
+        return std::nullopt;
+    }
+    HigherTriple source{HigherCommonSource(chart, node->Root), node->Chart};
+    source.Chart.FlipU = source.Chart.FlipU != (chart.U.Scale < 0.0);
+    source.Chart.FlipV = source.Chart.FlipV != (chart.V.Scale < 0.0);
+    if (!HigherTripleDyadic(source.Root.X) || !HigherTripleDyadic(source.Root.Y)) {
+        return std::nullopt;
+    }
+    return source;
+}
+
 /// A complete curved triple-node certificate for biquadratic graph
 /// partners with equal-magnitude separable coordinate-map slopes.
 /// This preserves the canonical diagonal directions in source coordinates.
@@ -1191,53 +1315,24 @@ HigherLiftedCurvedBranch(const BSplineSurface& s, const HigherCommonChart& chart
 HigherCurvedTriple(const BSplineSurface& s, const Box2& requested, const BSplineSurface& p,
                    const Box2& partnerRequested, const Context& ctx)
 {
-    if (!HigherSingleQuadratic(s) || !HigherSingleQuadratic(p) || !s.Weights.empty() ||
-        !p.Weights.empty() || !ReducedExactDomain(s, p) ||
-        SearchedDomain(p, partnerRequested) != Domain(p)) {
+    if (!HigherSingleQuadratic(s) || !HigherSingleQuadratic(p) ||
+        !HigherCurvedPartner(s, p, partnerRequested)) {
         return std::nullopt;
     }
     const auto chart = HigherCommonChartOf(s, p);
-    if (!chart || std::abs(chart->U.Scale) != std::abs(chart->V.Scale)) {
-        return std::nullopt;
-    }
-    const auto node = HigherTripleOf(chart->Residual);
-    if (!node) {
-        return std::nullopt;
-    }
-    HigherTriple source{HigherCommonSource(*chart, node->Root), node->Chart};
-    source.Chart.FlipU = source.Chart.FlipU != (chart->U.Scale < 0.0);
-    source.Chart.FlipV = source.Chart.FlipV != (chart->V.Scale < 0.0);
-    if (!HigherTripleDyadic(source.Root.X) || !HigherTripleDyadic(source.Root.Y)) {
-        return std::nullopt;
-    }
+    const auto source = chart ? HigherCurvedTripleNode(*chart) : std::nullopt;
     const Box2 domain = SearchedDomain(s, requested);
-    for (const double u : {domain.X.GetLower(), domain.X.GetUpper()}) {
-        for (const double v : {domain.Y.GetLower(), domain.Y.GetUpper()}) {
-            if (!HigherInterior(HigherPartnerAt(*chart, Point2{u, v}))) {
-                return std::nullopt;
-            }
-        }
+    if (!source || !HigherCornersInside(*chart, domain)) {
+        return std::nullopt;
     }
-    const auto pieces = HigherTriplePieces(source, domain);
+    const auto pieces = HigherTriplePieces(*source, domain);
     if (pieces.size() != 6) {
         return std::nullopt;
     }
-    SurfaceSurfaceIntersection result;
-    const Surface a{s};
-    const Surface b{p};
-    for (const auto& piece : pieces) {
-        const auto& uv = piece.Poles;
-        const Point2 start{Midpoint(uv[0][0]), Midpoint(uv[0][1])};
-        const Point2 end{Midpoint(uv[1][0]), Midpoint(uv[1][1])};
-        auto br = HigherLiftedCurvedBranch(s, *chart, start, end);
-        if (!br || !Keep(result, std::move(*br), a, b, ctx)) {
-            return std::nullopt;
-        }
-    }
-    if (!HigherConnected(result, ctx.GetResolution())) {
-        return std::nullopt;
-    }
-    return result;
+    const auto lift = [&](const Point2& start, const Point2& end) {
+        return HigherLiftedCurvedBranch(s, *chart, start, end);
+    };
+    return HigherLiftAll(pieces, s, p, ctx, lift);
 }
 
 /// A bounded single bicubic-quadratic chart with the cubic coordinate
@@ -1246,8 +1341,17 @@ HigherCurvedTriple(const BSplineSurface& s, const Box2& requested, const BSpline
 {
     const bool degrees = s.DegreeU == 3 && s.DegreeV == 2;
     const bool knots = ReducedKnots(s.KnotsU, 3) && ReducedKnots(s.KnotsV, 2);
-    const auto weight = [](double w) { return w == 0.5 || w == 1.0 || w == 2.0; };
-    return degrees && knots && s.Poles.size() == 12 && std::ranges::all_of(s.Weights, weight);
+    return degrees && knots && s.Poles.size() == 12 &&
+           std::ranges::all_of(s.Weights, HigherDyadicWeight);
+}
+
+/// Exactly the two nonzero terms y^2 and x^3 of a centered cusp.
+[[nodiscard]] bool HigherCuspTerms(const HigherPower& h)
+{
+    const auto twoTerms = [](std::size_t i, std::size_t j) {
+        return (i == 0 && j == 2) || (i == 3 && j == 0);
+    };
+    return !h[0][2].IsZero() && !h[3][0].IsZero() && HigherOnlyTerms(h, twoTerms);
 }
 
 /// A centered scalar semicubical cusp has exactly two nonzero terms.
@@ -1256,15 +1360,8 @@ HigherCurvedTriple(const BSplineSurface& s, const Box2& requested, const BSpline
 [[nodiscard]] std::optional<double> HigherCuspSign(const HigherPower& h, const double su,
                                                    const double sv)
 {
-    if (h[0][2].IsZero() || h[3][0].IsZero() || su == 0.0 || sv == 0.0) {
+    if (su == 0.0 || sv == 0.0 || !HigherCuspTerms(h)) {
         return std::nullopt;
-    }
-    for (std::size_t i = 0; i < h.size(); ++i) {
-        for (std::size_t j = 0; j < h[i].size(); ++j) {
-            if (!(i == 0 && j == 2) && !(i == 3 && j == 0) && !h[i][j].IsZero()) {
-                return std::nullopt;
-            }
-        }
     }
     const auto cubic = Scaled(Scaled(h[3][0], sv), sv);
     const auto square = Scaled(Scaled(Scaled(h[0][2], su), su), su);
@@ -1343,6 +1440,16 @@ struct HigherCuspArc {
     HigherBernstein V;
 };
 
+/// The transverse end y stays in the box before the cubic coordinate
+/// exits; a full-reach arc (r = 1) needs the full transverse range.
+[[nodiscard]] bool HigherCuspEndFits(const Box2& domain, const double r, const Interval& y)
+{
+    if (r == 1.0) {
+        return domain.Y.GetLower() == 0.0 && domain.Y.GetUpper() == 1.0;
+    }
+    return y.GetLower() >= domain.Y.GetLower() && y.GetUpper() <= domain.Y.GetUpper();
+}
+
 /// Construct the complete clipped arc with an interval enclosure of the
 /// irrational endpoint. Decline trims that cut the transverse side first.
 [[nodiscard]] std::optional<HigherCuspArc>
@@ -1357,10 +1464,7 @@ HigherCuspArcOf(const Box2& domain, const double direction, const double side)
     }
     const double r = std::abs(2.0 * endU - 1.0);
     const Interval y = Interval{0.5} + Interval{0.5 * side * r} * HigherUnitSqrt(r);
-    if (r != 1.0 && (y.GetLower() < domain.Y.GetLower() || y.GetUpper() > domain.Y.GetUpper())) {
-        return std::nullopt;
-    }
-    if (r == 1.0 && (domain.Y.GetLower() != 0.0 || domain.Y.GetUpper() != 1.0)) {
+    if (!HigherCuspEndFits(domain, r, y)) {
         return std::nullopt;
     }
     if (Width(y) > 0x1p-35) {
@@ -1416,6 +1520,57 @@ HigherCuspArcOf(const Box2& domain, const double direction, const double side)
 
 /// Construct the original restricted spatial curve and the matching
 /// cover pcurve. Rational plane images preserve the same positive weights;
+/// curved partners use the exact common-chart affine parameter map.
+/// Rounded poles of the restricted homogeneous curve: its spatial poles,
+/// their positive weights and, against an affine cover, each pole's foot.
+struct HigherCuspPoles {
+    std::vector<Point3> Space;
+    std::vector<double> Weights;
+    std::vector<Point2> Partner;
+};
+
+/// Require positive weights and, when `feet` is set, cover feet strictly
+/// inside the cover for every pole of the restricted curve.
+[[nodiscard]] std::optional<HigherCuspPoles>
+HigherCuspSpace(const std::vector<HPoint>& h, const BSplineSurface& cover, const bool feet)
+{
+    HigherCuspPoles poles;
+    for (const auto& p : h) {
+        if (!(p.W.GetLower() > 0.0)) {
+            return std::nullopt;
+        }
+        const auto box = CartesianOf(p);
+        poles.Space.push_back(Middle(box));
+        poles.Weights.push_back(Midpoint(p.W));
+        if (feet) {
+            const auto foot = HigherFoot(cover, box);
+            if (!HigherInterior(foot)) {
+                return std::nullopt;
+            }
+            poles.Partner.push_back({Midpoint(foot[0]), Midpoint(foot[1])});
+        }
+    }
+    return poles;
+}
+
+/// The partner pcurve poles as the exact common-chart image of the
+/// source poles, each strictly inside the partner domain.
+[[nodiscard]] std::optional<std::vector<Point2>>
+HigherCuspChartPoles(const HigherCommonChart& chart, const std::vector<Point2>& source)
+{
+    std::vector<Point2> partner;
+    for (const auto& p : source) {
+        const auto uv = HigherPartnerAt(chart, p);
+        if (!HigherInterior(uv)) {
+            return std::nullopt;
+        }
+        partner.push_back({Midpoint(uv[0]), Midpoint(uv[1])});
+    }
+    return partner;
+}
+
+/// Construct the original restricted spatial curve and the matching
+/// cover pcurve. Rational plane images preserve the same positive weights;
 /// curved partners use the exact common-chart affine parameter map. A
 /// polynomial source gives polynomial curves: the native deviation
 /// certificate (CertifyDeviation) admits only non-rational B-splines.
@@ -1423,44 +1578,28 @@ HigherCuspArcOf(const Box2& domain, const double direction, const double side)
 HigherCuspLiftedBranch(const BSplineSurface& s, const BSplineSurface& cover,
                        const HigherCuspArc& arc, const HigherCommonChart* chart)
 {
-    const auto h = HigherCuspLift(s, arc);
     const auto source = HigherCuspSource(arc);
-    std::vector<Point3> xyz;
-    std::vector<Point2> partner;
-    std::vector<double> weights;
-    for (const auto& p : h) {
-        if (!(p.W.GetLower() > 0.0)) {
-            return std::nullopt;
-        }
-        const auto box = CartesianOf(p);
-        xyz.push_back(Middle(box));
-        weights.push_back(Midpoint(p.W));
-        if (!chart) {
-            const auto foot = HigherFoot(cover, box);
-            if (!HigherInterior(foot)) {
-                return std::nullopt;
-            }
-            partner.push_back({Midpoint(foot[0]), Midpoint(foot[1])});
-        }
+    auto poles = HigherCuspSpace(HigherCuspLift(s, arc), cover, chart == nullptr);
+    if (!poles) {
+        return std::nullopt;
     }
     if (chart) {
-        for (const auto& p : source) {
-            const auto uv = HigherPartnerAt(*chart, p);
-            if (!HigherInterior(uv)) {
-                return std::nullopt;
-            }
-            partner.push_back({Midpoint(uv[0]), Midpoint(uv[1])});
+        auto mapped = HigherCuspChartPoles(*chart, source);
+        if (!mapped) {
+            return std::nullopt;
         }
+        poles->Partner = std::move(*mapped);
+    }
+    if (s.Weights.empty()) {
+        poles->Weights.clear();
     }
     const auto knots = HigherBezierKnots(12);
     const auto cubic = HigherBezierKnots(3);
-    if (s.Weights.empty()) {
-        weights.clear();
-    }
-    auto space = MakeBSplineCurve(12, knots, std::move(xyz), weights);
+    auto space = MakeBSplineCurve(12, knots, std::move(poles->Space), poles->Weights);
     auto onSource = MakeBSplineCurve(3, cubic, source);
-    auto onPartner = chart ? MakeBSplineCurve(3, cubic, std::move(partner))
-                           : MakeBSplineCurve(12, knots, std::move(partner), std::move(weights));
+    auto onPartner =
+        chart ? MakeBSplineCurve(3, cubic, std::move(poles->Partner))
+              : MakeBSplineCurve(12, knots, std::move(poles->Partner), std::move(poles->Weights));
     if (!space || !onSource || !onPartner) {
         return std::nullopt;
     }
@@ -1522,9 +1661,8 @@ HigherPlaneCusp(const BSplineSurface& s, const Box2& requested, const BSplineSur
 HigherCurvedCusp(const BSplineSurface& s, const Box2& requested, const BSplineSurface& p,
                  const Box2& partnerRequested, const Context& ctx)
 {
-    if (!HigherCuspLayout(s) || !HigherSingleQuadratic(p) || !s.Weights.empty() ||
-        !p.Weights.empty() || !ReducedExactDomain(s, p) ||
-        SearchedDomain(p, partnerRequested) != Domain(p)) {
+    if (!HigherCuspLayout(s) || !HigherSingleQuadratic(p) ||
+        !HigherCurvedPartner(s, p, partnerRequested)) {
         return std::nullopt;
     }
     const auto chart = HigherCommonChartOf(s, p);
@@ -1532,16 +1670,9 @@ HigherCurvedCusp(const BSplineSurface& s, const Box2& requested, const BSplineSu
         return std::nullopt;
     }
     const auto direction = HigherCuspSign(chart->Residual, chart->U.Scale, chart->V.Scale);
-    if (!direction) {
-        return std::nullopt;
-    }
     const Box2 domain = SearchedDomain(s, requested);
-    for (const double u : {domain.X.GetLower(), domain.X.GetUpper()}) {
-        for (const double v : {domain.Y.GetLower(), domain.Y.GetUpper()}) {
-            if (!HigherInterior(HigherPartnerAt(*chart, Point2{u, v}))) {
-                return std::nullopt;
-            }
-        }
+    if (!direction || !HigherCornersInside(*chart, domain)) {
+        return std::nullopt;
     }
     return HigherCuspArcs(s, domain, p, p, &*chart, *direction, ctx);
 }
@@ -1666,6 +1797,29 @@ using ConeCubic = std::array<ReducedScalar, 4>;
     return roots;
 }
 
+/// The cubic form on the projective chart (1,t), or (t,1) when swapped.
+[[nodiscard]] ConeCubic ConeChartCubic(const ConePower& h, const bool swap)
+{
+    ConeCubic c{};
+    for (std::size_t k = 0; k < c.size(); ++k) {
+        c[k] = swap ? h[k][3 - k] : h[3 - k][k];
+    }
+    return c;
+}
+
+/// The two opposite half-lines of one root direction, from the centre
+/// to the unit square's boundary.
+void ConeAddLine(std::vector<HigherPiece>& pieces, const Interval& root, const bool swap)
+{
+    const auto node = HigherAt(0.5, 0.5);
+    for (const double side : {-1.0, 1.0}) {
+        const Interval fixed{0.5 + 0.5 * side};
+        const Interval variable = Interval{0.5} + Interval{0.5 * side} * root;
+        const HigherUV end = swap ? HigherUV{variable, fixed} : HigherUV{fixed, variable};
+        pieces.push_back({{node, end}, false});
+    }
+}
+
 /// Two projective charts cover every line direction: (1,t), |t|<=1,
 /// and (t,1), |t|<1. Three disjoint root enclosures exhaust a nonzero cubic.
 /// Each direction gives two opposite half-lines ending on the unit square.
@@ -1675,23 +1829,13 @@ using ConeCubic = std::array<ReducedScalar, 4>;
         return {};
     }
     std::vector<HigherPiece> pieces;
-    const auto node = HigherAt(0.5, 0.5);
     for (const bool swap : {false, true}) {
-        ConeCubic c{};
-        for (std::size_t k = 0; k < c.size(); ++k) {
-            c[k] = swap ? h[k][3 - k] : h[3 - k][k];
-        }
-        const auto roots = ConeRoots(c, !swap);
+        const auto roots = ConeRoots(ConeChartCubic(h, swap), !swap);
         for (const auto& root : roots) {
             if (swap && (root.GetLower() <= -1.0 || root.GetUpper() >= 1.0)) {
                 return {};
             }
-            for (const double side : {-1.0, 1.0}) {
-                const Interval fixed{0.5 + 0.5 * side};
-                const Interval variable = Interval{0.5} + Interval{0.5 * side} * root;
-                const HigherUV end = swap ? HigherUV{variable, fixed} : HigherUV{fixed, variable};
-                pieces.push_back({{node, end}, false});
-            }
+            ConeAddLine(pieces, root, swap);
         }
     }
     return pieces.size() == 6 ? pieces : std::vector<HigherPiece>{};
@@ -1734,29 +1878,40 @@ using ConeCubic = std::array<ReducedScalar, 4>;
     return pieces;
 }
 
-/// Exact complete oblique cusp identity (y-x)^2-x^3.
-[[nodiscard]] bool ConeOblique(const ConePower& h)
+/// True when every coefficient is exactly scale times factor(i, j).
+template <class Scalar, class Factor>
+[[nodiscard]] bool ConeMatches(const ConePower& h, const Scalar& scale, const Factor& factor)
 {
-    const auto& scale = h[0][2];
-    if (scale.IsZero()) {
-        return false;
-    }
     for (std::size_t i = 0; i < h.size(); ++i) {
         for (std::size_t j = 0; j < h[i].size(); ++j) {
-            double factor = 0.0;
-            if ((i == 0 && j == 2) || (i == 2 && j == 0)) {
-                factor = 1.0;
-            } else if (i == 1 && j == 1) {
-                factor = -2.0;
-            } else if (i == 3 && j == 0) {
-                factor = -1.0;
-            }
-            if (!Difference(h[i][j], Scaled(scale, factor)).IsZero()) {
+            if (!Difference(h[i][j], Scaled(scale, factor(i, j))).IsZero()) {
                 return false;
             }
         }
     }
     return true;
+}
+
+/// The coefficient of x^i y^j in (y-x)^2-x^3 = y^2 - 2xy + x^2 - x^3.
+[[nodiscard]] double ConeObliqueFactor(const std::size_t i, const std::size_t j)
+{
+    if ((i == 0 && j == 2) || (i == 2 && j == 0)) {
+        return 1.0;
+    }
+    if (i == 1 && j == 1) {
+        return -2.0;
+    }
+    if (i == 3 && j == 0) {
+        return -1.0;
+    }
+    return 0.0;
+}
+
+/// Exact complete oblique cusp identity (y-x)^2-x^3.
+[[nodiscard]] bool ConeOblique(const ConePower& h)
+{
+    const auto& scale = h[0][2];
+    return !scale.IsZero() && ConeMatches(h, scale, ConeObliqueFactor);
 }
 
 /// Isolate the unique positive exit t^2+t^3=1 by monotonicity.
@@ -1798,13 +1953,18 @@ using ConeCubic = std::array<ReducedScalar, 4>;
     return pieces;
 }
 
+/// The degree pairs (2,3), (2,5) and (3,2) of the Group B and D charts.
+[[nodiscard]] bool ConeDegrees(const BSplineSurface& s)
+{
+    return (s.DegreeU == 2 && (s.DegreeV == 3 || s.DegreeV == 5)) ||
+           (s.DegreeU == 3 && s.DegreeV == 2);
+}
+
 /// Admit only the bounded single-span polynomial chart family, with
 /// a full source rectangle and a certified affine covering projection.
 [[nodiscard]] bool ConeLayout(const BSplineSurface& s, const Box2& requested)
 {
-    const bool degrees = (s.DegreeU == 2 && (s.DegreeV == 3 || s.DegreeV == 5)) ||
-                         (s.DegreeU == 3 && s.DegreeV == 2);
-    if (!degrees || !s.Weights.empty() || SearchedDomain(s, requested) != Domain(s)) {
+    if (!ConeDegrees(s) || !s.Weights.empty() || SearchedDomain(s, requested) != Domain(s)) {
         return false;
     }
     const auto pu = static_cast<std::size_t>(s.DegreeU + 1);
@@ -1823,19 +1983,14 @@ using ConeCubic = std::array<ReducedScalar, 4>;
         return std::nullopt;
     }
     for (const double direction : {-1.0, 1.0}) {
-        bool matches = true;
-        for (std::size_t i = 0; i < h.size(); ++i) {
-            for (std::size_t j = 0; j < h[i].size(); ++j) {
-                double factor = 0.0;
-                if (i == 1 && j == 2) {
-                    factor = 1.0;
-                } else if (i == 0 && j == 3) {
-                    factor = -direction;
-                }
-                matches = matches && Difference(h[i][j], Scaled(scale, factor)).IsZero();
+        // y^2 (x - direction y): the repeated line y = 0 and the line x = direction y.
+        const auto factor = [direction](std::size_t i, std::size_t j) {
+            if (i == 1 && j == 2) {
+                return 1.0;
             }
-        }
-        if (matches) {
+            return i == 0 && j == 3 ? -direction : 0.0;
+        };
+        if (ConeMatches(h, scale, factor)) {
             return direction;
         }
     }
@@ -1893,33 +2048,20 @@ HigherConeGraph(const BSplineSurface& s, const Box2& requested, const BSplineSur
     if (pieces.empty()) {
         return std::nullopt;
     }
-    SurfaceSurfaceIntersection result;
-    const Surface a{s};
-    const Surface b{plane};
     const HigherChart identity{false, false, false};
-    for (const auto& piece : pieces) {
-        auto curves = HigherControl(piece, identity, *projection, *cover);
-        auto br = HigherBranch(std::move(curves), piece.Tangent, ctx);
-        if (!br || !Keep(result, std::move(*br), a, b, ctx)) {
-            return std::nullopt;
-        }
-    }
-    if (!HigherConnected(result, ctx.GetResolution())) {
-        return std::nullopt;
-    }
-    return result;
+    return HigherPublish(pieces, identity, *projection, *cover, s, plane, ctx);
 }
 
-/// The bounded valley layout is a polynomial (4,2) graph over the
-/// clamped unit rectangle, with simple quarter-grid interior u knots.
-[[nodiscard]] bool ValleyLayout(const BSplineSurface& s, const Box2& requested)
+/// A point on the quarter grid of the unit interval.
+[[nodiscard]] bool ValleyQuarter(const double x)
 {
-    if (s.DegreeU != 4 || s.DegreeV != 2 || !s.Weights.empty() ||
-        SearchedDomain(s, requested) != Domain(s) || PoleCountV(s) != 3 ||
-        !ReducedKnots(s.KnotsV, 2)) {
-        return false;
-    }
-    const auto& k = s.KnotsU;
+    return x == 0.0 || x == 0.25 || x == 0.5 || x == 0.75 || x == 1.0;
+}
+
+/// Clamped quartic u knots with at most three simple quarter-grid
+/// interior knots.
+[[nodiscard]] bool ValleyKnots(const std::vector<double>& k)
+{
     if (k.size() < 11 || k.size() > 13 || std::ranges::count(k, 0.0) != 5 ||
         std::ranges::count(k, 1.0) != 5) {
         return false;
@@ -1929,10 +2071,16 @@ HigherConeGraph(const BSplineSurface& s, const Box2& requested, const BSplineSur
             return false;
         }
     }
-    const auto quarter = [](double x) {
-        return x == 0.0 || x == 0.25 || x == 0.5 || x == 0.75 || x == 1.0;
-    };
-    return std::ranges::all_of(k, quarter);
+    return std::ranges::all_of(k, ValleyQuarter);
+}
+
+/// The bounded valley layout is a polynomial (4,2) graph over the
+/// clamped unit rectangle, with simple quarter-grid interior u knots.
+[[nodiscard]] bool ValleyLayout(const BSplineSurface& s, const Box2& requested)
+{
+    const bool chart = s.DegreeU == 4 && s.DegreeV == 2 && s.Weights.empty() &&
+                       SearchedDomain(s, requested) == Domain(s);
+    return chart && PoleCountV(s) == 3 && ReducedKnots(s.KnotsV, 2) && ValleyKnots(s.KnotsU);
 }
 
 /// Integer power coefficients of a local quartic basis. At every Cox
@@ -2064,13 +2212,10 @@ struct ValleySpan {
     bool RightZero;
 };
 
-/// Assemble all span certificates and reject unexplained isolated zeros
-/// at knots. The initial topology admits one connected nonzero-length
-/// zero interval, with one or both endpoints at interior knots.
-[[nodiscard]] std::optional<Interval>
-ValleyZeroInterval(const BSplineSurface& s, const std::vector<ReducedScalar>& constants)
+/// Classify every nonempty knot span of the longitudinal constant.
+[[nodiscard]] std::optional<std::vector<ValleySpan>>
+ValleySpans(const std::vector<double>& k, const std::vector<ReducedScalar>& constants)
 {
-    const auto& k = s.KnotsU;
     std::vector<ValleySpan> spans;
     for (std::size_t i = 4; i + 1 < k.size() - 4; ++i) {
         if (!(k[i] < k[i + 1])) {
@@ -2085,13 +2230,25 @@ ValleyZeroInterval(const BSplineSurface& s, const std::vector<ReducedScalar>& co
         const bool right = signs->back() == Sign::Zero;
         spans.push_back({k[i], k[i + 1], zero, left, right});
     }
+    return spans;
+}
+
+/// A nonzero span may vanish at an end only where a zero span adjoins it.
+[[nodiscard]] bool ValleyEndsExplained(const std::vector<ValleySpan>& spans, const std::size_t i)
+{
+    const bool previous = i > 0 && spans[i - 1].Zero;
+    const bool next = i + 1 < spans.size() && spans[i + 1].Zero;
+    return spans[i].LeftZero == previous && spans[i].RightZero == next;
+}
+
+/// Join the zero spans into one connected interval, or decline.
+[[nodiscard]] std::optional<Interval> ValleyJoin(const std::vector<ValleySpan>& spans)
+{
     std::optional<Interval> valley;
     for (std::size_t i = 0; i < spans.size(); ++i) {
         const auto& span = spans[i];
-        const bool previous = i > 0 && spans[i - 1].Zero;
-        const bool next = i + 1 < spans.size() && spans[i + 1].Zero;
         if (!span.Zero) {
-            if (span.LeftZero != previous || span.RightZero != next) {
+            if (!ValleyEndsExplained(spans, i)) {
                 return std::nullopt;
             }
             continue;
@@ -2101,6 +2258,17 @@ ValleyZeroInterval(const BSplineSurface& s, const std::vector<ReducedScalar>& co
         }
         valley = Interval{valley ? valley->GetLower() : span.Lo, span.Hi};
     }
+    return valley;
+}
+
+/// Assemble all span certificates and reject unexplained isolated zeros
+/// at knots. The initial topology admits one connected nonzero-length
+/// zero interval, with one or both endpoints at interior knots.
+[[nodiscard]] std::optional<Interval>
+ValleyZeroInterval(const BSplineSurface& s, const std::vector<ReducedScalar>& constants)
+{
+    const auto spans = ValleySpans(s.KnotsU, constants);
+    const auto valley = spans ? ValleyJoin(*spans) : std::nullopt;
     if (!valley || (valley->GetLower() == 0.0 && valley->GetUpper() == 1.0)) {
         return std::nullopt;
     }
@@ -2132,18 +2300,10 @@ HigherValleyGraph(const BSplineSurface& s, const Box2& requested, const BSplineS
     }
     const auto from = HigherAt(interval->GetLower(), 0.5);
     const auto to = HigherAt(interval->GetUpper(), 0.5);
-    const HigherPiece piece{{from, to}, true};
+    // The single tangential piece yields exactly one branch when published.
+    const std::vector<HigherPiece> pieces{HigherPiece{{from, to}, true}};
     const HigherChart identity{false, false, false};
-    auto curves = HigherControl(piece, identity, *projection, *cover);
-    auto branch = HigherBranch(std::move(curves), true, ctx);
-    SurfaceSurfaceIntersection result;
-    if (!branch || !Keep(result, std::move(*branch), Surface{s}, Surface{plane}, ctx)) {
-        return std::nullopt;
-    }
-    if (result.Branches.size() != 1 || !HigherConnected(result, ctx.GetResolution())) {
-        return std::nullopt;
-    }
-    return result;
+    return HigherPublish(pieces, identity, *projection, *cover, s, plane, ctx);
 }
 
 /// Bounded piecewise quintic/quadratic chart, with one simple midpoint
@@ -2255,19 +2415,6 @@ HigherMixedKnotGraph(const BSplineSurface& s, const Box2& requested, const BSpli
     if (!projection) {
         return std::nullopt;
     }
-    SurfaceSurfaceIntersection result;
-    const Surface a{s};
-    const Surface b{plane};
     const HigherChart identity{false, false, false};
-    for (const auto& piece : MixedKnotPieces(!forward)) {
-        auto curves = HigherControl(piece, identity, *projection, *cover);
-        auto branch = HigherBranch(std::move(curves), piece.Tangent, ctx);
-        if (!branch || !Keep(result, std::move(*branch), a, b, ctx)) {
-            return std::nullopt;
-        }
-    }
-    if (!HigherConnected(result, ctx.GetResolution())) {
-        return std::nullopt;
-    }
-    return result;
+    return HigherPublish(MixedKnotPieces(!forward), identity, *projection, *cover, s, plane, ctx);
 }
