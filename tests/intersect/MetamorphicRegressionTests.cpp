@@ -520,18 +520,23 @@ TEST_CASE("MR PR-207 traced sliver at a box corner is a point",
     }
 }
 
-TEST_CASE("MR PR-238 rounded pole plane fails closed on ellipsoid and sphere",
+TEST_CASE("MR PR-238 rounded pole plane fails closed on the ellipsoid, answers on the sphere",
           "[intersect][metamorphic][backfill][PR-238]")
 {
     // PR #238's shrunk counterexample (CI seed 1794158452): a plane made
     // through the south pole (-2, -2, -2.5) of a round ellipsoid, whose
     // normalised frame misses the pole by a unit in the last place. The
     // section passes within rounding of the chart's pole, where the
-    // pcurve's longitude has no rate: the answer must fail closed with
-    // IntersectionFailed, never escape as InvalidInput. MR-02 exchanges the
-    // operands; MR-04 replaces the ellipsoid with equal semi-axes by the
-    // sphere, the same surface in an equivalent chart. No rigid motion or
-    // scale: either would re-round the plane and change the premise.
+    // pcurve's longitude has no rate: on the ellipsoid the answer must fail
+    // closed with IntersectionFailed, never escape as InvalidInput. MR-02
+    // exchanges the operands; MR-04 replaces the ellipsoid with equal
+    // semi-axes by the sphere, the same surface in an equivalent chart.
+    // Either representation may refuse where the other decides; on the
+    // sphere the section is a coaxial circle through a pole of its tilted
+    // chart, which answers by the owner's decision of 2026-12-06
+    // (question 5): the whole circle, certified, in both orders. No rigid
+    // motion or scale: either would re-round the plane and change the
+    // premise.
     const Point3 center{-2.0, -2.0, -2.0};
     const double r = 0.5;
     const Vec3 x{1, 0, 0};
@@ -552,8 +557,31 @@ TEST_CASE("MR PR-238 rounded pole plane fails closed on ellipsoid and sphere",
             const auto result =
                 swapped ? Intersect(other, plane, policy) : Intersect(plane, other, policy);
             INFO(IntersectTest::ErrorText(result));
-            REQUIRE_FALSE(result.has_value());
-            CHECK(result.error().GetCode() == ErrorCode::IntersectionFailed);
+            if (!round) {
+                REQUIRE_FALSE(result.has_value());
+                CHECK(result.error().GetCode() == ErrorCode::IntersectionFailed);
+                continue;
+            }
+            REQUIRE(result.has_value());
+            REQUIRE(result->Points.empty());
+            REQUIRE(result->Overlaps.empty());
+            REQUIRE_FALSE(result->Branches.empty());
+            const Surface& first = swapped ? other : plane;
+            const Surface& second = swapped ? plane : other;
+            double covered = 0.0;
+            for (const IntersectionBranch& branch : result->Branches) {
+                REQUIRE(branch.IsCertified());
+                CHECK(IntersectTest::PcurveDeviation(branch, first, second, 512) <=
+                      policy.GetResolution());
+                for (const double t : IntersectTest::SamplesOf(branch.Range, 16)) {
+                    const Point3 p = Eval(branch.Curve3d, t);
+                    CHECK(std::abs(Distance(p, center) - r) <= policy.GetResolution());
+                    CHECK(std::abs(Dot(p - support.Origin, Cross(support.XAxis, support.YAxis))) <=
+                          policy.GetResolution());
+                }
+                covered += branch.Range.GetUpper() - branch.Range.GetLower();
+            }
+            CHECK(std::abs(covered - 2.0 * std::numbers::pi) <= 1e-9);
         }
     }
 }

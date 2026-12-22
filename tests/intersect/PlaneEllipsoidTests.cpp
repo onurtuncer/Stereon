@@ -252,7 +252,8 @@ TEST_CASE("a bounded plane box keeps the section's stretches inside it",
     REQUIRE(std::abs(covered - pi) <= 1e-9);
 }
 
-TEST_CASE("a plane made through a pole and rounded off it fails closed, as on the sphere",
+TEST_CASE("a plane made through a pole and rounded off it fails closed on the ellipsoid, answers "
+          "on the sphere",
           "[intersect][ellipsoid][plane-ellipsoid]")
 {
     // The property below found it (CI seed 1794158452, shrunk): this plane
@@ -260,8 +261,11 @@ TEST_CASE("a plane made through a pole and rounded off it fails closed, as on th
     // is normalised, so the rounded plane misses the pole by a unit in the
     // last place and the exact pole test cannot see it. A seam crossing then
     // lands on the pole to rounding, where the longitude's rate is 0 / 0,
-    // and the interpolation's InvalidInput escaped. Now both the ellipsoid
-    // and the sphere fail closed.
+    // and the interpolation's InvalidInput escaped. The ellipsoid fails
+    // closed (a plane within rounding of an ellipsoid's pole). On the
+    // sphere the section is a coaxial circle through a pole of its tilted
+    // chart, answered by the owner's decision of 2026-12-06 (question 5):
+    // cut at the pole and certified on both surfaces.
     const Point3 center{-2.0, -2.0, -2.0};
     const double r = 0.5;
     const Plane plane = IntersectTest::PlaneWithNormal(
@@ -271,9 +275,35 @@ TEST_CASE("a plane made through a pole and rounded off it fails closed, as on th
     INFO(IntersectTest::ErrorText(onEllipsoid));
     REQUIRE_FALSE(onEllipsoid.has_value());
     CHECK(onEllipsoid.error().GetCode() == ErrorCode::IntersectionFailed);
-    const auto onSphere = Intersect(Surface{plane}, Surface{Sphere{center, r, X, Y}}, ctx);
-    REQUIRE_FALSE(onSphere.has_value());
-    CHECK(onSphere.error().GetCode() == ErrorCode::IntersectionFailed);
+    const Surface sphere{Sphere{center, r, X, Y}};
+    const auto onSphere = Intersect(Surface{plane}, sphere, ctx);
+    INFO(IntersectTest::ErrorText(onSphere));
+    REQUIRE(onSphere.has_value());
+    REQUIRE(onSphere->Points.empty());
+    REQUIRE(onSphere->Overlaps.empty());
+    REQUIRE_FALSE(onSphere->Branches.empty());
+    const Point3 pole = center - r * Cross(X, Y);
+    const Vec3 n = Cross(plane.XAxis, plane.YAxis);
+    double covered = 0.0;
+    double nearestPole = std::numeric_limits<double>::infinity();
+    for (const IntersectionBranch& branch : onSphere->Branches) {
+        REQUIRE(branch.IsCertified());
+        REQUIRE(branch.Bound <= ctx.GetResolution());
+        REQUIRE(IntersectTest::PcurveDeviation(branch, Surface{plane}, sphere, 512) <=
+                ctx.GetResolution());
+        for (const double t : IntersectTest::SamplesOf(branch.Range, 16)) {
+            const Point3 p = Eval(branch.Curve3d, t);
+            REQUIRE(std::abs(Distance(p, center) - r) <= ctx.GetResolution());
+            REQUIRE(std::abs(Dot(p - plane.Origin, n)) / Length(n) <= ctx.GetResolution());
+        }
+        for (const double t : {branch.Range.GetLower(), branch.Range.GetUpper()}) {
+            nearestPole = std::min(nearestPole, Distance(Eval(branch.Curve3d, t), pole));
+        }
+        covered += branch.Range.GetUpper() - branch.Range.GetLower();
+    }
+    // One whole circle, cut at the pole it passes.
+    CHECK(std::abs(covered - 2.0 * pi) <= 1e-9);
+    CHECK(nearestPole <= ctx.GetResolution());
 }
 
 /// Windows debug CI seed 1797433043: the unnormalised plane passes through
