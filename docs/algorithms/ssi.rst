@@ -197,6 +197,25 @@ above, so a chart either of those certifies keeps its answer.
   chart; native deviation and exact shared-node connectivity checks
   are required for every half-branch. Non-dyadic trim bounds, rational
   sources and non-affine covers are not admitted by this branch path.
+  Separate lifted paths admit a single biquadratic source patch.
+  For bounded positive rational weights, the homogeneous height
+  numerator supplies the same exact factorization. An affine cover
+  contains the projection of the entire rational convex hull; a
+  signed projected Jacobian with positive definite symmetric part on
+  a finite subdivision proves global injectivity. Restrict the original
+  homogeneous tensor Bezier net to each straight parameter ray by
+  polarization: for pole k sum the tensor blossoms with i+j=k using
+  weights C(2,i) C(2,j) / C(4,k). The spatial curve and its affine cover
+  pcurve retain the restricted rational weights; the source pcurve
+  is the exact straight parameter ray.
+  For two nonrational biquadratic common-chart graphs, use the exact
+  residual in partner coordinates and the proved separable affine map.
+  Equal absolute map slopes preserve the canonical ray directions;
+  the full source rectangle must project strictly inside the partner.
+  Lift each source ray by the same tensor restriction and map its
+  endpoints to the partner pcurve. Every stored curve is independently
+  deviation-certified, and all six branches must share one node with
+  distinct outer endpoints. Unsupported layouts decline.
 * Semicubical cusp (P3): exact equality with :math:`y^2-x^3` proves two
   half-branches :math:`(x,y)=(t^2,\pm t^3)`, :math:`0\le t\le1`.
   Their cubic Bezier parameterizations are constructed directly.

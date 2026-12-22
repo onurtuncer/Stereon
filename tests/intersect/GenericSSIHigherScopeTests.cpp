@@ -921,7 +921,9 @@ TEST_CASE("off-centre quartic point outside the trim is not published",
 TEST_CASE("blocker 4 scope: a triple node on a rational chart",
           "[intersect][generic][higher-order][scope]")
 {
-    Check(Rational(TripleNode()));
+    Fixture f = Rational(TripleNode());
+    f.Pending = false;
+    Check(f);
 }
 
 TEST_CASE("blocker 4 scope: a triple node in a trimmed box",
@@ -936,10 +938,13 @@ TEST_CASE("blocker 4 scope: a triple node in a trimmed box",
     Check(f);
 }
 
+/// A curved common chart has the same six-ray residual topology.
 TEST_CASE("blocker 4 scope: a triple node against a curved graph",
-          "[.][intersect][generic][higher-order][scope][slow]")
+          "[intersect][generic][higher-order][scope]")
 {
-    Check(WithPartner(TripleNode()));
+    Fixture f = WithPartner(TripleNode());
+    f.Pending = false;
+    Check(f);
 }
 
 TEST_CASE("blocker 4 scope: a triple node off the centre",
@@ -955,12 +960,16 @@ TEST_CASE("blocker 4 scope: a triple node off the centre",
 TEST_CASE("triple-node chart extensions preserve six branches under motion",
           "[intersect][generic][higher-order][scope][metamorphic]")
 {
-    for (const bool trimmed : {false, true}) {
-        Fixture f = trimmed ? TripleNode() : TripleNode({Q(3, 8), Q(5, 8)});
+    for (const int kind : {0, 1, 2, 3}) {
+        const bool trimmed = kind == 0;
+        Fixture f = kind == 1 ? TripleNode({Q(3, 8), Q(5, 8)}) : TripleNode();
+        f.Rational = kind == 2;
+        f.Partner = kind == 3;
         if (trimmed) {
             f.Domain = Trim();
-            f.Branches = Star({0.5, 0.5}, {{0.5, 0.25}, {0.5, 0.875}, {0.125, 0.5},
-                                          {0.75, 0.5}, {0.25, 0.25}, {0.75, 0.75}});
+            f.Branches =
+                Star({0.5, 0.5},
+                     {{0.5, 0.25}, {0.5, 0.875}, {0.125, 0.5}, {0.75, 0.5}, {0.25, 0.25}, {0.75, 0.75}});
         }
         Built b = Build(f);
         ReverseQuarticChart(b.Spline);
@@ -969,10 +978,10 @@ TEST_CASE("triple-node chart extensions preserve six branches under motion",
         MoveQuarticChart(b.Cover, Scale);
         const Surface s{b.Spline};
         const Surface c{b.Cover};
-        const auto domain = trimmed ? Box2{Interval{0.25, 0.875}, Interval{0.25, 0.875}}
-                                    : Box2::Everything();
-        const auto policy = ctx.WithToleranceCeiling(Scale * ctx.GetToleranceCeiling())
-                                .WithResolution(Scale * ctx.GetResolution());
+        const Box2 trim{Interval{0.25, 0.875}, Interval{0.25, 0.875}};
+        const Box2 domain = trimmed ? trim : Box2::Everything();
+        const auto scaled = ctx.WithToleranceCeiling(Scale * ctx.GetToleranceCeiling());
+        const auto policy = scaled.WithResolution(Scale * ctx.GetResolution());
         for (const bool swapped : {false, true}) {
             const Surface& a = swapped ? c : s;
             const Surface& cover = swapped ? s : c;
@@ -1004,8 +1013,8 @@ TEST_CASE("triple-node chart extensions preserve six branches under motion",
                 REQUIRE(found);
                 for (const double param : IntersectTest::SamplesOf(br.Range, 32)) {
                     const auto uv = original(param);
-                    REQUIRE(std::abs(f.H.Eval(uv.X, uv.Y)) * b.Lift <=
-                            8.0 * ctx.GetResolution());
+                    const double residual = std::abs(f.H.Eval(uv.X, uv.Y)) * b.Lift;
+                    REQUIRE(residual <= 8.0 * ctx.GetResolution());
                 }
             }
         }
@@ -1017,28 +1026,33 @@ TEST_CASE("triple-node chart extensions preserve six branches under motion",
 TEST_CASE("off-centre triple node rejects signed partner offsets",
           "[intersect][generic][higher-order][scope][near-event]")
 {
-    const Point2 node{0.375, 0.625};
     for (const double offset : {-0.125, 0.125}) {
-        Built b = Build(TripleNode({Q(3, 8), Q(5, 8)}));
-        for (Point3& p : b.Cover.Poles) {
-            p.Z += offset;
-        }
-        const Surface s{b.Spline};
-        const Surface c{b.Cover};
-        for (const bool swapped : {false, true}) {
-            const auto r = swapped ? Intersect(c, Box2::Everything(), s, Trim(), tolerance, ctx)
-                                   : Intersect(s, Trim(), c, Box2::Everything(), tolerance, ctx);
-            if (!r) {
-                REQUIRE(r.error().GetCode() == ErrorCode::IntersectionFailed);
-                continue;
+        for (const int kind : {0, 1, 2}) {
+            Fixture f = TripleNode({Q(3, 8), Q(5, 8)});
+            f.Rational = kind == 1;
+            f.Partner = kind == 2;
+            const Point2 node{0.375, 0.625};
+            Built b = Build(f);
+            for (Point3& p : b.Cover.Poles) {
+                p.Z += offset;
             }
-            REQUIRE(r->Overlaps.empty());
-            for (const auto& point : r->Points) {
-                REQUIRE(Gap(swapped ? point.OnB : point.OnA, node) > ExactReach);
-            }
-            for (const auto& br : r->Branches) {
-                for (const double t : {br.Range.GetLower(), br.Range.GetUpper()}) {
-                    REQUIRE(Gap(Eval(swapped ? br.OnB : br.OnA, t), node) > ExactReach);
+            const Surface s{b.Spline};
+            const Surface c{b.Cover};
+            for (const bool swapped : {false, true}) {
+                const auto r = swapped ? Intersect(c, Box2::Everything(), s, Trim(), tolerance, ctx)
+                                       : Intersect(s, Trim(), c, Box2::Everything(), tolerance, ctx);
+                if (!r) {
+                    REQUIRE(r.error().GetCode() == ErrorCode::IntersectionFailed);
+                    continue;
+                }
+                REQUIRE(r->Overlaps.empty());
+                for (const auto& point : r->Points) {
+                    REQUIRE(Gap(swapped ? point.OnB : point.OnA, node) > ExactReach);
+                }
+                for (const auto& br : r->Branches) {
+                    for (const double t : {br.Range.GetLower(), br.Range.GetUpper()}) {
+                        REQUIRE(Gap(Eval(swapped ? br.OnB : br.OnA, t), node) > ExactReach);
+                    }
                 }
             }
         }

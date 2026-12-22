@@ -295,8 +295,8 @@ struct HigherAxisMap {
 /// Propose the affine parameter correspondence and verify both exact
 /// coefficient identities. Nonzero slopes prove injectivity of this
 /// projected coordinate on each original surface.
-[[nodiscard]] std::optional<HigherAxisMap> HigherCommonAxis(const HigherPower& s,
-                                                          const HigherPower& p, const bool alongU)
+[[nodiscard]] auto HigherCommonAxis(const HigherPower& s, const HigherPower& p,
+                                    const bool alongU) -> std::optional<HigherAxisMap>
 {
     if (!HigherLinearCoordinate(s, alongU) || !HigherLinearCoordinate(p, alongU)) {
         return std::nullopt;
@@ -351,8 +351,8 @@ struct HigherCommonChart {
 /// reconstructed from stored poles and every refined piece must agree.
 /// Two distinct Cartesian coordinates establish an injective graph
 /// representation; equality of the third is then necessary and sufficient.
-[[nodiscard]] std::optional<HigherCommonChart> HigherCommonChartOf(const BSplineSurface& s,
-                                                                  const BSplineSurface& p)
+[[nodiscard]] auto HigherCommonChartOf(const BSplineSurface& s, const BSplineSurface& p)
+    -> std::optional<HigherCommonChart>
 {
     std::array<HigherPower, 3> source{};
     std::array<HigherPower, 3> partner{};
@@ -921,6 +921,302 @@ HigherTripleGraph(const BSplineSurface& s, const Box2& requested, const BSplineS
         auto curves = HigherControl(piece, identity, *projection, support->Cover);
         auto branch = HigherBranch(std::move(curves), false, ctx);
         if (!branch || !Keep(result, std::move(*branch), a, b, ctx)) {
+            return std::nullopt;
+        }
+    }
+    if (!HigherConnected(result, ctx.GetResolution())) {
+        return std::nullopt;
+    }
+    return result;
+}
+
+/// This first lifted-branch family uses a single biquadratic Bezier patch.
+[[nodiscard]] bool HigherSingleQuadratic(const BSplineSurface& s)
+{
+    return s.DegreeU == 2 && s.DegreeV == 2 && s.Poles.size() == 9 &&
+           ReducedKnots(s.KnotsU, 2) && ReducedKnots(s.KnotsV, 2);
+}
+
+/// The quadratic blossom at two independently chosen arguments.
+[[nodiscard]] HPoint HigherBlossom(const std::array<HPoint, 3>& p, const Interval& a,
+                                   const Interval& b)
+{
+    return Blend(Blend(p[0], p[1], a), Blend(p[1], p[2], a), b);
+}
+
+/// Evaluate the tensor blossom at i end arguments in u and j in v.
+[[nodiscard]] HPoint HigherTensorBlossom(const std::vector<HPoint>& p, const Point2& start,
+                                         const Point2& end, const std::size_t i,
+                                         const std::size_t j)
+{
+    const Interval u0{i == 2 ? end.X : start.X};
+    const Interval u1{i == 0 ? start.X : end.X};
+    const Interval v0{j == 2 ? end.Y : start.Y};
+    const Interval v1{j == 0 ? start.Y : end.Y};
+    std::array<HPoint, 3> row{};
+    for (std::size_t k = 0; k < row.size(); ++k) {
+        row[k] = HigherBlossom({p[3 * k], p[3 * k + 1], p[3 * k + 2]}, v0, v1);
+    }
+    return HigherBlossom(row, u0, u1);
+}
+
+/// Restrict the homogeneous tensor product to a line. Polarization gives
+/// each degree-four pole as a convex combination of tensor blossoms,
+/// with coefficient C(2,i) C(2,j) / C(4,k), i+j=k.
+[[nodiscard]] std::vector<HPoint> HigherLinePoles(const BSplineSurface& s, const Point2& start,
+                                                  const Point2& end)
+{
+    const auto net = HomogeneousPoles(s);
+    std::vector<HPoint> poles;
+    for (std::size_t k = 0; k <= 4; ++k) {
+        HPoint h{Interval{0.0}, Interval{0.0}, Interval{0.0}, Interval{0.0}};
+        for (std::size_t i = 0; i <= 2; ++i) {
+            if (i > k || k - i > 2) {
+                continue;
+            }
+            const std::size_t j = k - i;
+            const auto b = HigherTensorBlossom(net, start, end, i, j);
+            const auto n = ReducedChoose(2, i) * ReducedChoose(2, j);
+            const Interval f = Interval{static_cast<double>(n)} /
+                               Interval{static_cast<double>(ReducedChoose(4, k))};
+            h = {h.X + f * b.X, h.Y + f * b.Y, h.Z + f * b.Z, h.W + f * b.W};
+        }
+        poles.push_back(h);
+    }
+    return poles;
+}
+
+/// Enclose the derivative of the affine cover coordinates in a given
+/// spatial direction. The cover origin cancels from the derivative.
+[[nodiscard]] HigherUV HigherFootRate(const BSplineSurface& cover, const Bounds& d)
+{
+    const auto u = SeamOffset(cover.Poles[2], cover.Poles[0]);
+    const auto v = SeamOffset(cover.Poles[1], cover.Poles[0]);
+    const auto n = CrossOf(u, v);
+    const auto nn = DotOf(n, n);
+    return {DotOf(CrossOf(d, v), n) / nn, DotOf(CrossOf(u, d), n) / nn};
+}
+
+/// Prove strong monotonicity of the signed projected chart on a box.
+/// Positive diagonal entries and a positive symmetric-part determinant
+/// suffice; strict positivity everywhere implies global injectivity.
+[[nodiscard]] bool HigherMonotoneBox(const Patch& patch, const SecondNets& nets,
+                                     const BSplineSurface& cover, const Box2& box,
+                                     const Point2& sign, const int depth)
+{
+    const auto jet = JetAt(patch, nets, box.X, box.Y);
+    if (jet) {
+        const auto u = HigherFootRate(cover, jet->Pu);
+        const auto v = HigherFootRate(cover, jet->Pv);
+        const Interval a = Interval{sign.X} * u[0];
+        const Interval d = Interval{sign.Y} * v[1];
+        const Interval b = Interval{0.5} *
+                           (Interval{sign.X} * v[0] + Interval{sign.Y} * u[1]);
+        const Interval det = a * d - b * b;
+        if (a.GetLower() > 0.0 && d.GetLower() > 0.0 && det.GetLower() > 0.0) {
+            return true;
+        }
+    }
+    if (depth == 0) {
+        return false;
+    }
+    const double u = Midpoint(box.X);
+    const double v = Midpoint(box.Y);
+    for (const Interval x : {Interval{box.X.GetLower(), u}, Interval{u, box.X.GetUpper()}}) {
+        for (const Interval y : {Interval{box.Y.GetLower(), v}, Interval{v, box.Y.GetUpper()}}) {
+            if (!HigherMonotoneBox(patch, nets, cover, Box2{x, y}, sign, depth - 1)) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+/// Check cover containment by the rational convex hull, then certify
+/// injectivity with a finite dyadic subdivision of the full source chart.
+[[nodiscard]] bool HigherRationalProjection(const BSplineSurface& s, const BSplineSurface& cover)
+{
+    for (const auto& p : s.Poles) {
+        if (!HigherInterior(HigherFoot(cover, Exactly(ToVec(p))))) {
+            return false;
+        }
+    }
+    const auto patches = PatchesOf(s);
+    if (!patches || patches->size() != 1) {
+        return false;
+    }
+    const auto& patch = patches->front();
+    const auto nets = SecondNetsOf(patch);
+    const auto mid = JetAt(patch, nets, Interval{0.5}, Interval{0.5});
+    if (!mid) {
+        return false;
+    }
+    const auto u = HigherFootRate(cover, mid->Pu);
+    const auto v = HigherFootRate(cover, mid->Pv);
+    const Point2 sign{Midpoint(u[0]) < 0.0 ? -1.0 : 1.0, Midpoint(v[1]) < 0.0 ? -1.0 : 1.0};
+    return HigherMonotoneBox(patch, nets, cover, Domain(s), sign, 7);
+}
+
+/// Construct the actual restricted rational spatial curve and its affine
+/// cover image. The source pcurve is exactly the original parameter line.
+[[nodiscard]] std::optional<IntersectionBranch>
+HigherLiftedPlaneBranch(const BSplineSurface& s, const BSplineSurface& cover,
+                        const Point2& start, const Point2& end)
+{
+    const auto h = HigherLinePoles(s, start, end);
+    std::vector<Point3> xyz;
+    std::vector<Point2> uv;
+    std::vector<double> weights;
+    for (const auto& p : h) {
+        if (!(p.W.GetLower() > 0.0)) {
+            return std::nullopt;
+        }
+        const auto box = CartesianOf(p);
+        const auto foot = HigherFoot(cover, box);
+        if (!HigherInterior(foot)) {
+            return std::nullopt;
+        }
+        xyz.push_back(Middle(box));
+        uv.push_back({Midpoint(foot[0]), Midpoint(foot[1])});
+        weights.push_back(Midpoint(p.W));
+    }
+    const std::vector<double> knots{0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0};
+    auto space = MakeBSplineCurve(4, knots, std::move(xyz), weights);
+    auto onCover = MakeBSplineCurve(4, knots, std::move(uv), std::move(weights));
+    auto onSource = MakeBSplineCurve(1, {0.0, 0.0, 1.0, 1.0},
+                                    std::vector<Point2>{start, end});
+    if (!space || !onCover || !onSource) {
+        return std::nullopt;
+    }
+    return Crossing(Curve(std::move(*space)), Curve2d(std::move(*onSource)),
+                    Curve2d(std::move(*onCover)), Interval{0.0, 1.0});
+}
+
+/// A certified rational triple node against a full affine cover. The
+/// positive homogeneous denominator preserves the exact six-ray zero set.
+[[nodiscard]] std::optional<SurfaceSurfaceIntersection>
+HigherRationalTriple(const BSplineSurface& s, const Box2& requested, const BSplineSurface& plane,
+                     const Box2& planeRequested, const Context& ctx)
+{
+    if (!HigherSingleQuadratic(s) || s.Weights.empty()) {
+        return std::nullopt;
+    }
+    const auto support = HigherSupportOf(s, requested, plane, planeRequested, ctx, true);
+    const auto node = support ? HigherTripleOf(support->Height) : std::nullopt;
+    if (!node || !HigherRationalProjection(s, support->Cover)) {
+        return std::nullopt;
+    }
+    const auto pieces = HigherTriplePieces(*node, SearchedDomain(s, requested));
+    if (pieces.size() != 6) {
+        return std::nullopt;
+    }
+    SurfaceSurfaceIntersection result;
+    const Surface a{s};
+    const Surface b{plane};
+    for (const auto& piece : pieces) {
+        const auto& p = piece.Poles;
+        const Point2 start{Midpoint(p[0][0]), Midpoint(p[0][1])};
+        const Point2 end{Midpoint(p[1][0]), Midpoint(p[1][1])};
+        auto br = HigherLiftedPlaneBranch(s, support->Cover, start, end);
+        if (!br || !Keep(result, std::move(*br), a, b, ctx)) {
+            return std::nullopt;
+        }
+    }
+    if (!HigherConnected(result, ctx.GetResolution())) {
+        return std::nullopt;
+    }
+    return result;
+}
+
+/// Map a source parameter to an enclosed partner parameter by inversion
+/// of the exact separable affine correspondence.
+[[nodiscard]] HigherUV HigherPartnerAt(const HigherCommonChart& chart, const Point2& at)
+{
+    const auto axis = [](const HigherAxisMap& map, const double x) {
+        const Interval centered = Interval{2.0} * Interval{x} - Interval{1.0};
+        return Interval{0.5} *
+               (Interval{1.0} + (centered - Interval{map.Shift}) / Interval{map.Scale});
+    };
+    return {axis(chart.U, at.X), axis(chart.V, at.Y)};
+}
+
+/// Lift a straight source-parameter ray to the original polynomial
+/// surface. The partner pcurve is affine, not an independent geometric fit.
+[[nodiscard]] std::optional<IntersectionBranch>
+HigherLiftedCurvedBranch(const BSplineSurface& s, const HigherCommonChart& chart,
+                         const Point2& start, const Point2& end)
+{
+    const auto h = HigherLinePoles(s, start, end);
+    std::vector<Point3> xyz;
+    for (const auto& p : h) {
+        xyz.push_back(Middle(CartesianOf(p)));
+    }
+    const auto a = HigherPartnerAt(chart, start);
+    const auto b = HigherPartnerAt(chart, end);
+    if (!HigherInterior(a) || !HigherInterior(b)) {
+        return std::nullopt;
+    }
+    const std::vector<double> knots{0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0};
+    const std::vector<double> line{0.0, 0.0, 1.0, 1.0};
+    auto space = MakeBSplineCurve(4, knots, std::move(xyz));
+    auto onSource = MakeBSplineCurve(1, line, std::vector<Point2>{start, end});
+    const std::vector<Point2> partner{{Midpoint(a[0]), Midpoint(a[1])},
+                                      {Midpoint(b[0]), Midpoint(b[1])}};
+    auto onPartner = MakeBSplineCurve(1, line, partner);
+    if (!space || !onSource || !onPartner) {
+        return std::nullopt;
+    }
+    return Crossing(Curve(std::move(*space)), Curve2d(std::move(*onSource)),
+                    Curve2d(std::move(*onPartner)), Interval{0.0, 1.0});
+}
+
+/// A complete curved triple-node certificate for biquadratic graph
+/// partners with equal-magnitude separable coordinate-map slopes.
+/// This preserves the canonical diagonal directions in source coordinates.
+[[nodiscard]] std::optional<SurfaceSurfaceIntersection>
+HigherCurvedTriple(const BSplineSurface& s, const Box2& requested, const BSplineSurface& p,
+                   const Box2& partnerRequested, const Context& ctx)
+{
+    if (!HigherSingleQuadratic(s) || !HigherSingleQuadratic(p) || !s.Weights.empty() ||
+        !p.Weights.empty() || !ReducedExactDomain(s, p) ||
+        SearchedDomain(p, partnerRequested) != Domain(p)) {
+        return std::nullopt;
+    }
+    const auto chart = HigherCommonChartOf(s, p);
+    if (!chart || std::abs(chart->U.Scale) != std::abs(chart->V.Scale)) {
+        return std::nullopt;
+    }
+    const auto node = HigherTripleOf(chart->Residual);
+    if (!node) {
+        return std::nullopt;
+    }
+    HigherTriple source{HigherCommonSource(*chart, node->Root), node->Chart};
+    source.Chart.FlipU = source.Chart.FlipU != (chart->U.Scale < 0.0);
+    source.Chart.FlipV = source.Chart.FlipV != (chart->V.Scale < 0.0);
+    if (!HigherTripleDyadic(source.Root.X) || !HigherTripleDyadic(source.Root.Y)) {
+        return std::nullopt;
+    }
+    const Box2 domain = SearchedDomain(s, requested);
+    for (const double u : {domain.X.GetLower(), domain.X.GetUpper()}) {
+        for (const double v : {domain.Y.GetLower(), domain.Y.GetUpper()}) {
+            if (!HigherInterior(HigherPartnerAt(*chart, Point2{u, v}))) {
+                return std::nullopt;
+            }
+        }
+    }
+    const auto pieces = HigherTriplePieces(source, domain);
+    if (pieces.size() != 6) {
+        return std::nullopt;
+    }
+    SurfaceSurfaceIntersection result;
+    const Surface a{s};
+    const Surface b{p};
+    for (const auto& piece : pieces) {
+        const auto& uv = piece.Poles;
+        const Point2 start{Midpoint(uv[0][0]), Midpoint(uv[0][1])};
+        const Point2 end{Midpoint(uv[1][0]), Midpoint(uv[1][1])};
+        auto br = HigherLiftedCurvedBranch(s, *chart, start, end);
+        if (!br || !Keep(result, std::move(*br), a, b, ctx)) {
             return std::nullopt;
         }
     }
