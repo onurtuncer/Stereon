@@ -256,6 +256,27 @@ above, so a chart either of those certifies keeps its answer.
   These are full zero-set identities, not classifications based on
   a truncated tangent cone. All pieces must pass the existing native
   deviation and shared-node checks before publication.
+* Terminating valleys (Group C): for polynomial degree-(4,2) charts
+  with simple quarter-grid interior longitudinal knots, reconstruct
+  the signed height as A(u)y^2+C(u) in centered transverse coordinates.
+  Exact row coefficient identities eliminate the linear term, and a
+  common strict sign of the quadratic B-spline coefficients proves
+  transverse definiteness over the full chart. Normalize that sign.
+  On each original longitudinal knot span, restrict the B-spline
+  basis using integer-scaled Cox-de Boor recursion. Clearing each
+  quarter-grid denominator by 12 preserves exact expansion arithmetic
+  even where knot insertion would require division by three. Convert
+  the resulting degree-four constant polynomial to integer-scaled
+  Bernstein coefficients. All-zero coefficients prove an entire
+  valley span; nonnegative coefficients with one strictly positive
+  coefficient prove strict positivity in its open interior. Classify
+  the closed endpoints separately. Reject unexplained isolated knot
+  zeros and disconnected zero intervals. The maximal connected zero
+  interval is the complete tangential intersection, with exact knot
+  termination and same-side contact. Require the existing certified
+  affine projection and independent native curve deviation bounds.
+  Non-quarter-grid knots, nonpolynomial charts and unsupported signs
+  decline rather than extrapolating a valley from samples.
 * Mixed tangential/transverse node (P4): exact equality with
   :math:`x^2y` proves a repeated tangential line and a simple crossing
   line, split into four half-branches. The multiplicity determines the

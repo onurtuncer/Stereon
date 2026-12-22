@@ -1080,8 +1080,8 @@ HigherTripleGraph(const BSplineSurface& s, const Box2& requested, const BSplineS
 /// Construct the actual restricted rational spatial curve and its affine
 /// cover image. The source pcurve is exactly the original parameter line.
 [[nodiscard]] std::optional<IntersectionBranch>
-HigherLiftedPlaneBranch(const BSplineSurface& s, const BSplineSurface& cover, const Point2& start,
-                        const Point2& end)
+HigherLiftedPlaneBranch(const BSplineSurface& s, const BSplineSurface& cover,
+                       const Point2& start, const Point2& end)
 {
     const auto h = HigherLinePoles(s, start, end);
     std::vector<Point3> xyz;
@@ -1859,6 +1859,237 @@ HigherConeGraph(const BSplineSurface& s, const Box2& requested, const BSplineSur
         }
     }
     if (!HigherConnected(result, ctx.GetResolution())) {
+        return std::nullopt;
+    }
+    return result;
+}
+
+/// The bounded valley layout is a polynomial (4,2) graph over the
+/// clamped unit rectangle, with simple quarter-grid interior u knots.
+[[nodiscard]] bool ValleyLayout(const BSplineSurface& s, const Box2& requested)
+{
+    if (s.DegreeU != 4 || s.DegreeV != 2 || !s.Weights.empty() ||
+        SearchedDomain(s, requested) != Domain(s) || PoleCountV(s) != 3 ||
+        !ReducedKnots(s.KnotsV, 2)) {
+        return false;
+    }
+    const auto& k = s.KnotsU;
+    if (k.size() < 11 || k.size() > 13 || std::ranges::count(k, 0.0) != 5 ||
+        std::ranges::count(k, 1.0) != 5) {
+        return false;
+    }
+    for (const double x : {0.25, 0.5, 0.75}) {
+        if (std::ranges::count(k, x) > 1) {
+            return false;
+        }
+    }
+    return std::ranges::all_of(k, [](double x) {
+        return x == 0.0 || x == 0.25 || x == 0.5 || x == 0.75 || x == 1.0;
+    });
+}
+
+/// Integer power coefficients of a local quartic basis. At every Cox
+/// recursion level the denominator is cleared by multiplying by 12,
+/// the least common multiple of nonzero quarter-grid knot distances.
+using ValleyBasis = std::array<double, 5>;
+
+/// Add a scaled linear-times-polynomial term in the exact integer basis.
+void ValleyAccumulate(ValleyBasis& out, const ValleyBasis& in, const int c, const int d,
+                      const int denominator)
+{
+    if (denominator == 0) {
+        return;
+    }
+    const int scale = 12 / denominator;
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        out[i] += static_cast<double>(scale * c) * in[i];
+        if (i + 1 < out.size()) {
+            out[i + 1] += static_cast<double>(scale * d) * in[i];
+        }
+    }
+}
+
+/// Restrict every original basis function to one knot interval.
+/// Return 12^4 times its local power coefficients in t in [0,1].
+/// Quarter-grid knots and degree four keep all integers exact in binary64.
+[[nodiscard]] std::vector<ValleyBasis> ValleySpanBasis(const std::vector<double>& knots,
+                                                       const std::size_t span)
+{
+    std::vector<int> k;
+    for (const double x : knots) {
+        k.push_back(static_cast<int>(4.0 * x));
+    }
+    const int lo = k[span];
+    const int width = k[span + 1] - lo;
+    std::vector<ValleyBasis> basis(k.size() - 1);
+    basis[span][0] = 1.0;
+    for (std::size_t p = 1; p <= 4; ++p) {
+        std::vector<ValleyBasis> next(basis.size() - 1);
+        for (std::size_t i = 0; i < next.size(); ++i) {
+            ValleyAccumulate(next[i], basis[i], lo - k[i], width, k[i + p] - k[i]);
+            const int upper = k[i + p + 1];
+            ValleyAccumulate(next[i], basis[i + 1], upper - lo, -width, upper - k[i + 1]);
+        }
+        basis = std::move(next);
+    }
+    return basis;
+}
+
+/// Four times the signed height in centered transverse coordinate y:
+/// A_i y^2 + B_i y + C_i for each original longitudinal B-spline row.
+/// Require B_i=0 and every A_i to have one strict sign. Nonnegative
+/// partition-of-unity basis functions then prove transverse definiteness.
+[[nodiscard]] std::optional<std::vector<ReducedScalar>>
+ValleyConstants(const BSplineSurface& s, const BSplineSurface& cover)
+{
+    const auto n = SeamExactNormal(cover);
+    std::vector<ReducedScalar> constants;
+    Sign orientation = Sign::Zero;
+    for (std::size_t i = 0; i < PoleCountU(s); ++i) {
+        const auto height = [&](std::size_t j) {
+            return DegenerateHeight(s.Poles[3 * i + j], cover.Poles[0], n);
+        };
+        const auto a = height(0);
+        const auto b = height(1);
+        const auto c = height(2);
+        if (!Difference(a, c).IsZero()) {
+            return std::nullopt;
+        }
+        const auto ends = Sum(a, c);
+        const auto quadratic = Difference(ends, Scaled(b, 2.0));
+        const auto sign = quadratic.GetSign();
+        if (sign == Sign::Zero || (orientation != Sign::Zero && orientation != sign)) {
+            return std::nullopt;
+        }
+        orientation = sign;
+        constants.push_back(Sum(ends, Scaled(b, 2.0)));
+    }
+    if (orientation == Sign::Negative) {
+        for (auto& c : constants) {
+            c = Scaled(c, -1.0);
+        }
+    }
+    return constants;
+}
+
+/// Exact Bernstein signs of the longitudinal constant on one span.
+/// Multiplying by 12 clears every degree-four binomial denominator.
+/// Nonnegative coefficients with at least one positive coefficient
+/// prove strict positivity in the open span by Bernstein positivity.
+[[nodiscard]] std::optional<std::array<Sign, 5>>
+ValleySpanSigns(const std::vector<double>& knots, const std::size_t span,
+                const std::vector<ReducedScalar>& constants)
+{
+    const auto basis = ValleySpanBasis(knots, span);
+    if (basis.size() != constants.size()) {
+        return std::nullopt;
+    }
+    std::array<ReducedScalar, 5> power{};
+    for (std::size_t i = 0; i < basis.size(); ++i) {
+        for (std::size_t j = 0; j < power.size(); ++j) {
+            power[j] = Sum(power[j], Scaled(constants[i], basis[i][j]));
+        }
+    }
+    std::array<Sign, 5> signs{};
+    for (std::size_t k = 0; k < signs.size(); ++k) {
+        ReducedScalar bern{};
+        for (std::size_t j = 0; j <= k; ++j) {
+            const int scale = ReducedChoose(k, j) * (12 / ReducedChoose(4, j));
+            bern = Sum(bern, Scaled(power[j], static_cast<double>(scale)));
+        }
+        signs[k] = bern.GetSign();
+        if (signs[k] == Sign::Negative) {
+            return std::nullopt;
+        }
+    }
+    return signs;
+}
+
+/// One span's complete classification, including both closed endpoints.
+struct ValleySpan {
+    double Lo;
+    double Hi;
+    bool Zero;
+    bool LeftZero;
+    bool RightZero;
+};
+
+/// Assemble all span certificates and reject unexplained isolated zeros
+/// at knots. The initial topology admits one connected nonzero-length
+/// zero interval, with one or both endpoints at interior knots.
+[[nodiscard]] std::optional<Interval>
+ValleyZeroInterval(const BSplineSurface& s, const std::vector<ReducedScalar>& constants)
+{
+    const auto& k = s.KnotsU;
+    std::vector<ValleySpan> spans;
+    for (std::size_t i = 4; i + 1 < k.size() - 4; ++i) {
+        if (!(k[i] < k[i + 1])) {
+            continue;
+        }
+        const auto signs = ValleySpanSigns(k, i, constants);
+        if (!signs) {
+            return std::nullopt;
+        }
+        const bool zero = std::ranges::all_of(*signs, [](Sign s) { return s == Sign::Zero; });
+        spans.push_back({k[i], k[i + 1], zero, signs->front() == Sign::Zero,
+                         signs->back() == Sign::Zero});
+    }
+    std::optional<Interval> valley;
+    for (std::size_t i = 0; i < spans.size(); ++i) {
+        const auto& s = spans[i];
+        const bool previous = i > 0 && spans[i - 1].Zero;
+        const bool next = i + 1 < spans.size() && spans[i + 1].Zero;
+        if (!s.Zero) {
+            if (s.LeftZero != previous || s.RightZero != next) {
+                return std::nullopt;
+            }
+            continue;
+        }
+        if (valley && valley->GetUpper() != s.Lo) {
+            return std::nullopt;
+        }
+        valley = Interval{valley ? valley->GetLower() : s.Lo, s.Hi};
+    }
+    if (!valley || (valley->GetLower() == 0.0 && valley->GetUpper() == 1.0)) {
+        return std::nullopt;
+    }
+    return valley;
+}
+
+/// Publish one maximal tangential branch on the proved zero interval.
+/// The strictly positive transverse quadratic and exterior span signs
+/// certify same-side contact and exact termination at the original knots.
+[[nodiscard]] std::optional<SurfaceSurfaceIntersection>
+HigherValleyGraph(const BSplineSurface& s, const Box2& requested, const BSplineSurface& plane,
+                  const Box2& planeRequested, const Context& ctx)
+{
+    if (!ValleyLayout(s, requested) || !ReducedExactDomain(s, plane)) {
+        return std::nullopt;
+    }
+    const auto cover = ReducedCover(plane, planeRequested);
+    if (!cover || !ReducedCoverPoles(plane, *cover)) {
+        return std::nullopt;
+    }
+    const auto projection = HigherProject(s, *cover);
+    const auto constants = ValleyConstants(s, *cover);
+    if (!projection || !constants) {
+        return std::nullopt;
+    }
+    const auto interval = ValleyZeroInterval(s, *constants);
+    if (!interval) {
+        return std::nullopt;
+    }
+    const auto from = HigherAt(interval->GetLower(), 0.5);
+    const auto to = HigherAt(interval->GetUpper(), 0.5);
+    const HigherPiece piece{{from, to}, true};
+    const HigherChart identity{false, false, false};
+    auto curves = HigherControl(piece, identity, *projection, *cover);
+    auto branch = HigherBranch(std::move(curves), true, ctx);
+    SurfaceSurfaceIntersection result;
+    if (!branch || !Keep(result, std::move(*branch), Surface{s}, Surface{plane}, ctx)) {
+        return std::nullopt;
+    }
+    if (result.Branches.size() != 1 || !HigherConnected(result, ctx.GetResolution())) {
         return std::nullopt;
     }
     return result;

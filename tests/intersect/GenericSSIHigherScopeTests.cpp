@@ -742,12 +742,16 @@ void MoveQuarticChart(BSplineSurface& s, const double scale)
     }
 }
 
-/// Reverse the unit Bezier chart along u, moving the homogeneous poles
-/// together with their weights. The contact's u coordinate becomes 1-u.
+/// Reverse a clamped unit chart along u, including its interior knots,
+/// moving the homogeneous poles together with their weights.
 void ReverseQuarticChart(BSplineSurface& s)
 {
-    const auto nv = static_cast<std::size_t>(s.DegreeV + 1);
-    const auto nu = static_cast<std::size_t>(s.DegreeU + 1);
+    const auto nv = s.KnotsV.size() - static_cast<std::size_t>(s.DegreeV) - 1;
+    const auto nu = s.KnotsU.size() - static_cast<std::size_t>(s.DegreeU) - 1;
+    std::reverse(s.KnotsU.begin(), s.KnotsU.end());
+    for (double& k : s.KnotsU) {
+        k = 1.0 - k;
+    }
     for (std::size_t i = 0; i < nu / 2; ++i) {
         for (std::size_t j = 0; j < nv; ++j) {
             const std::size_t a = i * nv + j;
@@ -1343,20 +1347,138 @@ TEST_CASE("blocker 4 scope: a cusp with an oblique tangent (y - x)^2 - 2x^3",
 
 // Group C: a valley ending inside both surfaces, on an interior knot.
 
+namespace {
+
+/// Require the exact knot endpoints (not the looser tolerance-based
+/// historical oracle), also after chart reversal, rigid motion and scale.
+void CheckValleyMotion(const Fixture& f)
+{
+    for (const bool reverse : {false, true}) {
+        Built b = Build(f);
+        if (reverse) {
+            ReverseQuarticChart(b.Spline);
+        }
+        constexpr double Scale = 8.0;
+        MoveQuarticChart(b.Spline, Scale);
+        MoveQuarticChart(b.Cover, Scale);
+        const Surface s{b.Spline};
+        const Surface c{b.Cover};
+        const auto scaled = ctx.WithToleranceCeiling(Scale * ctx.GetToleranceCeiling());
+        const auto policy = scaled.WithResolution(Scale * ctx.GetResolution());
+        const Box2 domain = Box2::Everything();
+        for (const bool swapped : {false, true}) {
+            const Surface& a = swapped ? c : s;
+            const Surface& cover = swapped ? s : c;
+            const auto r = Intersect(a, domain, cover, domain, Scale * tolerance, policy);
+            INFO(IntersectTest::ErrorText(r));
+            REQUIRE(r.has_value());
+            REQUIRE(r->Points.empty());
+            REQUIRE(r->Overlaps.empty());
+            REQUIRE(r->Branches.size() == 1);
+            const auto& br = r->Branches.front();
+            REQUIRE(br.Contact == Stereon::ContactType::Tangential);
+            REQUIRE(br.Transition == Stereon::SideTransition::SameSide);
+            REQUIRE(br.Bound <= policy.GetResolution());
+            REQUIRE(IntersectTest::PcurveDeviation(br, a, cover, 64) <= br.Bound + 1e-12);
+            const auto original = [&](double param) {
+                const Point2 uv = Eval(swapped ? br.OnB : br.OnA, param);
+                return reverse ? Point2{1.0 - uv.X, uv.Y} : uv;
+            };
+            const auto from = original(br.Range.GetLower());
+            const auto to = original(br.Range.GetUpper());
+            REQUIRE(EndsMatch(f.Branches.front(), from, to, ExactReach));
+            for (const double param : IntersectTest::SamplesOf(br.Range, 32)) {
+                const auto uv = original(param);
+                const double residual = std::abs(f.H.Eval(uv.X, uv.Y)) * b.Lift;
+                REQUIRE(residual <= 8.0 * ctx.GetResolution());
+            }
+        }
+    }
+}
+
+/// Nonzero offsets destroy the original same-side zero interval.
+/// An answer must satisfy the displaced height, not the old valley.
+void CheckValleyOffsets(const Fixture& f)
+{
+    for (const double offset : {-0.125, 0.125}) {
+        Built b = Build(f);
+        for (Point3& p : b.Cover.Poles) {
+            p.Z += offset;
+        }
+        const Surface s{b.Spline};
+        const Surface c{b.Cover};
+        const Box2 domain = Box2::Everything();
+        for (const bool swapped : {false, true}) {
+            const Surface& a = swapped ? c : s;
+            const Surface& cover = swapped ? s : c;
+            const auto r = Intersect(a, domain, cover, domain, tolerance, ctx);
+            if (!r) {
+                REQUIRE(r.error().GetCode() == ErrorCode::IntersectionFailed);
+                continue;
+            }
+            REQUIRE(r->Overlaps.empty());
+            if (offset < 0.0) {
+                REQUIRE(r->Branches.empty());
+                REQUIRE(r->Points.empty());
+            }
+            for (const auto& point : r->Points) {
+                const Point2 uv = swapped ? point.OnB : point.OnA;
+                REQUIRE(std::abs(f.H.Eval(uv.X, uv.Y) * b.Lift - offset) <= tolerance);
+            }
+            for (const auto& br : r->Branches) {
+                for (const double param : IntersectTest::SamplesOf(br.Range, 32)) {
+                    const Point2 uv = Eval(swapped ? br.OnB : br.OnA, param);
+                    REQUIRE(std::abs(f.H.Eval(uv.X, uv.Y) * b.Lift - offset) <= tolerance);
+                }
+            }
+        }
+    }
+}
+
+/// The two-ended fixture has distinct left and right truncated-power
+/// anchors at u=1/4 and u=3/4, respectively.
+[[nodiscard]] Fixture TwoEndedValley()
+{
+    Fixture f = Valley({Q(1, 4), Q(3, 4)}, {{Q(1), 1, Q(1, 4)}, {Q(1), -1, Q(-1, 4)}});
+    f.Branches = {{{0.25, 0.5}, {0.75, 0.5}, true, true, true}};
+    return f;
+}
+
+} // namespace
+
+/// The maximal zero interval ends exactly at the interior midpoint.
 TEST_CASE("blocker 4 scope: a valley y^2 + x_+^4 ending inside",
-          "[.][intersect][generic][higher-order][scope][slow]")
+          "[intersect][generic][higher-order][scope]")
 {
     Fixture f = Valley({Q(1, 2)}, {{Q(1), 1, Q(0)}});
     f.Branches = {{{0, 0.5}, {0.5, 0.5}, true, false, true}};
+    f.Pending = false;
     Check(f);
+    CheckValleyMotion(f);
 }
 
+/// Both interior endpoints are certified from the actual stored spline.
 TEST_CASE("blocker 4 scope: a valley with both ends inside",
-          "[.][intersect][generic][higher-order][scope][slow]")
+          "[intersect][generic][higher-order][scope]")
 {
-    Fixture f = Valley({Q(1, 4), Q(3, 4)}, {{Q(1), 1, Q(1, 4)}, {Q(1), -1, Q(1, 4)}});
-    f.Branches = {{{0.25, 0.5}, {0.75, 0.5}, true, true, true}};
+    Fixture f = TwoEndedValley();
+    REQUIRE(f.H.Eval(0.25, 0.5) == 0.0);
+    REQUIRE(f.H.Eval(0.5, 0.5) == 0.0);
+    REQUIRE(f.H.Eval(0.75, 0.5) == 0.0);
+    REQUIRE(f.H.Eval(0.125, 0.5) > 0.0);
+    REQUIRE(f.H.Eval(0.875, 0.5) > 0.0);
+    f.Pending = false;
     Check(f);
+    CheckValleyMotion(f);
+}
+
+/// Near-event controls use independent height evaluation after offsetting
+/// the actual cover. Keep this potentially costly fallback test opt-in.
+TEST_CASE("terminating valleys reject signed offsets of the original zero interval",
+          "[.][intersect][generic][higher-order][scope][near-event][slow]")
+{
+    CheckValleyOffsets(Valley({Q(1, 2)}, {{Q(1), 1, Q(0)}}));
+    CheckValleyOffsets(TwoEndedValley());
 }
 
 // Group D: a tangency meeting a crossing.
