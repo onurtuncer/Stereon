@@ -1859,9 +1859,12 @@ provably deviates by more than the target (the least magnitude of its
 enclosure) ends it at once with that witness; a span that can no longer be
 split, or a budget of 2^18 spans, ends it with the bound reached, which is
 where a target below the rounding of the enclosures leads. Lines, conics
-and non-rational B-splines are covered as curves, lines, circles, ellipses
-and non-rational B-splines as pcurves, and planes, cylinders, cones,
-spheres and tori as surfaces; anything else is ``NotSupported``, and a
+and B-splines are covered as curves, lines, circles, ellipses and
+B-splines as pcurves, and planes, cylinders, cones, spheres, tori,
+ellipsoids and B-spline surfaces as surfaces; a rational B-spline curve or
+pcurve is enclosed as the quotient of its numerator and denominator
+splines (:doc:`/algorithms/certification`) and is covered only when every
+weight is finite and positive. Anything else is ``NotSupported``, and a
 range outside a B-spline's domain is ``InvalidInput``. A hyperbola's
 enclosure takes ``sinh`` and ``cosh`` over a span from their monotonicity,
 with the values at its ends widened by four units in the last place.

@@ -99,13 +99,17 @@ struct DeviationCertificate {
 /// third order at the midpoint m with its remainder from the fourth
 /// derivative enclosed over the span, from the geometry templates evaluated
 /// over IntervalScalar; a B-spline's derivatives over a span are the hulls
-/// of its derivative curves' poles, narrowed by mean-value forms.
+/// of its derivative curves' poles, narrowed by mean-value forms. A
+/// rational B-spline A / w is enclosed through its numerator A (poles
+/// w_i P_i) and denominator w, each order of the quotient by Leibniz's rule
+/// on A = w C, divided by an enclosure of w within [min w_i, max w_i].
 ///
-/// Covers lines, circles, ellipses, parabolas, hyperbolas and non-rational
-/// B-splines as the curve, lines, circles, ellipses and non-rational
-/// B-splines as the pcurve, and planes, cylinders, cones, spheres, tori,
-/// ellipsoids and B-spline surfaces, rational or not, as the surface;
-/// NotSupported otherwise. On a B-spline surface only the mean-value form is
+/// Covers lines, circles, ellipses, parabolas, hyperbolas and B-splines as
+/// the curve, lines, circles, ellipses and B-splines as the pcurve, and
+/// planes, cylinders, cones, spheres, tori, ellipsoids and B-spline
+/// surfaces, rational or not, as the surface; a rational B-spline curve or
+/// pcurve only when every weight is finite and positive. NotSupported
+/// otherwise. On a B-spline surface only the mean-value form is
 /// used, its derivatives enclosed by the hulls of the poles active over a
 /// parameter box, since the Taylor form needs a smoothness the surface may
 /// lack across its knot lines. InvalidInput

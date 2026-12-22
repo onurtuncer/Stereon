@@ -22,6 +22,109 @@ Method references: :cite:p:`moore2009interval,snyder1992interval,piegl1997nurbs`
 
 Detailed treatment: :doc:`/intersection`.
 
+Rational B-spline curves: the quotient enclosure
+-----------------------------------------------
+
+*Problem.* A curve or pcurve given as a rational B-spline (a NURBS curve)
+of degree :math:`p`, knots :math:`u_j`, poles :math:`P_i` and weights
+:math:`w_i`,
+
+.. math::
+
+   C(t) = \frac{A(t)}{w(t)}, \qquad
+   A(t) = \sum_i N_{i,p}(t)\, w_i P_i, \qquad
+   w(t) = \sum_i N_{i,p}(t)\, w_i ,
+
+must supply ``Bisect`` with the same evidence a polynomial spline does:
+enclosures of :math:`C^{(k)}` at a span's midpoint for :math:`k \le 3` and
+over the span for :math:`k \le 4`, valid wherever the span lies inside one
+knot span. The derivative-curve construction (The NURBS Book, eq. 3.8)
+applies to :math:`A` and :math:`w`, which are polynomial splines, but not
+to their quotient :cite:p:`piegl1997nurbs`.
+
+*Algorithm (quotient enclosure, Leibniz recurrence in interval
+arithmetic).* ``RationalEnclosureOf`` and ``RationalEnclosure::Jets`` in
+``src/surface/Certify.cpp``:
+
+1. Refuse (``NotSupported``, fail closed) unless every weight is finite and
+   positive and there is one weight per pole.
+2. Enclose the numerator poles :math:`w_i P_i` by outward-rounded products
+   and build the polynomial-spline enclosure of :math:`A`
+   (``PolynomialEnclosureOf``: derivative curves to order 4, pole hulls,
+   mean-value narrowing, ``Eval``'s rounding margin). Do the same for
+   :math:`w`, carried as the first coordinate of a plane spline of poles
+   :math:`(w_i, 0)`. Record :math:`[w_{\min}, w_{\max}]`.
+3. For a span with midpoint :math:`m`, take the jets of :math:`A` and
+   :math:`w` at :math:`m` and over the span, and meet each enclosure of
+   :math:`w` with :math:`[w_{\min}, w_{\max}]`.
+4. Form every order of :math:`C` by Leibniz's rule on :math:`A = w C`
+   (The NURBS Book, eq. 4.8; ``QuotientJet``):
+
+   .. math::
+
+      C^{(k)} = \frac{1}{w}\Bigl(A^{(k)} - \sum_{i=1}^{k}
+      \binom{k}{i} w^{(i)} C^{(k-i)}\Bigr), \qquad k = 0, 1, \dots .
+
+5. Within one knot span, narrow the enclosures over the span from order 3
+   down to 0 by the mean-value form
+   :math:`C^{(n)}(m) + C^{(n+1)}(\text{span})\,(t - m)`; then meet the
+   position with the hull of the poles :math:`P_i` active over the span.
+
+.. _fig-rational-enclosure:
+
+.. figure:: /_static/tikz/rational-enclosure.png
+   :width: 90%
+   :alt: A flowchart: weights checked positive, numerator and denominator
+         enclosed as polynomial splines, their jets per span divided by
+         Leibniz's rule, then narrowed by mean-value forms and the convex
+         hull, and handed to Bisect.
+
+   The quotient enclosure of a rational B-spline, from its weights to the
+   jets ``Bisect`` consumes; a weight not proved positive refuses.
+
+*Proof sketch.* (i) Positivity: the B-spline basis functions are
+non-negative and sum to 1 on the domain, so
+:math:`w(t) \in [w_{\min}, w_{\max}]` for every :math:`t`; with every
+weight positive the enclosure of :math:`w` met with that range has a
+positive lower end, so each interval division in step 4 is defined and
+bounded. (ii) Enclosure: for a fixed :math:`t` in the span, the exact
+:math:`A^{(k)}(t)` and :math:`w^{(k)}(t)` lie in the enclosures of step 3,
+since those are the polynomial-spline enclosures already proved for
+``CertifyDeviation``. The recurrence of step 4 is an exact identity at
+:math:`t` (differentiate :math:`A = wC` :math:`k` times), and interval
+arithmetic is inclusion isotone, so evaluated on the enclosures it
+returns an interval containing :math:`C^{(k)}(t)`
+:cite:p:`moore2009interval,neumaier1990interval`. (iii) Smoothness: inside
+one knot span :math:`A` and :math:`w` are polynomials and :math:`w > 0`, so
+:math:`C` is analytic there; the mean-value form of step 5 and the Taylor
+form with the fourth-order remainder that ``BoundsOver`` builds hold on
+every span ``Bisect`` forms, since it cuts the range at every knot first.
+(iv) Convex hull: with positive weights, :math:`C(t)` is a convex
+combination of the poles active at :math:`t` with coefficients
+:math:`N_{i,p}(t) w_i / w(t)`, the strong convex hull property
+:cite:p:`piegl1997nurbs`. Each meet in step 5 is of two enclosures of the
+same quantity, so it is an enclosure. Hence every jet is rigorous, and the
+deviation bound of ``Bisect`` holds over the whole range as for polynomial
+splines. A non-rational spline never enters this path, so its
+certificates are unchanged bit for bit.
+
+*Cost and behaviour.* Per span, two polynomial-spline jet evaluations
+(:math:`O(p^2)` each for the derivative-curve values and hulls) and
+:math:`O(K^2)` interval operations for the recurrence, :math:`K = 4`. The
+quotient has the dependency effect of interval arithmetic: its width over
+a span is roughly proportional to the span's width and to
+:math:`w_{\max} / w_{\min}`, so a curve with widely spread weights needs
+more bisection, never a weaker conclusion. The tests in
+``tests/surface/CertifyTests.cpp`` take the tangent half-angle quarter
+circle (weights 1, 1, 2, angle :math:`2\arctan t` in closed form) against a
+cylinder's uniform turn, where the certificate must bracket the exact
+chord :math:`10 \sin\bigl(\tfrac12 (2\arctan t^* - \tfrac{\pi}{2} t^*)\bigr)`,
+:math:`t^* = \sqrt{4/\pi - 1}`, within 0.1 % and refute 0.1 % below it; the
+same arc on three rigidly placed planes against its own rational pcurve
+and on a rational quarter-cylinder patch; a rational pcurve shifted off
+the arc, refuted at the tight target and bounded above the shift at the
+loose one; and weights 0, -0.5 and NaN refused on either operand.
+
 Experimental analytic chart proof (RS-0002)
 --------------------------------------------
 
