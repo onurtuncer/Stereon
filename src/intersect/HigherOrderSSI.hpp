@@ -161,8 +161,11 @@ using HigherPower = ExactSquarePower<5>;
         }
     }
     const auto shift = HigherQuarticShift(h);
-    if (!shift || !HigherDefinite(HigherShiftAxis(HigherShiftAxis(h, shift->X, true),
-                                                  shift->Y, false))) {
+    if (!shift) {
+        return std::nullopt;
+    }
+    const auto translated = HigherShiftAxis(HigherShiftAxis(h, shift->X, true), shift->Y, false);
+    if (!HigherDefinite(translated)) {
         return std::nullopt;
     }
     return Point2{0.5 * (1.0 + shift->X), 0.5 * (1.0 + shift->Y)};
@@ -172,8 +175,9 @@ using HigherPower = ExactSquarePower<5>;
 /// source chart. In particular, a trim excluding the root cannot publish it.
 [[nodiscard]] bool HigherRootInside(const Box2& domain, const Point2& at)
 {
-    return domain.X.GetLower() < at.X && at.X < domain.X.GetUpper() &&
-           domain.Y.GetLower() < at.Y && at.Y < domain.Y.GetUpper();
+    const bool u = domain.X.GetLower() < at.X && at.X < domain.X.GetUpper();
+    const bool v = domain.Y.GetLower() < at.Y && at.Y < domain.Y.GetUpper();
+    return u && v;
 }
 
 /// Exact affine cover (including refined degree-one charts), scalar
@@ -220,8 +224,9 @@ HigherIsolated(const BSplineSurface& s, const Box2& requested, const BSplineSurf
     if (!root || !HigherRootInside(SearchedDomain(s, requested), *root)) {
         return std::nullopt;
     }
-    return ReducedWitnessAt(s, h->Cover, h->Normal, Interval{root->X}, Interval{root->Y},
-                            tolerance, ctx);
+    const Interval u{root->X};
+    const Interval v{root->Y};
+    return ReducedWitnessAt(s, h->Cover, h->Normal, u, v, tolerance, ctx);
 }
 
 /// Recover one Cartesian component as an exact global power polynomial.
@@ -290,8 +295,8 @@ struct HigherAxisMap {
 /// Propose the affine parameter correspondence and verify both exact
 /// coefficient identities. Nonzero slopes prove injectivity of this
 /// projected coordinate on each original surface.
-[[nodiscard]] std::optional<HigherAxisMap>
-HigherCommonAxis(const HigherPower& s, const HigherPower& p, const bool alongU)
+[[nodiscard]] std::optional<HigherAxisMap> HigherCommonAxis(const HigherPower& s,
+                                                          const HigherPower& p, const bool alongU)
 {
     if (!HigherLinearCoordinate(s, alongU) || !HigherLinearCoordinate(p, alongU)) {
         return std::nullopt;
@@ -306,9 +311,12 @@ HigherCommonAxis(const HigherPower& s, const HigherPower& p, const bool alongU)
     const auto delta = Difference(p[0][0], s[0][0]);
     const auto shift = HigherMapCandidate(ReducedEnclose(delta) / a);
     const auto scale = HigherMapCandidate(ReducedEnclose(p[u][v]) / a);
-    if (!shift || !scale || *scale == 0.0 ||
-        !Difference(Scaled(slope, *shift), delta).IsZero() ||
-        !Difference(Scaled(slope, *scale), p[u][v]).IsZero()) {
+    if (!shift || !scale || *scale == 0.0) {
+        return std::nullopt;
+    }
+    const bool sameShift = Difference(Scaled(slope, *shift), delta).IsZero();
+    const bool sameScale = Difference(Scaled(slope, *scale), p[u][v]).IsZero();
+    if (!sameShift || !sameScale) {
         return std::nullopt;
     }
     return HigherAxisMap{*shift, *scale};
@@ -343,8 +351,8 @@ struct HigherCommonChart {
 /// reconstructed from stored poles and every refined piece must agree.
 /// Two distinct Cartesian coordinates establish an injective graph
 /// representation; equality of the third is then necessary and sufficient.
-[[nodiscard]] std::optional<HigherCommonChart>
-HigherCommonChartOf(const BSplineSurface& s, const BSplineSurface& p)
+[[nodiscard]] std::optional<HigherCommonChart> HigherCommonChartOf(const BSplineSurface& s,
+                                                                  const BSplineSurface& p)
 {
     std::array<HigherPower, 3> source{};
     std::array<HigherPower, 3> partner{};
@@ -396,7 +404,7 @@ HigherCommonChartOf(const BSplineSurface& s, const BSplineSurface& p)
 /// not the reconstructed height graph, at the certified parameters.
 [[nodiscard]] std::optional<IntersectionPoint>
 HigherCommonWitness(const BSplineSurface& s, const Point2& a, const BSplineSurface& p,
-                     const Point2& b, const Context& ctx)
+                    const Point2& b, const Context& ctx)
 {
     const auto first = ReducedPointBox(s, Interval{a.X}, Interval{a.Y});
     const auto second = ReducedPointBox(p, Interval{b.X}, Interval{b.Y});
@@ -788,6 +796,130 @@ HigherGraph(const BSplineSurface& s, const Box2& requested, const BSplineSurface
     for (const auto& piece : HigherPieces(match->Kind)) {
         auto curves = HigherControl(piece, match->Chart, *projection, support->Cover);
         auto branch = HigherBranch(std::move(curves), piece.Tangent, ctx);
+        if (!branch || !Keep(result, std::move(*branch), a, b, ctx)) {
+            return std::nullopt;
+        }
+    }
+    if (!HigherConnected(result, ctx.GetResolution())) {
+        return std::nullopt;
+    }
+    return result;
+}
+
+/// Exact triple-node topology and its location in the source unit chart.
+struct HigherTriple {
+    Point2 Root;
+    HigherChart Chart;
+};
+
+/// Recover the translation from the pure quadratic coefficients of
+/// A x^2 y + B x y^2. The proposed shift is never a proof; the entire
+/// translated polynomial must match the three distinct linear factors.
+[[nodiscard]] std::optional<HigherTriple> HigherTripleOf(const HigherPower& h)
+{
+    const Interval a = ReducedEnclose(h[2][1]);
+    const Interval b = ReducedEnclose(h[1][2]);
+    if (Contains(a, 0.0) || Contains(b, 0.0)) {
+        return std::nullopt;
+    }
+    const auto x = HigherShiftCandidate(-ReducedEnclose(h[0][2]) / b);
+    const auto y = HigherShiftCandidate(-ReducedEnclose(h[2][0]) / a);
+    if (!x || !y) {
+        return std::nullopt;
+    }
+    const auto translated = HigherShiftAxis(HigherShiftAxis(h, *x, true), *y, false);
+    const auto match = HigherMatchOf(translated);
+    if (!match || match->Kind != HigherFactor::Triple) {
+        return std::nullopt;
+    }
+    return HigherTriple{Point2{0.5 * (1.0 + *x), 0.5 * (1.0 + *y)}, match->Chart};
+}
+
+/// Bound the clipping arithmetic to exact dyadics. The root lies on
+/// the 2^-13 unit-chart grid; admitted trim bounds use the same grid.
+[[nodiscard]] bool HigherTripleDyadic(const double x)
+{
+    constexpr double Grid = 8192.0;
+    return x >= 0.0 && x <= 1.0 && x * Grid == std::round(x * Grid);
+}
+
+/// Clip one ray from an interior node to the first boundary of the
+/// requested rectangle. Direction components are -1, 0 or 1, so
+/// every accepted endpoint is obtained by exact dyadic addition.
+[[nodiscard]] Point2 HigherTripleEnd(const Point2& root, const Box2& domain, const Point2& dir)
+{
+    double reach = Infinity;
+    if (dir.X > 0.0) {
+        reach = domain.X.GetUpper() - root.X;
+    } else if (dir.X < 0.0) {
+        reach = root.X - domain.X.GetLower();
+    }
+    if (dir.Y > 0.0) {
+        reach = std::min(reach, domain.Y.GetUpper() - root.Y);
+    } else if (dir.Y < 0.0) {
+        reach = std::min(reach, root.Y - domain.Y.GetLower());
+    }
+    return {root.X + reach * dir.X, root.Y + reach * dir.Y};
+}
+
+/// Enumerate all six rays of the proved factorization, respecting the
+/// matched chart symmetry and the exact requested source trim.
+[[nodiscard]] std::vector<HigherPiece> HigherTriplePieces(const HigherTriple& node,
+                                                          const Box2& domain)
+{
+    if (!HigherRootInside(domain, node.Root) || !HigherTripleDyadic(domain.X.GetLower()) ||
+        !HigherTripleDyadic(domain.X.GetUpper()) || !HigherTripleDyadic(domain.Y.GetLower()) ||
+        !HigherTripleDyadic(domain.Y.GetUpper())) {
+        return {};
+    }
+    std::vector<HigherPiece> pieces;
+    const auto root = HigherAt(node.Root.X, node.Root.Y);
+    for (const Point2 direction : {Point2{1.0, 0.0}, Point2{0.0, 1.0}, Point2{1.0, 1.0}}) {
+        Point2 dir = direction;
+        if (node.Chart.Swap) {
+            std::swap(dir.X, dir.Y);
+        }
+        if (node.Chart.FlipU) {
+            dir.X = -dir.X;
+        }
+        if (node.Chart.FlipV) {
+            dir.Y = -dir.Y;
+        }
+        for (const double sign : {-1.0, 1.0}) {
+            const auto end = HigherTripleEnd(node.Root, domain, {sign * dir.X, sign * dir.Y});
+            pieces.push_back({{root, HigherAt(end.X, end.Y)}, false});
+        }
+    }
+    return pieces;
+}
+
+/// Extend only the exact triple-node graph to an interior dyadic trim
+/// and a recovered off-centre node. The original projection, deviation
+/// and connectivity certificates remain mandatory for all six pieces.
+[[nodiscard]] std::optional<SurfaceSurfaceIntersection>
+HigherTripleGraph(const BSplineSurface& s, const Box2& requested, const BSplineSurface& plane,
+                  const Box2& planeRequested, const Context& ctx)
+{
+    if (s.DegreeU != 2 || s.DegreeV != 2 || !s.Weights.empty()) {
+        return std::nullopt;
+    }
+    const auto support = HigherSupportOf(s, requested, plane, planeRequested, ctx, true);
+    const auto node = support ? HigherTripleOf(support->Height) : std::nullopt;
+    if (!node) {
+        return std::nullopt;
+    }
+    const auto projection = HigherProject(s, support->Cover);
+    const auto pieces = HigherTriplePieces(*node, SearchedDomain(s, requested));
+    if (!projection || pieces.size() != 6) {
+        return std::nullopt;
+    }
+    SurfaceSurfaceIntersection result;
+    const Surface a{s};
+    const Surface b{plane};
+    const HigherChart identity{false, false, false};
+    for (const auto& piece : pieces) {
+        auto curves = HigherControl(piece, identity, *projection, support->Cover);
+        auto branch = HigherBranch(std::move(curves), false, ctx);
         if (!branch || !Keep(result, std::move(*branch), a, b, ctx)) {
             return std::nullopt;
         }

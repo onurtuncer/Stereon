@@ -185,6 +185,18 @@ above, so a chart either of those certifies keeps its answer.
 * Triple transverse node (P2): exact coefficient equality, up to nonzero
   scale, with :math:`xy(x-y)` under square-chart symmetries proves three
   distinct lines and six half-branches, with no other zeros.
+  For the bounded biquadratic source / affine-cover extension, recover
+  a candidate translation from the pure quadratic coefficients of the
+  two nonzero cubic monomials. Exact translation and the full canonical
+  coefficient identity, including constant and linear terms, prove
+  the same three lines at the recovered node. Require the node strictly
+  inside the requested source rectangle. Clip each of its six rays to
+  the first rectangle boundary; a dyadic grid of spacing 2^-13 bounds
+  the arithmetic so that the endpoint calculations are exact. The
+  existing injective affine projection must cover the entire source
+  chart; native deviation and exact shared-node connectivity checks
+  are required for every half-branch. Non-dyadic trim bounds, rational
+  sources and non-affine covers are not admitted by this branch path.
 * Semicubical cusp (P3): exact equality with :math:`y^2-x^3` proves two
   half-branches :math:`(x,y)=(t^2,\pm t^3)`, :math:`0\le t\le1`.
   Their cubic Bezier parameterizations are constructed directly.

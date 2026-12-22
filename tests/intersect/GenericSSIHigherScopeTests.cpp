@@ -797,6 +797,7 @@ void CheckMovedQuarticPoint(Built b, const Box2& domain, const double scale,
 
 } // namespace
 
+/// Both rational and polynomial point charts preserve the geometric witness under motion.
 TEST_CASE("rank-zero quartic chart extensions preserve the point under MR-01 to MR-04",
           "[intersect][generic][higher-order][scope][metamorphic]")
 {
@@ -838,6 +839,7 @@ TEST_CASE("rank-zero quartic chart extensions reject nonzero constant terms",
     }
 }
 
+/// The full residual against the curved graph has precisely one quartic zero.
 TEST_CASE("blocker 4 scope: a rank-zero quartic touch against a curved graph",
           "[intersect][generic][higher-order][scope]")
 {
@@ -927,6 +929,7 @@ TEST_CASE("blocker 4 scope: a triple node in a trimmed box",
 {
     Fixture f = TripleNode();
     f.Domain = Trim();
+    f.Pending = false;
     f.Branches =
         Star({0.5, 0.5},
              {{0.5, 0.25}, {0.5, 0.875}, {0.125, 0.5}, {0.75, 0.5}, {0.25, 0.25}, {0.75, 0.75}});
@@ -942,7 +945,104 @@ TEST_CASE("blocker 4 scope: a triple node against a curved graph",
 TEST_CASE("blocker 4 scope: a triple node off the centre",
           "[intersect][generic][higher-order][scope]")
 {
-    Check(TripleNode({Q(3, 8), Q(5, 8)}));
+    Fixture f = TripleNode({Q(3, 8), Q(5, 8)});
+    f.Pending = false;
+    Check(f);
+}
+
+/// Independently check all six original branch endpoints under an exact
+/// source-chart reversal, operand exchange, rigid motion and dyadic scale.
+TEST_CASE("triple-node chart extensions preserve six branches under motion",
+          "[intersect][generic][higher-order][scope][metamorphic]")
+{
+    for (const bool trimmed : {false, true}) {
+        Fixture f = trimmed ? TripleNode() : TripleNode({Q(3, 8), Q(5, 8)});
+        if (trimmed) {
+            f.Domain = Trim();
+            f.Branches = Star({0.5, 0.5}, {{0.5, 0.25}, {0.5, 0.875}, {0.125, 0.5},
+                                          {0.75, 0.5}, {0.25, 0.25}, {0.75, 0.75}});
+        }
+        Built b = Build(f);
+        ReverseQuarticChart(b.Spline);
+        constexpr double Scale = 8.0;
+        MoveQuarticChart(b.Spline, Scale);
+        MoveQuarticChart(b.Cover, Scale);
+        const Surface s{b.Spline};
+        const Surface c{b.Cover};
+        const auto domain = trimmed ? Box2{Interval{0.25, 0.875}, Interval{0.25, 0.875}}
+                                    : Box2::Everything();
+        const auto policy = ctx.WithToleranceCeiling(Scale * ctx.GetToleranceCeiling())
+                                .WithResolution(Scale * ctx.GetResolution());
+        for (const bool swapped : {false, true}) {
+            const Surface& a = swapped ? c : s;
+            const Surface& cover = swapped ? s : c;
+            const auto first = swapped ? Box2::Everything() : domain;
+            const auto second = swapped ? domain : Box2::Everything();
+            const auto r = Intersect(a, first, cover, second, Scale * tolerance, policy);
+            INFO(IntersectTest::ErrorText(r));
+            REQUIRE(r.has_value());
+            REQUIRE(r->Points.empty());
+            REQUIRE(r->Overlaps.empty());
+            REQUIRE(r->Branches.size() == 6);
+            std::vector<bool> used(f.Branches.size(), false);
+            for (const auto& br : r->Branches) {
+                REQUIRE(br.Contact != Stereon::ContactType::Tangential);
+                REQUIRE(br.Bound <= policy.GetResolution());
+                REQUIRE(IntersectTest::PcurveDeviation(br, a, cover, 64) <= br.Bound + 1e-12);
+                const auto original = [&](const double param) {
+                    const Point2 uv = Eval(swapped ? br.OnB : br.OnA, param);
+                    return Point2{1.0 - uv.X, uv.Y};
+                };
+                const auto from = original(br.Range.GetLower());
+                const auto to = original(br.Range.GetUpper());
+                bool found = false;
+                for (std::size_t i = 0; i < f.Branches.size() && !found; ++i) {
+                    if (!used[i] && EndsMatch(f.Branches[i], from, to, ExactReach)) {
+                        used[i] = found = true;
+                    }
+                }
+                REQUIRE(found);
+                for (const double param : IntersectTest::SamplesOf(br.Range, 32)) {
+                    const auto uv = original(param);
+                    REQUIRE(std::abs(f.H.Eval(uv.X, uv.Y)) * b.Lift <=
+                            8.0 * ctx.GetResolution());
+                }
+            }
+        }
+    }
+}
+
+/// A nonzero signed height at the former node cannot create the six
+/// incident half-branches of the exact factorization.
+TEST_CASE("off-centre triple node rejects signed partner offsets",
+          "[intersect][generic][higher-order][scope][near-event]")
+{
+    const Point2 node{0.375, 0.625};
+    for (const double offset : {-0.125, 0.125}) {
+        Built b = Build(TripleNode({Q(3, 8), Q(5, 8)}));
+        for (Point3& p : b.Cover.Poles) {
+            p.Z += offset;
+        }
+        const Surface s{b.Spline};
+        const Surface c{b.Cover};
+        for (const bool swapped : {false, true}) {
+            const auto r = swapped ? Intersect(c, Box2::Everything(), s, Trim(), tolerance, ctx)
+                                   : Intersect(s, Trim(), c, Box2::Everything(), tolerance, ctx);
+            if (!r) {
+                REQUIRE(r.error().GetCode() == ErrorCode::IntersectionFailed);
+                continue;
+            }
+            REQUIRE(r->Overlaps.empty());
+            for (const auto& point : r->Points) {
+                REQUIRE(Gap(swapped ? point.OnB : point.OnA, node) > ExactReach);
+            }
+            for (const auto& br : r->Branches) {
+                for (const double t : {br.Range.GetLower(), br.Range.GetUpper()}) {
+                    REQUIRE(Gap(Eval(swapped ? br.OnB : br.OnA, t), node) > ExactReach);
+                }
+            }
+        }
+    }
 }
 
 TEST_CASE("blocker 4 scope: a cusp on a rational chart",
