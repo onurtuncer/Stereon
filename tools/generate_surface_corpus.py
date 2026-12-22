@@ -358,7 +358,8 @@ def cylinder_ellipsoid():
 
     z = height(2.0)
     yield regime("inside-short-sides", cylinder(O, 2.0), E, curves=2, witnesses=[(2.0, 0.0, z), (2.0, 0.0, -z)], hard_large=BUDGET_REASON)
-    yield regime("node", cylinder(O, 3.0), E, curves=1, witnesses=[(0.0, 3.0, 0.0)], hard=TANGENT_REASON)
+    yield regime("node", cylinder(O, 3.0), E, curves=1, nodes=2, witnesses=[(0.0, 3.0, 0.0), (0.0, -3.0, 0.0)], placements=EXACT_ONLY)
+    yield regime("node", cylinder(O, 3.0), E, curves=1, witnesses=[(0.0, 3.0, 0.0)], hard=TANGENT_REASON, placements=("tilted",))
     z = height(3.5)
     yield regime("between-sides", cylinder(O, 3.5), E, curves=2, witnesses=[(3.5, 0.0, z), (-3.5, 0.0, z)])
     yield regime("touching-long-axis", cylinder(O, 4.0), E, points=2, witnesses=[x_at(4.0), x_at(-4.0)])
