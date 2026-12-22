@@ -1195,6 +1195,98 @@ TEST_CASE("cusp chart extensions reject signed offsets at the old node",
 
 // Group B: general cubic tangent cones.
 
+namespace {
+
+/// Independent endpoint and height oracle after a dyadic rigid motion,
+/// uniform scale and operand exchange. Reversal is used for the line
+/// and tacnode families whose exact scalar forms admit that symmetry.
+void CheckConeMotion(const Fixture& f, const bool reverse)
+{
+    Built b = Build(f);
+    if (reverse) {
+        ReverseQuarticChart(b.Spline);
+    }
+    constexpr double Scale = 8.0;
+    MoveQuarticChart(b.Spline, Scale);
+    MoveQuarticChart(b.Cover, Scale);
+    const Surface s{b.Spline};
+    const Surface c{b.Cover};
+    const auto scaled = ctx.WithToleranceCeiling(Scale * ctx.GetToleranceCeiling());
+    const auto policy = scaled.WithResolution(Scale * ctx.GetResolution());
+    const Box2 domain = Box2::Everything();
+    for (const bool swapped : {false, true}) {
+        const Surface& a = swapped ? c : s;
+        const Surface& cover = swapped ? s : c;
+        const auto r = Intersect(a, domain, cover, domain, Scale * tolerance, policy);
+        INFO(IntersectTest::ErrorText(r));
+        REQUIRE(r.has_value());
+        REQUIRE(r->Points.empty());
+        REQUIRE(r->Overlaps.empty());
+        REQUIRE(r->Branches.size() == f.Branches.size());
+        std::vector<bool> used(f.Branches.size(), false);
+        for (const auto& br : r->Branches) {
+            REQUIRE(br.Contact != Stereon::ContactType::Tangential);
+            REQUIRE(br.Bound <= policy.GetResolution());
+            REQUIRE(IntersectTest::PcurveDeviation(br, a, cover, 64) <= br.Bound + 1e-12);
+            const auto original = [&](double param) {
+                const Point2 uv = Eval(swapped ? br.OnB : br.OnA, param);
+                return reverse ? Point2{1.0 - uv.X, uv.Y} : uv;
+            };
+            const auto from = original(br.Range.GetLower());
+            const auto to = original(br.Range.GetUpper());
+            bool found = false;
+            for (std::size_t i = 0; i < f.Branches.size() && !found; ++i) {
+                if (!used[i] && EndsMatch(f.Branches[i], from, to, ExactReach)) {
+                    used[i] = found = true;
+                }
+            }
+            REQUIRE(found);
+            for (const double param : IntersectTest::SamplesOf(br.Range, 32)) {
+                const auto uv = original(param);
+                const double residual = std::abs(f.H.Eval(uv.X, uv.Y)) * b.Lift;
+                REQUIRE(residual <= 8.0 * ctx.GetResolution());
+            }
+        }
+    }
+}
+
+/// A nonzero signed partner offset invalidates the complete centered
+/// factorization. Regular branches or a typed refusal remain admissible,
+/// but no branch or isolated point may be incident at the former node.
+void CheckConeOffsets(const Fixture& f)
+{
+    for (const double offset : {-0.125, 0.125}) {
+        Built b = Build(f);
+        for (Point3& p : b.Cover.Poles) {
+            p.Z += offset;
+        }
+        const Surface s{b.Spline};
+        const Surface c{b.Cover};
+        const Box2 domain = Box2::Everything();
+        for (const bool swapped : {false, true}) {
+            const Surface& a = swapped ? c : s;
+            const Surface& cover = swapped ? s : c;
+            const auto r = Intersect(a, domain, cover, domain, tolerance, ctx);
+            if (!r) {
+                REQUIRE(r.error().GetCode() == ErrorCode::IntersectionFailed);
+                continue;
+            }
+            REQUIRE(r->Overlaps.empty());
+            const Point2 node{0.5, 0.5};
+            for (const auto& point : r->Points) {
+                REQUIRE(Gap(swapped ? point.OnB : point.OnA, node) > ExactReach);
+            }
+            for (const auto& br : r->Branches) {
+                for (const double param : {br.Range.GetLower(), br.Range.GetUpper()}) {
+                    REQUIRE(Gap(Eval(swapped ? br.OnB : br.OnA, param), node) > ExactReach);
+                }
+            }
+        }
+    }
+}
+
+} // namespace
+
 TEST_CASE("blocker 4 scope: three distinct lines y(x - y)(x + 2y)",
           "[intersect][generic][higher-order][scope]")
 {
@@ -1204,6 +1296,8 @@ TEST_CASE("blocker 4 scope: three distinct lines y(x - y)(x + 2y)",
     f.Branches = Star({0.5, 0.5}, {{0, 0.5}, {1, 0.5}, {0, 0}, {1, 1}, {0, 0.75}, {1, 0.25}});
     f.Pending = false;
     Check(f);
+    CheckConeMotion(f, true);
+    CheckConeOffsets(f);
 }
 
 TEST_CASE("blocker 4 scope: three lines of irrational slope x(x^2 - 2y^2)",
@@ -1216,6 +1310,8 @@ TEST_CASE("blocker 4 scope: three lines of irrational slope x(x^2 - 2y^2)",
                       {{0.5, 0}, {0.5, 1}, {0, 0.5 - d}, {0, 0.5 + d}, {1, 0.5 - d}, {1, 0.5 + d}});
     f.Pending = false;
     Check(f);
+    CheckConeMotion(f, true);
+    CheckConeOffsets(f);
 }
 
 TEST_CASE("blocker 4 scope: a tacnode and a line y(x - y^2)(x + y^2)",
@@ -1226,6 +1322,8 @@ TEST_CASE("blocker 4 scope: a tacnode and a line y(x - y^2)(x + y^2)",
     f.Branches = Star({0.5, 0.5}, {{0, 0.5}, {1, 0.5}, {0.75, 0}, {0.75, 1}, {0.25, 0}, {0.25, 1}});
     f.Pending = false;
     Check(f);
+    CheckConeMotion(f, true);
+    CheckConeOffsets(f);
 }
 
 TEST_CASE("blocker 4 scope: a cusp with an oblique tangent (y - x)^2 - 2x^3",
@@ -1238,6 +1336,8 @@ TEST_CASE("blocker 4 scope: a cusp with an oblique tangent (y - x)^2 - 2x^3",
     f.Branches = Star({0.5, 0.5}, {{0.5 + ObliqueCuspTop(), 1}, {1, 0.5}});
     f.Pending = false;
     Check(f);
+    CheckConeMotion(f, false);
+    CheckConeOffsets(f);
 }
 
 // Group C: a valley ending inside both surfaces, on an interior knot.
