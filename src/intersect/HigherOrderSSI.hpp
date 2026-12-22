@@ -2062,26 +2062,26 @@ ValleyZeroInterval(const BSplineSurface& s, const std::vector<ReducedScalar>& co
         if (!signs) {
             return std::nullopt;
         }
-        const bool zero = std::ranges::all_of(*signs, [](Sign s) { return s == Sign::Zero; });
+        const bool zero = std::ranges::all_of(*signs, [](Sign sign) { return sign == Sign::Zero; });
         const bool left = signs->front() == Sign::Zero;
         const bool right = signs->back() == Sign::Zero;
         spans.push_back({k[i], k[i + 1], zero, left, right});
     }
     std::optional<Interval> valley;
     for (std::size_t i = 0; i < spans.size(); ++i) {
-        const auto& s = spans[i];
+        const auto& span = spans[i];
         const bool previous = i > 0 && spans[i - 1].Zero;
         const bool next = i + 1 < spans.size() && spans[i + 1].Zero;
-        if (!s.Zero) {
-            if (s.LeftZero != previous || s.RightZero != next) {
+        if (!span.Zero) {
+            if (span.LeftZero != previous || span.RightZero != next) {
                 return std::nullopt;
             }
             continue;
         }
-        if (valley && valley->GetUpper() != s.Lo) {
+        if (valley && valley->GetUpper() != span.Lo) {
             return std::nullopt;
         }
-        valley = Interval{valley ? valley->GetLower() : s.Lo, s.Hi};
+        valley = Interval{valley ? valley->GetLower() : span.Lo, span.Hi};
     }
     if (!valley || (valley->GetLower() == 0.0 && valley->GetUpper() == 1.0)) {
         return std::nullopt;
