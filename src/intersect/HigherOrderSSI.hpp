@@ -295,8 +295,8 @@ struct HigherAxisMap {
 /// Propose the affine parameter correspondence and verify both exact
 /// coefficient identities. Nonzero slopes prove injectivity of this
 /// projected coordinate on each original surface.
-[[nodiscard]] auto HigherCommonAxis(const HigherPower& s, const HigherPower& p,
-                                    const bool alongU) -> std::optional<HigherAxisMap>
+[[nodiscard]] auto HigherCommonAxis(const HigherPower& s, const HigherPower& p, const bool alongU)
+    -> std::optional<HigherAxisMap>
 {
     if (!HigherLinearCoordinate(s, alongU) || !HigherLinearCoordinate(p, alongU)) {
         return std::nullopt;
@@ -933,8 +933,9 @@ HigherTripleGraph(const BSplineSurface& s, const Box2& requested, const BSplineS
 /// This first lifted-branch family uses a single biquadratic Bezier patch.
 [[nodiscard]] bool HigherSingleQuadratic(const BSplineSurface& s)
 {
-    return s.DegreeU == 2 && s.DegreeV == 2 && s.Poles.size() == 9 &&
-           ReducedKnots(s.KnotsU, 2) && ReducedKnots(s.KnotsV, 2);
+    const bool degrees = s.DegreeU == 2 && s.DegreeV == 2;
+    const bool knots = ReducedKnots(s.KnotsU, 2) && ReducedKnots(s.KnotsV, 2);
+    return degrees && knots && s.Poles.size() == 9;
 }
 
 /// The quadratic blossom at two independently chosen arguments.
@@ -1010,8 +1011,8 @@ HigherTripleGraph(const BSplineSurface& s, const Box2& requested, const BSplineS
         const auto v = HigherFootRate(cover, jet->Pv);
         const Interval a = Interval{sign.X} * u[0];
         const Interval d = Interval{sign.Y} * v[1];
-        const Interval b = Interval{0.5} *
-                           (Interval{sign.X} * v[0] + Interval{sign.Y} * u[1]);
+        const Interval offDiagonal = Interval{sign.X} * v[0] + Interval{sign.Y} * u[1];
+        const Interval b = Interval{0.5} * offDiagonal;
         const Interval det = a * d - b * b;
         if (a.GetLower() > 0.0 && d.GetLower() > 0.0 && det.GetLower() > 0.0) {
             return true;
@@ -1059,9 +1060,9 @@ HigherTripleGraph(const BSplineSurface& s, const Box2& requested, const BSplineS
 
 /// Construct the actual restricted rational spatial curve and its affine
 /// cover image. The source pcurve is exactly the original parameter line.
-[[nodiscard]] std::optional<IntersectionBranch>
-HigherLiftedPlaneBranch(const BSplineSurface& s, const BSplineSurface& cover,
-                        const Point2& start, const Point2& end)
+[[nodiscard]] auto HigherLiftedPlaneBranch(const BSplineSurface& s, const BSplineSurface& cover,
+                                          const Point2& start, const Point2& end)
+    -> std::optional<IntersectionBranch>
 {
     const auto h = HigherLinePoles(s, start, end);
     std::vector<Point3> xyz;
@@ -1083,8 +1084,8 @@ HigherLiftedPlaneBranch(const BSplineSurface& s, const BSplineSurface& cover,
     const std::vector<double> knots{0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0};
     auto space = MakeBSplineCurve(4, knots, std::move(xyz), weights);
     auto onCover = MakeBSplineCurve(4, knots, std::move(uv), std::move(weights));
-    auto onSource = MakeBSplineCurve(1, {0.0, 0.0, 1.0, 1.0},
-                                    std::vector<Point2>{start, end});
+    const std::vector<double> line{0.0, 0.0, 1.0, 1.0};
+    auto onSource = MakeBSplineCurve(1, line, std::vector<Point2>{start, end});
     if (!space || !onCover || !onSource) {
         return std::nullopt;
     }
@@ -1224,4 +1225,306 @@ HigherCurvedTriple(const BSplineSurface& s, const Box2& requested, const BSpline
         return std::nullopt;
     }
     return result;
+}
+
+/// A bounded single bicubic-quadratic chart with the cubic coordinate
+/// along u. Positive dyadic weights preserve the exact exponent budget.
+[[nodiscard]] bool HigherCuspLayout(const BSplineSurface& s)
+{
+    const bool degrees = s.DegreeU == 3 && s.DegreeV == 2;
+    const bool knots = ReducedKnots(s.KnotsU, 3) && ReducedKnots(s.KnotsV, 2);
+    const auto weight = [](double w) { return w == 0.5 || w == 1.0 || w == 2.0; };
+    return degrees && knots && s.Poles.size() == 12 && std::ranges::all_of(s.Weights, weight);
+}
+
+/// A centered scalar semicubical cusp has exactly two nonzero terms.
+/// For a common-chart residual, x = su X and y = sv Y; cross-multiply
+/// the proposed identity by sv^2 so no non-dyadic coefficient is rounded.
+[[nodiscard]] std::optional<double> HigherCuspSign(const HigherPower& h, const double su,
+                                                   const double sv)
+{
+    if (h[0][2].IsZero() || h[3][0].IsZero() || su == 0.0 || sv == 0.0) {
+        return std::nullopt;
+    }
+    for (std::size_t i = 0; i < h.size(); ++i) {
+        for (std::size_t j = 0; j < h[i].size(); ++j) {
+            if (!(i == 0 && j == 2) && !(i == 3 && j == 0) && !h[i][j].IsZero()) {
+                return std::nullopt;
+            }
+        }
+    }
+    const auto cubic = Scaled(Scaled(h[3][0], sv), sv);
+    const auto square = Scaled(Scaled(Scaled(h[0][2], su), su), su);
+    for (const double sign : {-1.0, 1.0}) {
+        if (Difference(cubic, Scaled(square, -sign)).IsZero()) {
+            return sign;
+        }
+    }
+    return std::nullopt;
+}
+
+/// Bernstein product with outward coefficient enclosures; the degrees
+/// used below are at most twelve, within the exact integer choose range.
+using HigherBernstein = std::vector<Interval>;
+
+/// Multiply two univariate Bernstein polynomials without conversion to
+/// an ill-conditioned monomial basis.
+[[nodiscard]] HigherBernstein HigherBernProduct(const HigherBernstein& a,
+                                                const HigherBernstein& b)
+{
+    const std::size_t p = a.size() - 1;
+    const std::size_t q = b.size() - 1;
+    HigherBernstein result(p + q + 1, Interval{0.0});
+    for (std::size_t i = 0; i <= p; ++i) {
+        for (std::size_t j = 0; j <= q; ++j) {
+            const double n = ReducedChoose(p, i) * ReducedChoose(q, j);
+            const double d = ReducedChoose(p + q, i + j);
+            result[i + j] = result[i + j] + a[i] * b[j] * Interval{n} / Interval{d};
+        }
+    }
+    return result;
+}
+
+/// Compose a Bernstein basis function with an enclosed parameter curve.
+[[nodiscard]] HigherBernstein HigherBernBasis(const HigherBernstein& uv,
+                                              const std::size_t degree, const std::size_t index)
+{
+    HigherBernstein complement;
+    for (const auto& x : uv) {
+        complement.push_back(Interval{1.0} - x);
+    }
+    HigherBernstein result{Interval{static_cast<double>(ReducedChoose(degree, index))}};
+    for (std::size_t i = 0; i < degree; ++i) {
+        result = HigherBernProduct(result, i < index ? uv : complement);
+    }
+    return result;
+}
+
+/// Square root enclosure by monotone interval bisection on [0,1].
+/// On a rounding-ambiguous midpoint, enclose it with its two neighbours.
+[[nodiscard]] Interval HigherUnitSqrt(const double x)
+{
+    if (x == 0.0 || x == 1.0) {
+        return Interval{x};
+    }
+    double lo = 0.0;
+    double hi = 1.0;
+    for (int i = 0; i < 52; ++i) {
+        const double m = lo + 0.5 * (hi - lo);
+        const Interval square = Interval{m} * Interval{m};
+        if (square.GetUpper() < x) {
+            lo = m;
+        } else if (square.GetLower() > x) {
+            hi = m;
+        } else {
+            break;
+        }
+    }
+    return Interval{lo, hi};
+}
+
+/// A half-cusp is u=(1+d*r*t^2)/2, v=(1+s*r^(3/2)*t^3)/2.
+/// Admit a trim when the first exit is the cubic-coordinate boundary;
+/// the other coordinate's entire monotone range must remain in the box.
+struct HigherCuspArc {
+    HigherBernstein U;
+    HigherBernstein V;
+};
+
+/// Construct the complete clipped arc with an interval enclosure of the
+/// irrational endpoint. Decline trims that cut the transverse side first.
+[[nodiscard]] std::optional<HigherCuspArc>
+HigherCuspArcOf(const Box2& domain, const double direction, const double side)
+{
+    if (!HigherRootInside(domain, Point2{0.5, 0.5})) {
+        return std::nullopt;
+    }
+    const double endU = direction > 0.0 ? domain.X.GetUpper() : domain.X.GetLower();
+    if (!HigherTripleDyadic(endU)) {
+        return std::nullopt;
+    }
+    const double r = std::abs(2.0 * endU - 1.0);
+    const Interval y = Interval{0.5} + Interval{0.5 * side * r} * HigherUnitSqrt(r);
+    if (r != 1.0 && (y.GetLower() < domain.Y.GetLower() || y.GetUpper() > domain.Y.GetUpper())) {
+        return std::nullopt;
+    }
+    if (r == 1.0 && (domain.Y.GetLower() != 0.0 || domain.Y.GetUpper() != 1.0)) {
+        return std::nullopt;
+    }
+    if (Width(y) > 0x1p-35) {
+        return std::nullopt;
+    }
+    return HigherCuspArc{{Interval{0.5}, Interval{0.5}, Interval{endU}},
+                         {Interval{0.5}, Interval{0.5}, Interval{0.5}, y}};
+}
+
+/// Restrict the original homogeneous (3,2) tensor patch to the
+/// quadratic/cubic parameter curve. The result has degree twelve.
+[[nodiscard]] std::vector<HPoint> HigherCuspLift(const BSplineSurface& s,
+                                                 const HigherCuspArc& arc)
+{
+    const auto net = HomogeneousPoles(s);
+    const HPoint zero{Interval{0.0}, Interval{0.0}, Interval{0.0}, Interval{0.0}};
+    std::vector<HPoint> result(13, zero);
+    for (std::size_t i = 0; i <= 3; ++i) {
+        const auto u = HigherBernBasis(arc.U, 3, i);
+        for (std::size_t j = 0; j <= 2; ++j) {
+            const auto v = HigherBernBasis(arc.V, 2, j);
+            const auto basis = HigherBernProduct(u, v);
+            const auto& p = net[3 * i + j];
+            for (std::size_t k = 0; k < result.size(); ++k) {
+                auto& h = result[k];
+                const auto& f = basis[k];
+                h = {h.X + f * p.X, h.Y + f * p.Y, h.Z + f * p.Z, h.W + f * p.W};
+            }
+        }
+    }
+    return result;
+}
+
+/// The cubic source pcurve has exactly degree-elevated quadratic u
+/// controls, and the unchanged cubic transverse controls.
+[[nodiscard]] std::vector<Point2> HigherCuspSource(const HigherCuspArc& arc)
+{
+    const auto u = HigherBernProduct(arc.U, {Interval{1.0}, Interval{1.0}});
+    std::vector<Point2> poles;
+    for (std::size_t i = 0; i < u.size(); ++i) {
+        poles.push_back({Midpoint(u[i]), Midpoint(arc.V[i])});
+    }
+    return poles;
+}
+
+/// Clamped Bezier knots for a given degree.
+[[nodiscard]] std::vector<double> HigherBezierKnots(const std::size_t degree)
+{
+    std::vector<double> knots(degree + 1, 0.0);
+    knots.insert(knots.end(), degree + 1, 1.0);
+    return knots;
+}
+
+/// Construct the original restricted spatial curve and the matching
+/// cover pcurve. Rational plane images preserve the same positive weights;
+/// curved partners use the exact common-chart affine parameter map.
+[[nodiscard]] std::optional<IntersectionBranch>
+HigherCuspLiftedBranch(const BSplineSurface& s, const BSplineSurface& cover,
+                       const HigherCuspArc& arc, const HigherCommonChart* chart)
+{
+    const auto h = HigherCuspLift(s, arc);
+    const auto source = HigherCuspSource(arc);
+    std::vector<Point3> xyz;
+    std::vector<Point2> partner;
+    std::vector<double> weights;
+    for (const auto& p : h) {
+        if (!(p.W.GetLower() > 0.0)) {
+            return std::nullopt;
+        }
+        const auto box = CartesianOf(p);
+        xyz.push_back(Middle(box));
+        weights.push_back(Midpoint(p.W));
+        if (!chart) {
+            const auto foot = HigherFoot(cover, box);
+            if (!HigherInterior(foot)) {
+                return std::nullopt;
+            }
+            partner.push_back({Midpoint(foot[0]), Midpoint(foot[1])});
+        }
+    }
+    if (chart) {
+        for (const auto& p : source) {
+            const auto uv = HigherPartnerAt(*chart, p);
+            if (!HigherInterior(uv)) {
+                return std::nullopt;
+            }
+            partner.push_back({Midpoint(uv[0]), Midpoint(uv[1])});
+        }
+    }
+    const auto knots = HigherBezierKnots(12);
+    const auto cubic = HigherBezierKnots(3);
+    auto space = MakeBSplineCurve(12, knots, std::move(xyz), weights);
+    auto onSource = MakeBSplineCurve(3, cubic, source);
+    auto onPartner = chart ? MakeBSplineCurve(3, cubic, std::move(partner))
+                           : MakeBSplineCurve(12, knots, std::move(partner), std::move(weights));
+    if (!space || !onSource || !onPartner) {
+        return std::nullopt;
+    }
+    return Crossing(Curve(std::move(*space)), Curve2d(std::move(*onSource)),
+                    Curve2d(std::move(*onPartner)), Interval{0.0, 1.0});
+}
+
+/// Publish both complete cusp halves or neither; the exact scalar
+/// topology and injective chart prove incidence, native deviation
+/// certification checks the rounded curves on both original surfaces.
+[[nodiscard]] std::optional<SurfaceSurfaceIntersection>
+HigherCuspArcs(const BSplineSurface& s, const Box2& domain, const BSplineSurface& p,
+               const BSplineSurface& cover, const HigherCommonChart* chart,
+               const double direction, const Context& ctx)
+{
+    SurfaceSurfaceIntersection result;
+    const Surface a{s};
+    const Surface b{p};
+    for (const double side : {-1.0, 1.0}) {
+        const auto arc = HigherCuspArcOf(domain, direction, side);
+        if (!arc) {
+            return std::nullopt;
+        }
+        auto br = HigherCuspLiftedBranch(s, cover, *arc, chart);
+        if (!br || !Keep(result, std::move(*br), a, b, ctx)) {
+            return std::nullopt;
+        }
+    }
+    if (!HigherConnected(result, ctx.GetResolution())) {
+        return std::nullopt;
+    }
+    return result;
+}
+
+/// Rational and trimmed polynomial cusp against a full affine cover.
+[[nodiscard]] std::optional<SurfaceSurfaceIntersection>
+HigherPlaneCusp(const BSplineSurface& s, const Box2& requested, const BSplineSurface& plane,
+                const Box2& planeRequested, const Context& ctx)
+{
+    if (!HigherCuspLayout(s) || !ReducedExactDomain(s, plane)) {
+        return std::nullopt;
+    }
+    const auto cover = ReducedCover(plane, planeRequested);
+    if (!cover || !ReducedCoverPoles(plane, *cover)) {
+        return std::nullopt;
+    }
+    const auto h = HigherHeight(s, *cover);
+    const auto direction = h ? HigherCuspSign(*h, 1.0, 1.0) : std::nullopt;
+    if (!direction || !HigherRationalProjection(s, *cover)) {
+        return std::nullopt;
+    }
+    return HigherCuspArcs(s, SearchedDomain(s, requested), plane, *cover, nullptr, *direction, ctx);
+}
+
+/// Centered curved cusp on two polynomial common-chart graphs. The
+/// exact residual is expressed in partner coordinates and checked after
+/// cross-multiplying the separable coordinate map's scale factors.
+[[nodiscard]] std::optional<SurfaceSurfaceIntersection>
+HigherCurvedCusp(const BSplineSurface& s, const Box2& requested, const BSplineSurface& p,
+                 const Box2& partnerRequested, const Context& ctx)
+{
+    if (!HigherCuspLayout(s) || !HigherSingleQuadratic(p) || !s.Weights.empty() ||
+        !p.Weights.empty() || !ReducedExactDomain(s, p) ||
+        SearchedDomain(p, partnerRequested) != Domain(p)) {
+        return std::nullopt;
+    }
+    const auto chart = HigherCommonChartOf(s, p);
+    if (!chart || chart->U.Shift != 0.0 || chart->V.Shift != 0.0) {
+        return std::nullopt;
+    }
+    const auto direction = HigherCuspSign(chart->Residual, chart->U.Scale, chart->V.Scale);
+    if (!direction) {
+        return std::nullopt;
+    }
+    const Box2 domain = SearchedDomain(s, requested);
+    for (const double u : {domain.X.GetLower(), domain.X.GetUpper()}) {
+        for (const double v : {domain.Y.GetLower(), domain.Y.GetUpper()}) {
+            if (!HigherInterior(HigherPartnerAt(*chart, Point2{u, v}))) {
+                return std::nullopt;
+            }
+        }
+    }
+    return HigherCuspArcs(s, domain, p, p, &*chart, *direction, ctx);
 }

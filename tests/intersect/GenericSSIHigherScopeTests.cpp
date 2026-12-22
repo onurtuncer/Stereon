@@ -967,9 +967,9 @@ TEST_CASE("triple-node chart extensions preserve six branches under motion",
         f.Partner = kind == 3;
         if (trimmed) {
             f.Domain = Trim();
-            f.Branches =
-                Star({0.5, 0.5},
-                     {{0.5, 0.25}, {0.5, 0.875}, {0.125, 0.5}, {0.75, 0.5}, {0.25, 0.25}, {0.75, 0.75}});
+            const std::vector<Point2> ends{{0.5, 0.25}, {0.5, 0.875}, {0.125, 0.5},
+                                           {0.75, 0.5}, {0.25, 0.25}, {0.75, 0.75}};
+            f.Branches = Star({0.5, 0.5}, ends);
         }
         Built b = Build(f);
         ReverseQuarticChart(b.Spline);
@@ -1039,8 +1039,11 @@ TEST_CASE("off-centre triple node rejects signed partner offsets",
             const Surface s{b.Spline};
             const Surface c{b.Cover};
             for (const bool swapped : {false, true}) {
-                const auto r = swapped ? Intersect(c, Box2::Everything(), s, Trim(), tolerance, ctx)
-                                       : Intersect(s, Trim(), c, Box2::Everything(), tolerance, ctx);
+                const Surface& a = swapped ? c : s;
+                const Surface& cover = swapped ? s : c;
+                const auto first = swapped ? Box2::Everything() : Trim();
+                const auto second = swapped ? Trim() : Box2::Everything();
+                const auto r = Intersect(a, first, cover, second, tolerance, ctx);
                 if (!r) {
                     REQUIRE(r.error().GetCode() == ErrorCode::IntersectionFailed);
                     continue;
@@ -1062,13 +1065,16 @@ TEST_CASE("off-centre triple node rejects signed partner offsets",
 TEST_CASE("blocker 4 scope: a cusp on a rational chart",
           "[intersect][generic][higher-order][scope]")
 {
-    Check(Rational(Cusp()));
+    Fixture f = Rational(Cusp());
+    f.Pending = false;
+    Check(f);
 }
 
 TEST_CASE("blocker 4 scope: a cusp in a trimmed box", "[intersect][generic][higher-order][scope]")
 {
     Fixture f = Cusp();
     f.Domain = Trim();
+    f.Pending = false;
     const double y = Root2 / 8.0;
     f.Branches = Star({0.5, 0.5}, {{0.75, 0.5 - y}, {0.75, 0.5 + y}});
     Check(f);
@@ -1077,7 +1083,114 @@ TEST_CASE("blocker 4 scope: a cusp in a trimmed box", "[intersect][generic][high
 TEST_CASE("blocker 4 scope: a cusp against a curved graph",
           "[intersect][generic][higher-order][scope]")
 {
-    Check(WithPartner(Cusp()));
+    Fixture f = WithPartner(Cusp());
+    f.Pending = false;
+    Check(f);
+}
+
+/// Test the three chart extensions in both operand orders after exact
+/// chart reversal and dyadic spatial motion, with independent endpoints.
+TEST_CASE("cusp chart extensions preserve both halves under motion",
+          "[intersect][generic][higher-order][scope][metamorphic]")
+{
+    for (const int kind : {0, 1, 2}) {
+        Fixture f = Cusp();
+        f.Rational = kind == 0;
+        f.Partner = kind == 2;
+        const bool trimmed = kind == 1;
+        if (trimmed) {
+            const double y = Root2 / 8.0;
+            f.Branches = Star({0.5, 0.5}, {{0.75, 0.5 - y}, {0.75, 0.5 + y}});
+        }
+        Built b = Build(f);
+        ReverseQuarticChart(b.Spline);
+        constexpr double Scale = 8.0;
+        MoveQuarticChart(b.Spline, Scale);
+        MoveQuarticChart(b.Cover, Scale);
+        const Surface s{b.Spline};
+        const Surface c{b.Cover};
+        const Box2 trim{Interval{0.25, 0.875}, Interval{0.25, 0.875}};
+        const Box2 domain = trimmed ? trim : Box2::Everything();
+        const auto scaled = ctx.WithToleranceCeiling(Scale * ctx.GetToleranceCeiling());
+        const auto policy = scaled.WithResolution(Scale * ctx.GetResolution());
+        for (const bool swapped : {false, true}) {
+            const Surface& a = swapped ? c : s;
+            const Surface& cover = swapped ? s : c;
+            const auto first = swapped ? Box2::Everything() : domain;
+            const auto second = swapped ? domain : Box2::Everything();
+            const auto r = Intersect(a, first, cover, second, Scale * tolerance, policy);
+            INFO(IntersectTest::ErrorText(r));
+            REQUIRE(r.has_value());
+            REQUIRE(r->Points.empty());
+            REQUIRE(r->Overlaps.empty());
+            REQUIRE(r->Branches.size() == 2);
+            std::vector<bool> used(2, false);
+            for (const auto& br : r->Branches) {
+                REQUIRE(br.Contact != Stereon::ContactType::Tangential);
+                REQUIRE(br.Bound <= policy.GetResolution());
+                REQUIRE(IntersectTest::PcurveDeviation(br, a, cover, 64) <= br.Bound + 1e-12);
+                const auto original = [&](double param) {
+                    const Point2 uv = Eval(swapped ? br.OnB : br.OnA, param);
+                    return Point2{1.0 - uv.X, uv.Y};
+                };
+                const auto from = original(br.Range.GetLower());
+                const auto to = original(br.Range.GetUpper());
+                bool found = false;
+                for (std::size_t i = 0; i < 2 && !found; ++i) {
+                    if (!used[i] && EndsMatch(f.Branches[i], from, to, ExactReach)) {
+                        used[i] = found = true;
+                    }
+                }
+                REQUIRE(found);
+                for (const double param : IntersectTest::SamplesOf(br.Range, 32)) {
+                    const auto uv = original(param);
+                    const double residual = std::abs(f.H.Eval(uv.X, uv.Y)) * b.Lift;
+                    REQUIRE(residual <= 8.0 * ctx.GetResolution());
+                }
+            }
+        }
+    }
+}
+
+/// A signed partner displacement cannot leave an incident branch at
+/// the former cusp. The generic fallback may return regular branches.
+TEST_CASE("cusp chart extensions reject signed offsets at the old node",
+          "[intersect][generic][higher-order][scope][near-event]")
+{
+    for (const int kind : {0, 1, 2}) {
+        Fixture f = Cusp();
+        f.Rational = kind == 0;
+        f.Partner = kind == 2;
+        for (const double offset : {-0.125, 0.125}) {
+            Built b = Build(f);
+            for (Point3& p : b.Cover.Poles) {
+                p.Z += offset;
+            }
+            const Surface s{b.Spline};
+            const Surface c{b.Cover};
+            for (const bool swapped : {false, true}) {
+                const Surface& a = swapped ? c : s;
+                const Surface& cover = swapped ? s : c;
+                const auto first = swapped ? Box2::Everything() : Trim();
+                const auto second = swapped ? Trim() : Box2::Everything();
+                const auto r = Intersect(a, first, cover, second, tolerance, ctx);
+                if (!r) {
+                    REQUIRE(r.error().GetCode() == ErrorCode::IntersectionFailed);
+                    continue;
+                }
+                REQUIRE(r->Overlaps.empty());
+                const Point2 node{0.5, 0.5};
+                for (const auto& point : r->Points) {
+                    REQUIRE(Gap(swapped ? point.OnB : point.OnA, node) > ExactReach);
+                }
+                for (const auto& br : r->Branches) {
+                    for (const double param : {br.Range.GetLower(), br.Range.GetUpper()}) {
+                        REQUIRE(Gap(Eval(swapped ? br.OnB : br.OnA, param), node) > ExactReach);
+                    }
+                }
+            }
+        }
+    }
 }
 
 // Group B: general cubic tangent cones.

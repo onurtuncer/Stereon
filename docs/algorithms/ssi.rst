@@ -219,6 +219,25 @@ above, so a chart either of those certifies keeps its answer.
 * Semicubical cusp (P3): exact equality with :math:`y^2-x^3` proves two
   half-branches :math:`(x,y)=(t^2,\pm t^3)`, :math:`0\le t\le1`.
   Their cubic Bezier parameterizations are constructed directly.
+  The lifted extension accepts a single degree-(3,2) patch with the
+  cubic coordinate along u, positive bounded dyadic weights against
+  an affine cover, or a polynomial biquadratic common-chart partner.
+  The exact numerator or common-chart residual must have exactly
+  the two semicubical monomials; in the curved case the slope-scaled
+  identity is checked by cross multiplication, with coincident chart
+  centers. For a dyadic trim whose first exit is the cubic-coordinate
+  boundary, set r to its centered distance from the node, and use
+  u=(1+d*r*t^2)/2, v=(1+s*r^(3/2)*t^3)/2 on the two sides.
+  Enclose the square root by interval bisection and prove the transverse
+  endpoints remain in the trim. Compose the original homogeneous
+  tensor patch with the quadratic/cubic parameter curve in Bernstein
+  form by interval coefficient multiplication, giving degree twelve.
+  Retain the restricted spatial weights and the matching affine-cover
+  weights, or use the exact common-chart map for the partner pcurve.
+  The full projection injectivity/containment proofs, native deviation
+  certificates and two-piece connectivity check are mandatory.
+  Other trims, chart permutations and higher-order residual terms
+  are outside this extension and decline.
 * Mixed tangential/transverse node (P4): exact equality with
   :math:`x^2y` proves a repeated tangential line and a simple crossing
   line, split into four half-branches. The multiplicity determines the
