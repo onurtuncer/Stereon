@@ -300,6 +300,60 @@ template <Scalar T>
     return {};
 }
 
+/// The Hessian of F at local coordinates, in local coordinates: its six
+/// distinct entries.
+template <Scalar T>
+struct Symmetric3 {
+    T XX, YY, HH, XY, XH, YH;
+};
+
+/// The Hessian of F at local coordinates, in local coordinates.
+template <Scalar T>
+[[nodiscard]] Symmetric3<T> ImplicitHessian(const Quadric& s, const BasicVec3<T>& l)
+{
+    const T r{s.Radius};
+    const T zero{};
+    switch (s.Kind) {
+    case QuadricKind::Plane:
+        return {zero, zero, zero, zero, zero, zero};
+    case QuadricKind::Cylinder:
+        return {T{2.0}, T{2.0}, zero, zero, zero, zero};
+    case QuadricKind::Cone: {
+        const T c = Cos(T{s.SemiAngle});
+        const T n = Sin(T{s.SemiAngle});
+        return {T{2.0} * c * c, T{2.0} * c * c, T{-2.0} * n * n, zero, zero, zero};
+    }
+    case QuadricKind::Sphere:
+        return {T{2.0}, T{2.0}, T{2.0}, zero, zero, zero};
+    case QuadricKind::Torus: {
+        const T big{s.Major};
+        const T k = l.X * l.X + l.Y * l.Y + l.Z * l.Z + big * big - r * r;
+        const T radial = T{4.0} * (k - T{2.0} * big * big);
+        return {radial + T{8.0} * l.X * l.X,
+                radial + T{8.0} * l.Y * l.Y,
+                T{4.0} * k + T{8.0} * l.Z * l.Z,
+                T{8.0} * l.X * l.Y,
+                T{8.0} * l.X * l.Z,
+                T{8.0} * l.Y * l.Z};
+    }
+    case QuadricKind::Ellipsoid: {
+        const T bc = T{s.SemiB} * T{s.SemiC};
+        const T ac = r * T{s.SemiC};
+        const T ab = r * T{s.SemiB};
+        return {T{2.0} * bc * bc, T{2.0} * ac * ac, T{2.0} * ab * ab, zero, zero, zero};
+    }
+    }
+    return {zero, zero, zero, zero, zero, zero};
+}
+
+/// a^T H b for the symmetric H.
+template <Scalar T>
+[[nodiscard]] T Quadratic(const Symmetric3<T>& h, const BasicVec3<T>& a, const BasicVec3<T>& b)
+{
+    return h.XX * a.X * b.X + h.YY * a.Y * b.Y + h.HH * a.Z * b.Z + h.XY * (a.X * b.Y + a.Y * b.X) +
+           h.XH * (a.X * b.Z + a.Z * b.X) + h.YH * (a.Y * b.Z + a.Z * b.Y);
+}
+
 /// f = F(S(u, v)) and its partials f_u and f_v, from the parametric side's
 /// jet: the chain rule through the linear map L.
 template <Scalar T>

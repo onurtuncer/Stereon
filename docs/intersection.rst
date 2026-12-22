@@ -540,11 +540,101 @@ midpoint, and is then resolved in one of three ways:
   :math:`33/64`, along its longer side in space, so that children's corners
   avoid the symmetric points of symmetric configurations.
 
-A box still unresolved at depth 56, or after :math:`2^{18}` boxes, ends the
-search with ``IntersectionFailed`` naming it. That happens at a tangency, at
-a singular point of the curve such as the node of a lemniscate, or for a
-branch through a pole of a parametrisation, and never yields an unproved
-result.
+*Isolated contacts.* A box still unresolved at depth 20, with an analytic
+carrier, is tried as an isolated contact before it is split again. Newton's
+method on :math:`\nabla f` gives a candidate critical point :math:`c`, and
+squares about it, from a sixty-fourth of the search box down to
+:math:`2^{-40}` of it, are tested in turn. Here :math:`H` is the Hessian of
+:math:`f`, by the chain rule
+:math:`f_{uu} = L(S_u)^\top \nabla^2 F\, L(S_u) + \nabla F \cdot L(S_{uu})`
+and its kin. A square is a proof when four conditions hold:
+
+- :math:`s H` is positive definite over the whole square, :math:`s` the
+  sign of :math:`f_{uu}`, with least eigenvalue at least
+  :math:`\lambda = \det H / \operatorname{tr} H`;
+- the minimum of :math:`s f` lies within :math:`|\nabla f(c)|/\lambda` of
+  :math:`c`, inside the square;
+- :math:`s f` is positive on the square's edges, by strong convexity from
+  :math:`f(c)`, so nothing crosses them;
+- when :math:`s f` may vanish inside, every zero lies within
+  :math:`|H^{-1}\nabla f(c)| + \sqrt{2 d\, (H^{-1})_{ii}}` of :math:`c` in
+  each parameter, :math:`d` the depth of the minimum below zero. That
+  reach, times the carrier's speeds, plus the distance from :math:`S(c)`
+  to the implicit side, is at most the pair's tolerance.
+
+The square then holds one closed convex piece of the zero set, or none, and
+it is owned: no other box inside it is searched. A piece is reported as an
+``IntersectionPoint`` at :math:`S(c)`, its bound that reach, declared
+within the tolerance as the closed forms declare a touch (ADR-0029). A loop
+smaller than the tolerance is therefore one point, and a loop larger than
+it fails the last condition and is traced. A square that proves
+:math:`s f > 0` throughout is a proved miss. The trace runs with the
+implicit side's origin moved to the origin of space, so that far out the
+rounding of a point does not widen :math:`f`, and moves its result back,
+each branch certified again against the surfaces as given. After a refusal,
+a sphere or an ellipsoid whose whole chart is searched is tried again in
+its chart turned a quarter turn about its X axis, where a contact at a pole
+lies on the equator; only a result of points carries back.
+
+The test needs :math:`f(c)` to the precision of the contact. At the
+larger corpus scale, 1e-5 at 400 mm, the enclosure of the ellipsoid's
+:math:`F` over intervals is a few units wide against
+:math:`F \approx 6\times 10^{14}`, which a tangency turns into a reach of
+about :math:`10^{-5}`. So the proof is centred on an *exact* point of the
+carrier. Each angle of its chart is taken at
+:math:`t = \tan(\theta/2)` (or :math:`\cot(\theta/2)` nearer a half
+turn), a double, so that :math:`\cos\theta = (1 - t^2)/(1 + t^2)` and
+:math:`\sin\theta = 2t/(1 + t^2)` are exact rationals, and the angle
+:math:`\theta'` that :math:`t` names is enclosed a few units in the last
+place wide by the monotony of :math:`\tan` between interval enclosures at
+its ends. The carrier's point is then exact, its frame axis the exact cross
+product as the evaluator has it, and :math:`F` there is computed exactly,
+homogeneous in its denominator, with ``DynamicExpansion``
+(``Stereon.Robust``), and only then enclosed. The proof uses that value,
+the gradient over the enclosure of :math:`\theta'`, and adds the distance
+of :math:`\theta'` from :math:`c` to the minimum's shift. A cone, whose
+semi-angle enters through a rounded sine, keeps :math:`f` over intervals.
+Newton's steps for :math:`c` may stall at the rounding of :math:`\nabla f`
+there; the last iterate is still a centre, since the proof decides.
+
+When the exact value proves :math:`s f > 0`, the surfaces miss, but by the
+rounding of the input if :math:`S(c)` lies within the tolerance of the
+implicit side: that gap is declared a contact, as the closed forms declare
+one (ADR-0029), its bound the gap and the rounding of the point.
+
+*Nodes.* When no square proves a contact, a box about :math:`c` is tried
+as a node: one whose half-sides are :math:`t/|S_u|` and :math:`t/|S_v|`, with
+:math:`t` from a quarter of the tolerance down by halves. It is one when
+
+- :math:`\det H < 0` over the whole box, so :math:`\nabla f` is one to
+  one there and :math:`f` has one critical point :math:`x^*`, a saddle,
+  which lies within :math:`|\operatorname{adj} H|\,|\nabla f(c')| /
+  |\det H|` of the exact centre :math:`c'`, well inside the box;
+- the enclosure :math:`f(c') + \nabla f(c')\cdot d + d^\top H d / 2` of
+  :math:`f(x^*)`, :math:`d` within that shift, holds zero: the exact
+  value at the centre leaves the saddle within rounding of the level;
+- the whole box, mapped into space, lies within half the tolerance of
+  :math:`S(c')`, which lies within it of the implicit side.
+
+The box holds no closed piece of the zero set, which would enclose a
+second critical point, and is owned: the four branches traced outside end
+on its edges within the tolerance of one another, a node declared within
+the tolerance (ADR-0029). A saddle whose value has a certain sign is two
+arcs a rounding apart; the trace does not construct them and refuses.
+Near a node :math:`f` is the difference of terms that nearly cancel, and
+its rounding decides the signs of cells within about
+:math:`\sqrt{\varepsilon}` of it, which no splitting resolves. So within
+1024 widths of the node's box, :math:`f`'s enclosures, and the values the
+trace bisects on, come from the same expansion about :math:`c'`, its
+Hessian over the box spanning :math:`c'` and the cell: its terms are
+themselves small there, so its rounding is a small fraction of
+:math:`f`.
+
+A box still unresolved at depth 56 (80 once a contact owns a square), or
+after :math:`2^{18}` boxes, ends the search with ``IntersectionFailed``
+naming it. That happens at a tangency along a curve or of higher order, at
+a saddle whose value the input's rounding moves off zero, or for a branch
+through a pole of a parametrisation, and never yields an unproved result.
 
 Since :math:`f_u` or :math:`f_v` is nonzero on every certified box,
 :math:`\nabla F` is not normal to the carrier there. Every traced branch is
@@ -599,8 +689,9 @@ waisted curve and two ovals, a cylinder leaving a sphere through one loop
 or two turns. It checks completeness against a dense-sampling oracle, which
 brackets every sign change of the implicit function along a
 :math:`121 \times 120` grid of the carrier's parameters and requires a
-traced point within :math:`10^{-2}` mm of each root. It also checks that the
-lemniscate's node fails closed. ``tests/intersect/ElementaryPairsTests.cpp``
+traced point within :math:`10^{-2}` mm of each root.
+``tests/intersect/TorusNodeTests.cpp`` checks the nodes the trace declares
+and ``tests/intersect/IsolatedContactTests.cpp`` its contacts. ``tests/intersect/ElementaryPairsTests.cpp``
 covers the closed forms.
 
 A plane and an ellipsoid
@@ -2367,6 +2458,22 @@ curve within its declared tolerance), and the samples are
 tightened until they pass (``tests/intersect/GenericSSIFittedTests.cpp``
 checks every branch against Newton projections onto both surfaces and onto
 the intersection).
+
+With a parallel ``Context`` both stages run on its pool (ADR-0007), and the
+result is the serial search's, byte for byte, at every thread count. The
+search runs serially until its stack holds 16 pending pairs. It then walks
+each pending pair's subtree on its own, in parallel, with nothing found
+before it. Such a walk may only prove pairs apart or transverse: a pair that
+needs the node, seam, tangency or touch proofs reads what other pairs have
+found, and is left to the serial search. The subtrees are then taken in the
+serial order, top of the stack first. A walk that finished is taken as it
+stands, provided no node or tangency region has been settled before it and
+its visits fit the budget. Any other subtree is walked again, serially, on
+what has been found. The chains are then marched, fitted and certified in
+parallel, one per task, each on a serial ``Context``. Their branches are
+taken in the chains' order, and the first failing chain in that order gives
+the error (``tests/intersect/GenericSSIParallelTests.cpp`` compares the
+serial scheduler with 1, 2, 8 and 32 threads, twice each, errors included).
 
 Whatever cannot be settled fails: an isolated touch or a tangency along a
 curve outside the cases above, a branch point not proved a transverse node (a

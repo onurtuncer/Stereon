@@ -1,0 +1,83 @@
+# SPDX-FileCopyrightText: 2026 Onur Tuncer and Stereon contributors
+# SPDX-License-Identifier: MPL-2.0
+#
+# Temporary PR #459 investigation: remove after the native RED/GREEN record
+# is reviewed. No release gate is replaced by this focused evidence.
+name: Plane cylinder counterexample evidence
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+env:
+  CMAKE_BUILD_PARALLEL_LEVEL: "4"
+  CTEST_OUTPUT_ON_FAILURE: "1"
+
+jobs:
+  red-green:
+    if: github.head_ref == 'fix/plane-cylinder-near-normal-phase'
+    runs-on: ubuntu-24.04
+    container: gcc:16.2
+    timeout-minutes: 90
+    steps:
+      - name: Install reference build tools
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends cmake ninja-build git python3
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - name: Record revisions and prepare regression-only worktree
+        run: |
+          mkdir -p build/plane-cylinder-evidence
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git config --global --add safe.directory "$RUNNER_TEMP/plane-cylinder-red"
+          git worktree add --detach "$RUNNER_TEMP/plane-cylinder-red" e140ae7528c2b0fc777ea7f25cad65de754ece96
+          {
+            echo "candidate=$(git rev-parse HEAD)"
+            echo "red=$(git -C "$RUNNER_TEMP/plane-cylinder-red" rev-parse HEAD)"
+            g++ --version
+            cmake --version
+          } > build/plane-cylinder-evidence/revisions.txt
+      - name: Build uncorrected regression-only revision
+        working-directory: ${{ runner.temp }}/plane-cylinder-red
+        run: |
+          cmake --preset gcc16-release -DSTEREON_WARNINGS_AS_ERRORS=ON -DSTEREON_WITH_CPPAD=ON
+          cmake --build --preset gcc16-release --target stereon_intersect_tests
+      - name: Require native RED for the reported certification failure
+        working-directory: ${{ runner.temp }}/plane-cylinder-red
+        run: |
+          evidence="$GITHUB_WORKSPACE/build/plane-cylinder-evidence"
+          rc=0
+          ctest --preset gcc16-release -R 'near-normal plane cylinder sections retain their radial phase' \
+            --no-tests=error --output-on-failure --output-junit "$evidence/red.xml" \
+            > "$evidence/red.log" 2>&1 || rc=$?
+          cat "$evidence/red.log"
+          test "$rc" -eq 8
+          python3 -c 'import sys, xml.etree.ElementTree as E; cases=E.parse(sys.argv[1]).findall(".//testcase"); assert len(cases)==1 and cases[0].find("failure") is not None' "$evidence/red.xml"
+          grep -F 'CertifyDeviation:' "$evidence/red.log"
+      - name: Build candidate
+        run: |
+          cmake --preset gcc16-release -DSTEREON_WARNINGS_AS_ERRORS=ON -DSTEREON_WITH_CPPAD=ON
+          cmake --build --preset gcc16-release --target stereon_intersect_tests
+      - name: Require native GREEN
+        run: |
+          ctest --preset gcc16-release -R 'near-normal plane cylinder sections retain their radial phase' \
+            --no-tests=error --output-on-failure --output-junit "$PWD/build/plane-cylinder-evidence/green.xml"
+      - name: Replay original AD property seed
+        env:
+          RC_PARAMS: "seed=12330031907314958284"
+        run: |
+          ctest --preset gcc16-release -R 'branch points: second-order Taylor decay and the transpose' \
+            --no-tests=error --verbose --output-junit "$PWD/build/plane-cylinder-evidence/ad-replay.xml"
+      - name: Upload revision-bound evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: plane-cylinder-red-green-${{ github.event.pull_request.head.sha }}
+          path: build/plane-cylinder-evidence/
+          if-no-files-found: error

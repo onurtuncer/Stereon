@@ -362,6 +362,60 @@ TEST_CASE("a ring torus outer support plane has exactly one contact",
     REQUIRE(count == 6);
 }
 
+/// Isolated contacts off any common axis, proved by the trace's convexity
+/// test (IsolatedContactTests.cpp): the cylinder of radius 4 round the
+/// ellipsoid of semi-axes 4, 3 and 2 at the ends of its long axis, the
+/// cylinder of radius 1/2 about (4.5, 0) on the torus's outer equator, and
+/// two such ellipsoids end to end at (4, 0, 0). Every placement and both
+/// scales, in both orders: at scale 100 the tolerance stays 1e-5 at 400,
+/// which the proof meets from its exact centre.
+TEST_CASE("isolated contacts off a common axis answer in both orders",
+          "[intersect][surface-surface][corpus][contact]")
+{
+    std::size_t count = 0;
+    for (const char* regime :
+         {"cylinder-ellipsoid/touching-long-axis-", "cylinder-torus/touching-outside-",
+          "ellipsoid-ellipsoid/shifted-x-touching-"}) {
+        for (const char* placement : {"origin", "far", "tilted"}) {
+            for (const char* scale : {"-x1.json", "-x100.json"}) {
+                const auto file = corpus / "curved-ssi" / (std::string(regime) + placement + scale);
+                const auto c = StereonTest::ReadJsonFile(file);
+                INFO(c["id"].AsString());
+                REQUIRE_FALSE(c["expected"].Has("may_fail_closed"));
+                CheckCase(c, false);
+                CheckCase(c, true);
+                ++count;
+            }
+        }
+    }
+    REQUIRE(count == 18);
+}
+
+/// The cylinder of radius 3 about z meets the ellipsoid of semi-axes 4, 3
+/// and 2 in one curve crossing itself at (0, +-3, 0), where the cylinder
+/// holds the ellipsoid's middle axis: two nodes off any common axis. The
+/// exact placements, at both scales and in both orders, answer through the
+/// trace's node test (the tilted one rounds the saddle off zero, two arcs
+/// a hair apart, which it refuses). Their branches join at the tolerance.
+TEST_CASE("nodes off a common axis answer in both orders",
+          "[intersect][surface-surface][corpus][contact]")
+{
+    std::size_t count = 0;
+    for (const char* placement : {"origin", "far"}) {
+        for (const char* scale : {"-x1.json", "-x100.json"}) {
+            const auto file = corpus / "curved-ssi" /
+                              (std::string("cylinder-ellipsoid/node-") + placement + scale);
+            const auto c = StereonTest::ReadJsonFile(file);
+            INFO(c["id"].AsString());
+            REQUIRE_FALSE(c["expected"].Has("may_fail_closed"));
+            CheckCase(c, false);
+            CheckCase(c, true);
+            ++count;
+        }
+    }
+    REQUIRE(count == 4);
+}
+
 /// The plane x = a touches the ellipsoid of semi-axes a, b and c at the end
 /// of its long axis, (a, 0, 0) in its frame, and nowhere else: x / a = 1
 /// leaves y = z = 0. The exact placements (the tilted one would round the

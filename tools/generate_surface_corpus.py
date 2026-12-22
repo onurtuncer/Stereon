@@ -345,7 +345,7 @@ def cylinder_torus():
     x = 14.0 / 6.0
     y = math.sqrt(9.0 - x * x)
     yield regime("past-both-sides", cylinder(x_at(3.0), 2.0), T, curves=2, witnesses=[(x, y, 1.0), (x, -y, 1.0)])
-    yield regime("touching-outside", cylinder(x_at(4.5), 0.5), T, points=1, witnesses=[(4.0, 0.0, 0.0)], hard=TANGENT_REASON)
+    yield regime("touching-outside", cylinder(x_at(4.5), 0.5), T, points=1, witnesses=[(4.0, 0.0, 0.0)])
     yield regime("apart", cylinder(x_at(6.0), 0.5), T)
 
 
@@ -358,10 +358,11 @@ def cylinder_ellipsoid():
 
     z = height(2.0)
     yield regime("inside-short-sides", cylinder(O, 2.0), E, curves=2, witnesses=[(2.0, 0.0, z), (2.0, 0.0, -z)], hard_large=BUDGET_REASON)
-    yield regime("node", cylinder(O, 3.0), E, curves=1, witnesses=[(0.0, 3.0, 0.0)], hard=TANGENT_REASON)
+    yield regime("node", cylinder(O, 3.0), E, curves=1, nodes=2, witnesses=[(0.0, 3.0, 0.0), (0.0, -3.0, 0.0)], placements=EXACT_ONLY)
+    yield regime("node", cylinder(O, 3.0), E, curves=1, witnesses=[(0.0, 3.0, 0.0)], hard=TANGENT_REASON, placements=("tilted",))
     z = height(3.5)
     yield regime("between-sides", cylinder(O, 3.5), E, curves=2, witnesses=[(3.5, 0.0, z), (-3.5, 0.0, z)])
-    yield regime("touching-long-axis", cylinder(O, 4.0), E, points=2, witnesses=[x_at(4.0), x_at(-4.0)], hard=TANGENT_REASON)
+    yield regime("touching-long-axis", cylinder(O, 4.0), E, points=2, witnesses=[x_at(4.0), x_at(-4.0)])
     yield regime("outside", cylinder(O, 5.0), E)
     S = ellipsoid(O, 3.0, 3.0, 2.0)
     z = 2.0 * math.sqrt(1.0 - 4.0 / 9.0)
@@ -457,7 +458,7 @@ def ellipsoid_ellipsoid():
 
     for d in (2.0, 4.0, 7.0):
         yield regime(f"shifted-x-{int(d)}", E, ellipsoid(x_at(d), 4.0, 3.0, 2.0), curves=1, witnesses=along_x(d))
-    yield regime("shifted-x-touching", E, ellipsoid(x_at(8.0), 4.0, 3.0, 2.0), points=1, witnesses=[x_at(4.0)], hard=TANGENT_REASON)
+    yield regime("shifted-x-touching", E, ellipsoid(x_at(8.0), 4.0, 3.0, 2.0), points=1, witnesses=[x_at(4.0)])
     yield regime("shifted-x-apart", E, ellipsoid(x_at(9.0), 4.0, 3.0, 2.0))
     s = math.sqrt(0.75)
     yield regime("shifted-z-2", E, ellipsoid(z_at(2.0), 4.0, 3.0, 2.0), curves=1, witnesses=[(4 * s, 0.0, 1.0), (0.0, 3 * s, 1.0)])
