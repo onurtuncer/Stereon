@@ -10,7 +10,8 @@
 #error "CE-0 requires Linux x86-64 GCC 16.2.0"
 #endif
 
-int increment(int n) pre(n >= 0) post(r : r > n)
+// P2900: a value parameter named in a postcondition must be const.
+int increment(const int n) pre(n >= 0) post(r : r > n)
 {
     return n + 1;
 }
