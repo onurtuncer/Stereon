@@ -536,8 +536,8 @@ struct HigherMatch {
 }
 
 /// Sum the knots of the Greville abscissa without dividing by its degree.
-[[nodiscard]] double HigherGrevilleSum(const std::vector<double>& knots, const std::size_t p,
-                                    const std::size_t i)
+[[nodiscard]] double HigherGrevilleSum(const std::vector<double>& knots, std::size_t p,
+                                       std::size_t i)
 {
     double sum = 0.0;
     for (std::size_t k = 1; k <= p; ++k) {
@@ -1065,9 +1065,9 @@ HigherTripleGraph(const BSplineSurface& s, const Box2& requested, const BSplineS
 
 /// Construct the actual restricted rational spatial curve and its affine
 /// cover image. The source pcurve is exactly the original parameter line.
-[[nodiscard]] std::optional<IntersectionBranch>
-HigherLiftedPlaneBranch(const BSplineSurface& s, const BSplineSurface& cover,
-                        const Point2& start, const Point2& end)
+[[nodiscard]] auto HigherLiftedPlaneBranch(const BSplineSurface& s, const BSplineSurface& cover,
+                                           const Point2& start, const Point2& end)
+    -> std::optional<IntersectionBranch>
 {
     const auto h = HigherLinePoles(s, start, end);
     std::vector<Point3> xyz;
@@ -1812,8 +1812,12 @@ using ConeCubic = std::array<ReducedScalar, 4>;
         bool matches = true;
         for (std::size_t i = 0; i < h.size(); ++i) {
             for (std::size_t j = 0; j < h[i].size(); ++j) {
-                const double factor = i == 1 && j == 2 ? 1.0 :
-                                      (i == 0 && j == 3 ? -direction : 0.0);
+                double factor = 0.0;
+                if (i == 1 && j == 2) {
+                    factor = 1.0;
+                } else if (i == 0 && j == 3) {
+                    factor = -direction;
+                }
                 matches = matches && Difference(h[i][j], Scaled(scale, factor)).IsZero();
             }
         }
@@ -2149,8 +2153,11 @@ struct MixedRow {
 
 /// Exact midpoint refinement preserves all stored height coefficients.
 /// The two quintic Bezier spans share precisely one row at the knot.
-[[nodiscard]] std::optional<std::vector<MixedRow>>
-MixedRows(const BSplineSurface& s, const BSplineSurface& cover)
+using MixedRowList = std::vector<MixedRow>;
+
+/// Refine the original signed-height net and extract its symmetric transverse rows.
+[[nodiscard]] std::optional<MixedRowList> MixedRows(const BSplineSurface& s,
+                                                    const BSplineSurface& cover)
 {
     auto net = HigherNet(s, cover);
     ReducedRaise(net, s.KnotsU, 5, true);
@@ -2178,9 +2185,7 @@ MixedRows(const BSplineSurface& s, const BSplineSurface& cover)
 /// on the right they are i/5, and x^5 has only its last coefficient nonzero.
 [[nodiscard]] bool MixedKnotMatches(const std::vector<MixedRow>& rows, const bool reverse)
 {
-    const auto row = [&](std::size_t i) -> const MixedRow& {
-        return rows[reverse ? 10 - i : i];
-    };
+    const auto row = [&](std::size_t i) -> const MixedRow& { return rows[reverse ? 10 - i : i]; };
     const auto& a = row(10).Quadratic;
     const auto& b = row(10).Constant;
     if (a.IsZero() || b.IsZero() || a.GetSign() != b.GetSign()) {
