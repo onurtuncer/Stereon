@@ -1079,9 +1079,9 @@ HigherTripleGraph(const BSplineSurface& s, const Box2& requested, const BSplineS
 
 /// Construct the actual restricted rational spatial curve and its affine
 /// cover image. The source pcurve is exactly the original parameter line.
-[[nodiscard]] auto HigherLiftedPlaneBranch(const BSplineSurface& s, const BSplineSurface& cover,
-                                          const Point2& start, const Point2& end)
-    -> std::optional<IntersectionBranch>
+[[nodiscard]] std::optional<IntersectionBranch>
+HigherLiftedPlaneBranch(const BSplineSurface& s, const BSplineSurface& cover, const Point2& start,
+                        const Point2& end)
 {
     const auto h = HigherLinePoles(s, start, end);
     std::vector<Point3> xyz;
@@ -1288,8 +1288,7 @@ using HigherBernstein = std::vector<Interval>;
 
 /// Multiply two univariate Bernstein polynomials without conversion to
 /// an ill-conditioned monomial basis.
-[[nodiscard]] HigherBernstein HigherBernProduct(const HigherBernstein& a,
-                                                const HigherBernstein& b)
+[[nodiscard]] HigherBernstein HigherBernProduct(const HigherBernstein& a, const HigherBernstein& b)
 {
     const std::size_t p = a.size() - 1;
     const std::size_t q = b.size() - 1;
@@ -1305,8 +1304,8 @@ using HigherBernstein = std::vector<Interval>;
 }
 
 /// Compose a Bernstein basis function with an enclosed parameter curve.
-[[nodiscard]] HigherBernstein HigherBernBasis(const HigherBernstein& uv,
-                                              const std::size_t degree, const std::size_t index)
+[[nodiscard]] HigherBernstein HigherBernBasis(const HigherBernstein& uv, const std::size_t degree,
+                                              const std::size_t index)
 {
     HigherBernstein complement;
     for (const auto& x : uv) {
@@ -1379,8 +1378,7 @@ HigherCuspArcOf(const Box2& domain, const double direction, const double side)
 
 /// Restrict the original homogeneous (3,2) tensor patch to the
 /// quadratic/cubic parameter curve. The result has degree twelve.
-[[nodiscard]] std::vector<HPoint> HigherCuspLift(const BSplineSurface& s,
-                                                 const HigherCuspArc& arc)
+[[nodiscard]] std::vector<HPoint> HigherCuspLift(const BSplineSurface& s, const HigherCuspArc& arc)
 {
     const auto net = HomogeneousPoles(s);
     const HPoint zero{Interval{0.0}, Interval{0.0}, Interval{0.0}, Interval{0.0}};
@@ -1475,8 +1473,8 @@ HigherCuspLiftedBranch(const BSplineSurface& s, const BSplineSurface& cover,
 /// certification checks the rounded curves on both original surfaces.
 [[nodiscard]] std::optional<SurfaceSurfaceIntersection>
 HigherCuspArcs(const BSplineSurface& s, const Box2& domain, const BSplineSurface& p,
-               const BSplineSurface& cover, const HigherCommonChart* chart,
-               const double direction, const Context& ctx)
+               const BSplineSurface& cover, const HigherCommonChart* chart, const double direction,
+               const Context& ctx)
 {
     SurfaceSurfaceIntersection result;
     const Surface a{s};
@@ -1561,8 +1559,8 @@ using ConeBasis = std::array<double, 6>;
     for (std::size_t j = 0; j <= i; ++j) {
         for (std::size_t k = 0; k <= p - i; ++k) {
             const int sign = k % 2 == 0 ? 1 : -1;
-            const int term = sign * ReducedChoose(p, i) * ReducedChoose(i, j) *
-                             ReducedChoose(p - i, k);
+            const int factor = sign * ReducedChoose(p, i);
+            const int term = factor * ReducedChoose(i, j) * ReducedChoose(p - i, k);
             basis[j + k] += static_cast<double>(term);
         }
     }
@@ -1811,8 +1809,9 @@ using ConeCubic = std::array<ReducedScalar, 4>;
     }
     const auto pu = static_cast<std::size_t>(s.DegreeU + 1);
     const auto pv = static_cast<std::size_t>(s.DegreeV + 1);
-    return PoleCountU(s) == pu && PoleCountV(s) == pv &&
-           ReducedKnots(s.KnotsU, s.DegreeU) && ReducedKnots(s.KnotsV, s.DegreeV);
+    const bool single = PoleCountU(s) == pu && PoleCountV(s) == pv;
+    const bool knots = ReducedKnots(s.KnotsU, s.DegreeU) && ReducedKnots(s.KnotsV, s.DegreeV);
+    return single && knots;
 }
 
 /// Full Group B topology proof before constructing any stored branch.
@@ -1831,7 +1830,7 @@ using ConeCubic = std::array<ReducedScalar, 4>;
 /// and common-node checks. No partial line, cusp or tacnode is published.
 [[nodiscard]] std::optional<SurfaceSurfaceIntersection>
 HigherConeGraph(const BSplineSurface& s, const Box2& requested, const BSplineSurface& plane,
-                 const Box2& planeRequested, const Context& ctx)
+                const Box2& planeRequested, const Context& ctx)
 {
     if (!ConeLayout(s, requested) || !ReducedExactDomain(s, plane)) {
         return std::nullopt;

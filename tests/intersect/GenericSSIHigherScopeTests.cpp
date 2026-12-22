@@ -1314,6 +1314,7 @@ TEST_CASE("blocker 4 scope: three lines of irrational slope x(x^2 - 2y^2)",
     CheckConeOffsets(f);
 }
 
+/// Two tangent parabolas and a transverse line have six certified half-branches.
 TEST_CASE("blocker 4 scope: a tacnode and a line y(x - y^2)(x + y^2)",
           "[intersect][generic][higher-order][scope]")
 {
