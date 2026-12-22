@@ -178,10 +178,12 @@ TEST_CASE("a plane beside the inner torus node keeps its resolved topology",
     }
 }
 
-/// The limits of the closed form, pinned so that extending it is a visible
-/// change: each is the same exact node, and each must refuse, not guess,
-/// until a proof covers it.
-TEST_CASE("an inner torus node outside the closed form fails closed",
+/// The limits of the closed form, each the same exact node, answer through
+/// the trace: its node test proves the saddle within rounding of zero and
+/// owns a box of it, the four branches ending on its edges within the
+/// tolerance of one another (ADR-0029), so they join at the tolerance, not
+/// exactly. Each branch is still certified on both surfaces.
+TEST_CASE("an inner torus node outside the closed form answers through the trace",
           "[intersect][surface-surface][torus-node]")
 {
     const std::vector<Section> sections{
@@ -193,18 +195,29 @@ TEST_CASE("an inner torus node outside the closed form fails closed",
          ring},
         {"R - r < r", {Point3{0.5, 0.0, 0.0}, Y, Z}, {Point3{}, 1.5, 1.0, X, Y, true}},
     };
+    const double near = 2.0 * ctx.GetResolution();
     for (const Section& s : sections) {
         for (const bool swapped : {false, true}) {
             CAPTURE(s.Name, swapped);
             const auto result = Meet(s, swapped);
-            REQUIRE_FALSE(result.has_value());
-            CHECK(result.error().GetCode() == Stereon::ErrorCode::IntersectionFailed);
+            INFO(IntersectTest::ErrorText(result));
+            REQUIRE(result.has_value());
+            CHECK(result->Points.empty());
+            CHECK(result->Overlaps.empty());
+            const auto shape = IntersectTest::ConnectivityOf(*result, near);
+            CHECK(shape.Curves == 1);
+            CHECK(shape.Nodes == 1);
+            CheckOnBoth(*result, s, swapped);
         }
     }
     const Box2 bounded{Interval{-100.0, 100.0}, Interval{-100.0, 100.0}};
     const auto trimmed = Intersect(Surface{flat}, bounded, Surface{ring}, Box2::Everything(), ctx);
-    REQUIRE_FALSE(trimmed.has_value());
-    CHECK(trimmed.error().GetCode() == Stereon::ErrorCode::IntersectionFailed);
+    INFO(IntersectTest::ErrorText(trimmed));
+    REQUIRE(trimmed.has_value());
+    const auto shape = IntersectTest::ConnectivityOf(*trimmed, near);
+    CHECK(shape.Curves == 1);
+    CHECK(shape.Nodes == 1);
+    CheckOnBoth(*trimmed, {"bounded", flat, ring}, false);
 }
 
 /// A trim that excludes the node must not report one: the trace answers with

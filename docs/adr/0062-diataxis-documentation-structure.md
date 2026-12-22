@@ -1,6 +1,6 @@
 # ADR-0062: Diátaxis as the structure of the user manual
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-21)
 - **Date:** 2026-12-18
 - **Owner:** Onur Tuncer
 - **Phase:** 0 (cross-cutting; applies from v0.2 on)
