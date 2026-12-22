@@ -682,6 +682,14 @@ struct HigherPiece {
     return {Interval{u}, Interval{v}};
 }
 
+/// The midpoint of a unit-chart parameter enclosure, clamped into the
+/// chart. An exact end such as 0 = 1/2 - 1/2 can be enclosed as [-2^-54, 0];
+/// its midpoint would put a stored pcurve pole outside the surface domain.
+[[nodiscard]] double HigherUnitMidpoint(const Interval& x)
+{
+    return std::clamp(Midpoint(x), 0.0, 1.0);
+}
+
 /// Enumerate the canonical half-branches, preserving the repeated-factor tangency.
 [[nodiscard]] std::vector<HigherPiece> HigherPieces(const HigherFactor kind)
 {
@@ -727,7 +735,7 @@ struct HigherCurves {
         const auto radius = DistanceBetween(MinusOf(box, Exactly(ToVec(point)))).GetUpper();
         curves.Error = std::max(curves.Error, radius);
         curves.Space.push_back(point);
-        curves.Source.push_back({Midpoint(a[0]), Midpoint(a[1])});
+        curves.Source.push_back({HigherUnitMidpoint(a[0]), HigherUnitMidpoint(a[1])});
         curves.Cover.push_back({Midpoint(b[0]), Midpoint(b[1])});
     }
     return curves;
@@ -1386,13 +1394,14 @@ HigherCuspArcOf(const Box2& domain, const double direction, const double side)
 }
 
 /// The cubic source pcurve has exactly degree-elevated quadratic u
-/// controls, and the unchanged cubic transverse controls.
+/// controls, and the unchanged cubic transverse controls, clamped into
+/// the unit chart.
 [[nodiscard]] std::vector<Point2> HigherCuspSource(const HigherCuspArc& arc)
 {
     const auto u = HigherBernProduct(arc.U, {Interval{1.0}, Interval{1.0}});
     std::vector<Point2> poles;
     for (std::size_t i = 0; i < u.size(); ++i) {
-        poles.push_back({Midpoint(u[i]), Midpoint(arc.V[i])});
+        poles.push_back({HigherUnitMidpoint(u[i]), HigherUnitMidpoint(arc.V[i])});
     }
     return poles;
 }
@@ -1407,7 +1416,9 @@ HigherCuspArcOf(const Box2& domain, const double direction, const double side)
 
 /// Construct the original restricted spatial curve and the matching
 /// cover pcurve. Rational plane images preserve the same positive weights;
-/// curved partners use the exact common-chart affine parameter map.
+/// curved partners use the exact common-chart affine parameter map. A
+/// polynomial source gives polynomial curves: the native deviation
+/// certificate (CertifyDeviation) admits only non-rational B-splines.
 [[nodiscard]] std::optional<IntersectionBranch>
 HigherCuspLiftedBranch(const BSplineSurface& s, const BSplineSurface& cover,
                        const HigherCuspArc& arc, const HigherCommonChart* chart)
@@ -1443,6 +1454,9 @@ HigherCuspLiftedBranch(const BSplineSurface& s, const BSplineSurface& cover,
     }
     const auto knots = HigherBezierKnots(12);
     const auto cubic = HigherBezierKnots(3);
+    if (s.Weights.empty()) {
+        weights.clear();
+    }
     auto space = MakeBSplineCurve(12, knots, std::move(xyz), weights);
     auto onSource = MakeBSplineCurve(3, cubic, source);
     auto onPartner = chart ? MakeBSplineCurve(3, cubic, std::move(partner))
