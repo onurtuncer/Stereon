@@ -18,6 +18,33 @@ or produce a witness against the claim. A missing interval evaluator gives
 ``NotSupported``. This distinction matters when interpreting a failed
 certification run.
 
+Rational B-spline curves and pcurves
+------------------------------------
+
+For a positive-weight rational curve C=N/W, enclose the polynomial
+homogeneous numerator N and denominator W using the existing derivative
+spline hulls. Intersect the denominator enclosure with the positive
+weight hull (partition of unity). Compute the Cartesian derivatives
+recursively from N^(n) = sum_k binom(n,k) W^(k) C^(n-k), through order
+four. Retain the original knot breaks. If a required homogeneous
+derivative spline cannot be formed, decline rather than treating the
+missing derivative as zero. The polynomial trace is unchanged.
+
+For single-span rational curves and pcurves on an affine plane or a
+unit-square Bezier surface, the bounded-degree coefficient path
+composes the original homogeneous surface with the pcurve. Evaluate
+each tensor Bernstein basis using U^i (W-U)^(p-i) and its v counterpart,
+including the binomial factors, without dividing by the pcurve weight.
+The cross-multiplied residual N_c W_s - N_s W_c is a Bernstein polynomial.
+Its maximum enclosed control norm divided by the strictly positive
+lower bound of W_c W_s proves a whole-domain spatial deviation bound.
+Every product is outward-rounded; unsupported layouts or inconclusive
+bounds fall back to the rational derivative trace. A proved whole-domain
+bound also holds on a requested subrange. The fast path is limited to
+combined polynomial degree 40 and requires pcurve control points inside
+the original unit surface chart. It does not change the intersection
+topology proof or the requested tolerance.
+
 Method references: :cite:p:`moore2009interval,snyder1992interval,piegl1997nurbs`.
 
 Detailed treatment: :doc:`/intersection`.

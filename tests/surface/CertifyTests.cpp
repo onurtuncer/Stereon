@@ -1307,3 +1307,98 @@ TEST_CASE("a partial that vanishes by cancellation is enclosed to its poles' rou
         REQUIRE(Width(jet->AlongU[0]) <= 0x1p-40 * (4.0 / h));
     }
 }
+
+/// Positive unequal weights in both curves: the affine plane image must
+/// be certified with a whole-span homogeneous residual, not sampled.
+TEST_CASE("rational Bezier curves certify their rational plane pcurves",
+          "[surface][certify][rational]")
+{
+    const std::vector<double> knots{0.0, 0.0, 0.0, 1.0, 1.0, 1.0};
+    const std::vector<double> weights{1.0, 0.75, 2.0};
+    const std::vector<Point3> xyz{{0.0, 0.0, 0.0}, {1.0, 2.0, 0.0}, {2.0, 1.0, 0.0}};
+    const std::vector<Point2> uv{{0.0, 0.0}, {1.0, 2.0}, {2.0, 1.0}};
+    const auto c = Stereon::MakeBSplineCurve(2, knots, xyz, weights);
+    const auto p = Stereon::MakeBSplineCurve(2, knots, uv, weights);
+    REQUIRE(c.has_value());
+    REQUIRE(p.has_value());
+    const Curve curve{*c};
+    const Curve2d pcurve{*p};
+    const Interval unit{0.0, 1.0};
+    const auto cert = CertifyDeviation(curve, xy, pcurve, unit, 1e-8);
+    REQUIRE(cert.has_value());
+    CHECK(cert->Spans == 1);
+    CHECK(cert->Bound <= 1e-8);
+    CHECK(cert->Bound + 1e-14 >= SampledDeviation(curve, xy, pcurve, unit));
+    auto moved = *p;
+    for (auto& pole : moved.Poles) {
+        pole.Y += 0.001;
+    }
+    const Curve2d wrong{moved};
+    const auto tight = CertifyDeviation(curve, xy, wrong, unit, 1e-5);
+    REQUIRE_FALSE(tight.has_value());
+    CHECK(tight.error().GetCode() == ErrorCode::CertificationFailed);
+    const auto loose = CertifyDeviation(curve, xy, wrong, unit, 0.002);
+    REQUIRE(loose.has_value());
+    CHECK(loose->Bound >= SampledDeviation(curve, xy, wrong, unit));
+}
+
+/// Original rational tensor patch composed with a polynomial or rational
+/// parameter curve. The independent expected curve follows by reducing
+/// the linear fractional map 2u/(1+u).
+TEST_CASE("rational tensor patch composition certifies both parameter curve types",
+          "[surface][certify][rational]")
+{
+    const std::vector<double> knots{0.0, 0.0, 1.0, 1.0};
+    const std::vector<Point3> poles{{0.0, 0.0, 0.0}, {0.0, 1.0, 0.0},
+                                    {1.0, 0.0, 0.0}, {1.0, 1.0, 0.0}};
+    const auto patch = Stereon::MakeBSplineSurface(1, 1, knots, knots, poles,
+                                                   {1.0, 1.0, 2.0, 2.0});
+    REQUIRE(patch.has_value());
+    const Surface surface{*patch};
+    const Interval unit{0.0, 1.0};
+    for (const bool rational : {false, true}) {
+        const std::vector<Point2> uv{{0.0, 0.5}, {1.0, 0.5}};
+        const std::vector<Point3> xyz{{0.0, 0.5, 0.0}, {1.0, 0.5, 0.0}};
+        const auto pw = rational ? std::vector<double>{1.0, 2.0} : std::vector<double>{};
+        const auto c = Stereon::MakeBSplineCurve(1, knots, xyz, {1.0, rational ? 4.0 : 2.0});
+        const auto p = Stereon::MakeBSplineCurve(1, knots, uv, pw);
+        REQUIRE(c.has_value());
+        REQUIRE(p.has_value());
+        const Curve curve{*c};
+        const Curve2d pcurve{*p};
+        const auto cert = CertifyDeviation(curve, surface, pcurve, unit, 1e-8);
+        REQUIRE(cert.has_value());
+        CHECK(cert->Spans == 1);
+        CHECK(cert->Bound <= 1e-8);
+        CHECK(cert->Bound + 1e-14 >= SampledDeviation(curve, surface, pcurve, unit));
+    }
+}
+
+/// A genuine multi-span NURBS pair exercises the quotient-rule trace,
+/// including an interior knot and a subrange with non-knot endpoints.
+TEST_CASE("rational multi-span curves certify using homogeneous derivative jets",
+          "[surface][certify][rational]")
+{
+    const std::vector<double> knots{0.0, 0.0, 0.0, 0.5, 1.0, 1.0, 1.0};
+    const std::vector<double> weights{1.0, 2.0, 0.75, 1.5};
+    const std::vector<Point3> xyz{{0.0, 0.0, 0.0}, {1.0, 2.0, 0.0},
+                                  {2.0, 1.0, 0.0}, {3.0, 0.0, 0.0}};
+    const std::vector<Point2> uv{{0.0, 0.0}, {1.0, 2.0}, {2.0, 1.0}, {3.0, 0.0}};
+    const auto c = Stereon::MakeBSplineCurve(2, knots, xyz, weights);
+    const auto p = Stereon::MakeBSplineCurve(2, knots, uv, weights);
+    REQUIRE(c.has_value());
+    REQUIRE(p.has_value());
+    const Curve curve{*c};
+    const Curve2d pcurve{*p};
+    const Interval range{0.125, 0.875};
+    const auto cert = CertifyDeviation(curve, xy, pcurve, range, 1e-6);
+    REQUIRE(cert.has_value());
+    CHECK(cert->Spans >= 2);
+    CHECK(cert->Bound <= 1e-6);
+    CHECK(cert->Bound + 1e-14 >= SampledDeviation(curve, xy, pcurve, range));
+    auto moved = *p;
+    moved.Weights[1] *= 2.0;
+    const auto wrong = CertifyDeviation(curve, xy, Curve2d{moved}, range, 1e-6);
+    REQUIRE_FALSE(wrong.has_value());
+    CHECK(wrong.error().GetCode() == ErrorCode::CertificationFailed);
+}

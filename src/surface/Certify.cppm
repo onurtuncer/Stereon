@@ -101,11 +101,16 @@ struct DeviationCertificate {
 /// over IntervalScalar; a B-spline's derivatives over a span are the hulls
 /// of its derivative curves' poles, narrowed by mean-value forms.
 ///
-/// Covers lines, circles, ellipses, parabolas, hyperbolas and non-rational
-/// B-splines as the curve, lines, circles, ellipses and non-rational
-/// B-splines as the pcurve, and planes, cylinders, cones, spheres, tori,
-/// ellipsoids and B-spline surfaces, rational or not, as the surface;
-/// NotSupported otherwise. On a B-spline surface only the mean-value form is
+/// Covers lines, circles, ellipses, parabolas, hyperbolas and polynomial
+/// or positive-weight rational B-splines as the curve, lines, circles,
+/// ellipses and such B-splines as the pcurve, and planes, cylinders,
+/// cones, spheres, tori, ellipsoids and B-spline surfaces as the surface.
+/// For rational curves, homogeneous polynomial derivative enclosures
+/// and the quotient rule bound the Cartesian jet. A bounded single-span
+/// rational pair on a plane or unit Bezier patch can instead certify
+/// the cross-multiplied homogeneous Bernstein residual in one step.
+/// NotSupported if the required derivative curves cannot be constructed
+/// and the direct proof did not succeed, or for unsupported geometry. On a B-spline surface only the mean-value form is
 /// used, its derivatives enclosed by the hulls of the poles active over a
 /// parameter box, since the Taylor form needs a smoothness the surface may
 /// lack across its knot lines. InvalidInput
