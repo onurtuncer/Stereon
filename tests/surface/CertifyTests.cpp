@@ -720,7 +720,9 @@ TEST_CASE("certification handles the edges of its input", "[surface][certify]")
     REQUIRE(std::string(witness.error().GetMessage()).find("at least") != std::string::npos);
 }
 
-TEST_CASE("B-splines of low degree are certified, rational ones refused, and the range checked",
+/// Low-degree curves retain the original certificate and domain guard;
+/// a rational curve with the wrong parameter correspondence is refuted.
+TEST_CASE("B-splines of low degree are certified and their parameter correspondence checked",
           "[surface][certify]")
 {
     std::vector<Point2> samples;
@@ -744,9 +746,14 @@ TEST_CASE("B-splines of low degree are certified, rational ones refused, and the
         1, {0.0, 0.0, 1.0, 1.0}, std::vector<Point2>{Point2{1.0, 2.0}, Point2{4.0, 6.0}},
         std::vector<double>{1.0, 2.0});
     REQUIRE(rational.has_value());
-    REQUIRE(CertifyDeviation(line, xy, Curve2d{*rational}, Interval{0.0, 1.0}, 1e-6)
-                .error()
-                .GetCode() == ErrorCode::NotSupported);
+    // Same geometric line, but unequal weights change its parameterization.
+    const auto mismatch =
+        CertifyDeviation(line, xy, Curve2d{*rational}, Interval{0.0, 1.0}, 1e-6);
+    REQUIRE_FALSE(mismatch.has_value());
+    REQUIRE(mismatch.error().GetCode() == ErrorCode::CertificationFailed);
+    const auto loose = CertifyDeviation(line, xy, Curve2d{*rational}, Interval{0.0, 1.0}, 1.0);
+    REQUIRE(loose.has_value());
+    REQUIRE(loose->Bound >= SampledDeviation(line, xy, Curve2d{*rational}, Interval{0.0, 1.0}));
 }
 
 namespace {
