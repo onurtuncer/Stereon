@@ -66,12 +66,31 @@ def check_language_evidence(evidence, commit):
         raise ce.CEError("reference language probes are missing or duplicated")
 
 
+def stage_status(stage):
+    """Classify one CE compile stage by its exit code and timeout flags, or None if it passed."""
+    if not isinstance(stage, dict) or type(stage.get("code")) is not int:
+        return "unavailable"
+    if stage.get("timedOut") or stage.get("timedOutInCompilation"):
+        return "unavailable"
+    return None if stage["code"] == 0 else "refused"
+
+
+def final_compile(result):
+    """The stage holding the disassembly: CE's cmake endpoint nests it under "result"."""
+    inner = result.get("result")
+    return inner if isinstance(inner, dict) else result
+
+
 def classify(result):
+    """Classify a CE cmake build response; only a clean build with disassembly passes."""
     # A successful HTTP response alone is not a successful build.
     if not isinstance(result, dict) or type(result.get("code")) is not int:
         return "unavailable"
     if result.get("timedOut") or result.get("timedOutInCompilation"):
         return "unavailable"
+    final = final_compile(result)
+    if final is not result and (status := stage_status(final)) is not None:
+        return status
     steps = result.get("buildsteps", [])
     if not isinstance(steps, list) or any(
         not isinstance(step, dict) or type(step.get("code")) is not int
@@ -82,7 +101,7 @@ def classify(result):
         return "refused"
     # Require evidence of the selected executable's disassembly. A success
     # lacking that evidence is deliberately inconclusive.
-    asm = result.get("asm")
+    asm = final.get("asm")
     if not isinstance(asm, list) or not any(
         isinstance(line, dict) and isinstance(line.get("text"), str)
         and line["text"].strip() for line in asm

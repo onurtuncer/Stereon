@@ -53,6 +53,19 @@ class ModuleProbeTests(unittest.TestCase):
                                          "asm": [{"text": "ret"}]}),
                          "build-reported-success")
 
+    def test_nested_cmake_response(self):
+        """The final compile and its disassembly nest under "result" (godbolt /build/cmake)."""
+        def response(inner):
+            """A clean two-step cmake build whose final compile is inner."""
+            return {"code": 0, "buildsteps": [{"code": 0}, {"code": 0}], "result": inner}
+        self.assertEqual(module.classify(response({"code": 0, "asm": [{"text": "main:"}]})),
+                         "build-reported-success")
+        self.assertEqual(module.classify(response({"code": 1, "asm": [{"text": "main:"}]})),
+                         "refused")
+        for inner in ({"code": 0, "asm": []}, {"code": 0},
+                      {"code": 0, "timedOut": True, "asm": [{"text": "main:"}]}):
+            self.assertEqual(module.classify(response(inner)), "unavailable")
+
 
 if __name__ == "__main__":
     unittest.main()

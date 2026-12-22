@@ -392,24 +392,22 @@ TEST_CASE("B-spline closest approach input outside what is proved",
 TEST_CASE("the closest approach oracle visits a narrower competing basin",
           "[intersect][closest-approach][spline]")
 {
-    const Bounded a{
-        Curve{Spline(3, {0, 0, 0, 0, 0.5, 1, 1, 1, 1},
-                     {{-0.625, 1.5, -0.25},
-                      {1.25, -1.5, 0.125},
-                      {0.625, -0.875, -1.625},
-                      {0.625, 0.25, -0.125},
-                      {0.125, -1.5, 1.0}})},
-        0.0, 1.0};
-    const Bounded b{
-        Curve{Spline(3, {0, 0, 0, 0, 0.25, 0.5, 0.75, 1, 1, 1, 1},
-                     {{-2.0, -2.0, -2.0},
-                      {-0.875, -1.875, 0.875},
-                      {-1.125, -1.25, 1.625},
-                      {1.5, -0.875, -1.0},
-                      {-0.5, -0.75, 0.25},
-                      {-2.0, -1.875, 0.625},
-                      {0.5, 1.25, -0.5}})},
-        0.0, 1.0};
+    const Bounded a{Curve{Spline(3, {0, 0, 0, 0, 0.5, 1, 1, 1, 1},
+                                 {{-0.625, 1.5, -0.25},
+                                  {1.25, -1.5, 0.125},
+                                  {0.625, -0.875, -1.625},
+                                  {0.625, 0.25, -0.125},
+                                  {0.125, -1.5, 1.0}})},
+                    0.0, 1.0};
+    const Bounded b{Curve{Spline(3, {0, 0, 0, 0, 0.25, 0.5, 0.75, 1, 1, 1, 1},
+                                 {{-2.0, -2.0, -2.0},
+                                  {-0.875, -1.875, 0.875},
+                                  {-1.125, -1.25, 1.625},
+                                  {1.5, -0.875, -1.0},
+                                  {-0.5, -0.75, 0.25},
+                                  {-2.0, -1.875, 0.625},
+                                  {0.5, 1.25, -0.5}})},
+                    0.0, 1.0};
     // Independently evaluated with SciPy B-splines and bounded multistart.
     constexpr double expected = 0.08336824789606159;
     constexpr double scale = 1e-9 * (1.0 + expected);
