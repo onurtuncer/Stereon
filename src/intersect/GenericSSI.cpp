@@ -8,6 +8,7 @@
 module;
 
 #include <Stereon/Core/Contracts.hpp>
+#include <Stereon/Core/Parallel.hpp>
 #include <Stereon/Core/Try.hpp>
 
 #include <algorithm>
@@ -17,6 +18,7 @@ module;
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <numbers>
@@ -707,8 +709,10 @@ struct SearchSettings {
     return false;
 }
 
-/// What became of a pair: nothing more to do, or it must be cut.
-enum class Settled : std::uint8_t { Done, Cut };
+/// What became of a pair: nothing more to do, or it must be cut; or, in an
+/// isolated walk (SearchPairs), left to the serial search because settling
+/// it would read or write what other pairs have found.
+enum class Settled : std::uint8_t { Done, Cut, Deferred };
 
 /// A pair with a proved advance direction: its branches enter and leave
 /// through the boundary, so no seed means none, and one, a pair whose cells
@@ -1768,8 +1772,12 @@ namespace {
     return std::nullopt;
 }
 
+/// With `isolated`, a pair that is neither transverse nor proved apart is
+/// Deferred, not settled: SettleTouch reads the arcs and regions found so far
+/// and records regions that carve later pairs, so its answer depends on the
+/// order of the search.
 [[nodiscard]] Settled Settle(const PatchPair& pair, const SearchSettings& s, Findings& found,
-                             std::vector<PatchPair>& stack)
+                             std::vector<PatchPair>& stack, const bool isolated)
 {
     const Hulls a = LocalHullsOf(pair.A);
     const Hulls b = LocalHullsOf(pair.B);
@@ -1783,48 +1791,185 @@ namespace {
     if (ApartAlongNormal(pair, a, s.Tolerance) || ApartAlongNormal(pair, b, s.Tolerance)) {
         return Settled::Done;
     }
+    if (isolated) {
+        return Settled::Deferred;
+    }
     return SettleTouch(pair, s, found, stack);
 }
 
-/// The whole search, depth first, so that a pair that cannot be settled is
-/// reached in about the depth of the subdivision.
-[[nodiscard]] Result<Findings> SearchPairs(std::vector<PatchPair> stack, const SearchSettings& s)
+/// How a walk of the search ended: its stack emptied; it stopped with the
+/// stack at the frontier's size; or, isolated, it met a pair it may not
+/// settle (Settled::Deferred).
+enum class Walk : std::uint8_t { Finished, Frontier, Deferred };
+
+/// One pair of the search: dropped, proved apart or settled, cut onto the
+/// stack, or, isolated, Deferred (Settled::Deferred); `visited` counts it
+/// against PairBudget.
+[[nodiscard]] Result<Settled> Stepped(const PatchPair& pair, std::vector<PatchPair>& stack,
+                                      const SearchSettings& s, Findings& found,
+                                      std::size_t& visited, const bool isolated)
+{
+    if (ProvedApart(pair.A.Extent, pair.B.Extent, s.Tolerance)) {
+        return Settled::Done;
+    }
+    const Carving carving = Carved(pair, found.Regions, stack);
+    if (carving == Carving::Consumed) {
+        return Settled::Done;
+    }
+    if (carving == Carving::Failed) {
+        return Fail(ErrorCode::IntersectionFailed,
+                    "BSpline x BSpline: a cut along a settled node's region could not be "
+                    "enclosed at patches " +
+                        Describe(pair));
+    }
+    if (++visited > PairBudget) {
+        return Fail(ErrorCode::IntersectionFailed,
+                    "BSpline x BSpline: the search ran out of its budget at patches " +
+                        Describe(pair));
+    }
+    const Settled settled = Settle(pair, s, found, stack, isolated);
+    if (settled != Settled::Cut) {
+        return settled;
+    }
+    const bool smallest =
+        std::max(LargestWidth(pair.A.Extent), LargestWidth(pair.B.Extent)) <= s.Tolerance;
+    if (smallest || !PushSplit(stack, pair)) {
+        return Fail(ErrorCode::IntersectionFailed,
+                    "BSpline x BSpline: a tangential contact, a branch point not proved a "
+                    "transverse node or an overlap could not be resolved at patches " +
+                        Describe(pair));
+    }
+    return Settled::Cut;
+}
+
+/// The search over `stack`, depth first, so that a pair that cannot be
+/// settled is reached in about the depth of the subdivision, into `found`,
+/// counting the pairs visited on `visited` against PairBudget. It stops
+/// before a pair when the stack holds `frontier` pairs or more (0: never).
+[[nodiscard]] Result<Walk> Walked(std::vector<PatchPair>& stack, const SearchSettings& s,
+                                  Findings& found, std::size_t& visited, const bool isolated,
+                                  const std::size_t frontier)
+{
+    while (!stack.empty()) {
+        if (frontier != 0 && stack.size() >= frontier) {
+            return Walk::Frontier;
+        }
+        const PatchPair pair = std::move(stack.back());
+        stack.pop_back();
+        STEREON_TRY(const Settled step, Stepped(pair, stack, s, found, visited, isolated));
+        if (step == Settled::Deferred) {
+            return Walk::Deferred;
+        }
+    }
+    return Walk::Finished;
+}
+
+/// The stack size at which the search hands its pending pairs to the
+/// parallel walks. Fixed, not the worker count; the result does not depend
+/// on it either way (SearchStack).
+constexpr std::size_t SearchFrontier = 16;
+
+/// One pending pair's subtree walked alone, with nothing found before it.
+struct IsolatedWalk {
+    Findings Found;
+    std::size_t Visited = 0;
+    /// The walk finished without failing or deferring a pair.
+    bool Clean = false;
+};
+
+/// Whether a settled region shares area with the pair on both surfaces, as
+/// Carved tests. Every pair of its subtree lies within it, so where none
+/// does, Carved leaves the whole subtree untouched.
+[[nodiscard]] bool MeetsRegion(const PatchPair& pair, const std::vector<NodeRegion>& regions)
+{
+    const auto meets = [](const Box2& box, const std::vector<Box2>& boxes) {
+        return std::ranges::any_of(boxes,
+                                   [&](const Box2& other) { return HasAreaOverlap(box, other); });
+    };
+    return std::ranges::any_of(regions, [&](const NodeRegion& r) {
+        return meets(pair.A.Parameters, r.OnA) && meets(pair.B.Parameters, r.OnB);
+    });
+}
+
+/// Each pending pair's subtree walked alone, on the pool.
+[[nodiscard]] std::vector<IsolatedWalk> WalkedAlone(const std::vector<PatchPair>& pending,
+                                                    const SearchSettings& s, WorkerPool* pool)
+{
+    std::vector<IsolatedWalk> walks(pending.size());
+    struct Work {
+        const std::vector<PatchPair>* Pending;
+        const SearchSettings* Settings;
+        IsolatedWalk* Walks;
+    } work{&pending, &s, walks.data()};
+    ParallelFor(pending.size(), 1, pool, &work,
+                [](void* state, const std::size_t begin, const std::size_t end) {
+                    const Work& w = *static_cast<const Work*>(state);
+                    for (std::size_t i = begin; i < end; ++i) {
+                        IsolatedWalk& walk = w.Walks[i];
+                        std::vector<PatchPair> own{(*w.Pending)[i]};
+                        const Result<Walk> r =
+                            Walked(own, *w.Settings, walk.Found, walk.Visited, true, 0);
+                        walk.Clean = r.has_value() && *r == Walk::Finished;
+                    }
+                });
+    return walks;
+}
+
+/// A clean walk's arcs appended to what has been found, as the serial
+/// search would find them, when no settled region meets its pair and the
+/// budget allows its visits; false, and nothing changed, otherwise.
+[[nodiscard]] bool Committed(IsolatedWalk& walk, const PatchPair& pair, Findings& found,
+                             std::size_t& visited)
+{
+    if (!walk.Clean || walk.Visited > PairBudget - visited || MeetsRegion(pair, found.Regions)) {
+        return false;
+    }
+    STEREON_ASSERT(walk.Found.Touches.empty() && walk.Found.Nodes.empty() &&
+                   walk.Found.Regions.empty() && !walk.Found.Tangent &&
+                   walk.Found.FailedTraces.empty());
+    visited += walk.Visited;
+    found.Arcs.insert(found.Arcs.end(), std::make_move_iterator(walk.Found.Arcs.begin()),
+                      std::make_move_iterator(walk.Found.Arcs.end()));
+    return true;
+}
+
+/// The search of `stack` into `found`, the same bytes as the serial search
+/// for every scheduler and thread count (ADR-0007, G1). The serial search
+/// pops the top of its stack and walks that pair's subtree to the end before
+/// the pair below it; and a walk that only proves pairs apart or transverse
+/// (no Settled::Deferred) reads nothing found but the settled regions
+/// (Carved) and writes only arcs. So, with a pool, the search runs serially
+/// until its stack reaches SearchFrontier pairs, walks each pending pair's
+/// subtree alone in parallel, and then takes the subtrees in the serial
+/// order, top first: a clean walk's arcs are appended as found, when no
+/// settled region meets its pair and the budget allows its visits; any other
+/// subtree is searched the same way again, from its pair, on what has been
+/// found. Without a pool the search is serial throughout.
+[[nodiscard]] Result<void> SearchStack(std::vector<PatchPair> stack, const SearchSettings& s,
+                                       WorkerPool* const pool, Findings& found,
+                                       std::size_t& visited)
+{
+    const std::size_t frontier = pool != nullptr ? SearchFrontier : 0;
+    STEREON_TRY(const Walk start, Walked(stack, s, found, visited, false, frontier));
+    if (start == Walk::Finished) {
+        return {};
+    }
+    std::vector<IsolatedWalk> walks = WalkedAlone(stack, s, pool);
+    for (std::size_t k = stack.size(); k-- > 0;) {
+        if (!Committed(walks[k], stack[k], found, visited)) {
+            STEREON_TRY_VOID(SearchStack({std::move(stack[k])}, s, pool, found, visited));
+        }
+    }
+    return {};
+}
+
+/// The whole search (SearchStack).
+[[nodiscard]] Result<Findings> SearchPairs(std::vector<PatchPair> stack, const SearchSettings& s,
+                                           WorkerPool* const pool)
 {
     Findings found;
     std::size_t visited = 0;
-    while (!stack.empty()) {
-        const PatchPair pair = std::move(stack.back());
-        stack.pop_back();
-        if (ProvedApart(pair.A.Extent, pair.B.Extent, s.Tolerance)) {
-            continue;
-        }
-        const Carving carving = Carved(pair, found.Regions, stack);
-        if (carving == Carving::Consumed) {
-            continue;
-        }
-        if (carving == Carving::Failed) {
-            return Fail(ErrorCode::IntersectionFailed,
-                        "BSpline x BSpline: a cut along a settled node's region could not be "
-                        "enclosed at patches " +
-                            Describe(pair));
-        }
-        if (++visited > PairBudget) {
-            return Fail(ErrorCode::IntersectionFailed,
-                        "BSpline x BSpline: the search ran out of its budget at patches " +
-                            Describe(pair));
-        }
-        if (Settle(pair, s, found, stack) == Settled::Done) {
-            continue;
-        }
-        const bool smallest =
-            std::max(LargestWidth(pair.A.Extent), LargestWidth(pair.B.Extent)) <= s.Tolerance;
-        if (smallest || !PushSplit(stack, pair)) {
-            return Fail(ErrorCode::IntersectionFailed,
-                        "BSpline x BSpline: a tangential contact, a branch point not proved a "
-                        "transverse node or an overlap could not be resolved at patches " +
-                            Describe(pair));
-        }
-    }
+    STEREON_TRY_VOID(SearchStack(std::move(stack), s, pool, found, visited));
     return found;
 }
 
@@ -3134,7 +3279,18 @@ SpecialSSI(const Surface& a, const Box2& domainA, const Surface& b, const Box2& 
     return pairs;
 }
 
-/// Arcs and touches into a result.
+/// One chain's branches, marched, fitted and certified on their own.
+struct AssembledChain {
+    std::vector<IntersectionBranch> Branches;
+    Result<void> Outcome;
+};
+
+/// Arcs and touches into a result. Each chain is marched, fitted and
+/// certified on its own (AddChain reads only the arcs and writes only its
+/// branches), so with a pool the chains run in parallel, each on a serial
+/// Context, since a body run on the pool must not wait on it; their branches
+/// are then taken in the chains' order, and the first chain in that order
+/// that failed gives the error, as the serial loop would (ADR-0007, G1).
 [[nodiscard]] Result<SurfaceSurfaceIntersection>
 Assembled(const Findings& found, const Marcher& marcher, const Box2& domainA, const Box2& domainB,
           const SearchSettings& s, const Context& ctx)
@@ -3146,8 +3302,40 @@ Assembled(const Findings& found, const Marcher& marcher, const Box2& domainA, co
     for (IntersectionPoint& touch : result.Points) {
         touch.Position = touch.Position + marcher.Shift;
     }
-    for (const Chain& chain : ChainsOf(graph)) {
-        STEREON_TRY_VOID(AddChain(result, marcher, found.Arcs, chain, domainA, domainB, ctx));
+    const std::vector<Chain> chains = ChainsOf(graph);
+    WorkerPool* const pool = chains.size() > 1 ? ctx.GetWorkerPool() : nullptr;
+    if (pool == nullptr) {
+        for (const Chain& chain : chains) {
+            STEREON_TRY_VOID(AddChain(result, marcher, found.Arcs, chain, domainA, domainB, ctx));
+        }
+        return result;
+    }
+    const Context serial = ctx.WithScheduler(Scheduler::Serial);
+    std::vector<AssembledChain> parts(chains.size());
+    struct Work {
+        const std::vector<Chain>* Chains;
+        const Marcher* Marching;
+        const std::vector<Arc>* Arcs;
+        const Box2* DomainA;
+        const Box2* DomainB;
+        const Context* Serial;
+        AssembledChain* Parts;
+    } work{&chains, &marcher, &found.Arcs, &domainA, &domainB, &serial, parts.data()};
+    ParallelFor(chains.size(), 1, pool, &work,
+                [](void* state, const std::size_t begin, const std::size_t end) {
+                    const Work& w = *static_cast<const Work*>(state);
+                    for (std::size_t i = begin; i < end; ++i) {
+                        SurfaceSurfaceIntersection part;
+                        w.Parts[i].Outcome = AddChain(part, *w.Marching, *w.Arcs, (*w.Chains)[i],
+                                                      *w.DomainA, *w.DomainB, *w.Serial);
+                        w.Parts[i].Branches = std::move(part.Branches);
+                    }
+                });
+    for (AssembledChain& part : parts) {
+        STEREON_TRY_VOID(std::move(part.Outcome));
+        result.Branches.insert(result.Branches.end(),
+                               std::make_move_iterator(part.Branches.begin()),
+                               std::make_move_iterator(part.Branches.end()));
     }
     return result;
 }
@@ -3276,7 +3464,8 @@ SSIResult NurbsHull(const Surface& a, const Box2& domainA, const Surface& b, con
     }
     STEREON_TRY(ShiftedSearch search, SearchAbout(*sa, domainA, *sb, domainB));
     const SearchSettings settings{tolerance, JoinOf(ctx), &search.OnA, &search.OnB};
-    STEREON_TRY(Findings found, SearchPairs(std::move(search.Pairs), settings));
+    STEREON_TRY(Findings found,
+                SearchPairs(std::move(search.Pairs), settings, ctx.GetWorkerPool()));
     const Surface localA{Moved(*sa, search.Shift)};
     const Surface localB{Moved(*sb, search.Shift)};
     const Marcher marcher{localA, localB, search.Shift, 0.25 * ctx.GetResolution(), tolerance};
@@ -3311,7 +3500,7 @@ namespace {
     STEREON_TRY(std::vector<PatchPair> pairs, AllPairs(onSpline.Patches, chart->Patches.Patches));
     const SearchSettings settings{tolerance, 0x1p-7 * ctx.GetResolution(), &onSpline,
                                   &chart->Patches};
-    STEREON_TRY(Findings found, SearchPairs(std::move(pairs), settings));
+    STEREON_TRY(Findings found, SearchPairs(std::move(pairs), settings, ctx.GetWorkerPool()));
     const Surface localSpline{local};
     const Surface nominal{chart->Nominal};
     const Marcher marcher{localSpline, nominal,     shift,  0.25 * ctx.GetResolution(),
