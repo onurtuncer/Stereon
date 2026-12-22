@@ -65,6 +65,7 @@ constexpr double tolerance = 1e-4;
 
 __extension__ using Wide = __int128;
 
+/// The non-negative greatest common divisor of a and b (Euclid).
 [[nodiscard]] Wide Gcd(Wide a, Wide b)
 {
     a = a < 0 ? -a : a;
@@ -81,6 +82,7 @@ struct Q {
     Wide D = 1;
 
     Q() = default;
+    /// The fraction n/d, reduced.
     Q(const long long n, const long long d = 1)
         : N(n)
         , D(d)
@@ -88,6 +90,7 @@ struct Q {
         Reduce();
     }
 
+    /// The fraction n/d from wide parts, reduced.
     [[nodiscard]] static Q Of(const Wide n, const Wide d)
     {
         Q q;
@@ -96,6 +99,7 @@ struct Q {
         q.Reduce();
         return q;
     }
+    /// Moves the sign to the numerator and divides out the common factor.
     void Reduce()
     {
         if (D < 0) {
@@ -108,22 +112,28 @@ struct Q {
             D /= g;
         }
     }
+    /// The nearest double; exact when the fraction is dyadic.
     [[nodiscard]] double Value() const { return static_cast<double>(N) / static_cast<double>(D); }
+    /// Whether the denominator is a power of two, so Value() is exact.
     [[nodiscard]] bool Dyadic() const { return (D & (D - 1)) == 0; }
 };
 
+/// The exact sum.
 Q operator+(const Q& a, const Q& b)
 {
     return Q::Of(a.N * b.D + b.N * a.D, a.D * b.D);
 }
+/// The exact difference.
 Q operator-(const Q& a, const Q& b)
 {
     return Q::Of(a.N * b.D - b.N * a.D, a.D * b.D);
 }
+/// The exact product.
 Q operator*(const Q& a, const Q& b)
 {
     return Q::Of(a.N * b.N, a.D * b.D);
 }
+/// The exact quotient; b is nonzero.
 Q operator/(const Q& a, const Q& b)
 {
     return Q::Of(a.N * b.D, a.D * b.N);
@@ -134,11 +144,13 @@ Q operator/(const Q& a, const Q& b)
 /// Power coefficients of u^i v^j, keyed by (i, j).
 using Poly = std::map<std::pair<int, int>, Q>;
 
+/// Adds c to the coefficient of u^i v^j.
 void AddTerm(Poly& p, const int i, const int j, const Q& c)
 {
     p[{i, j}] = p[{i, j}] + c;
 }
 
+/// The exact product of two polynomials.
 [[nodiscard]] Poly Times(const Poly& a, const Poly& b)
 {
     Poly r;
@@ -150,6 +162,7 @@ void AddTerm(Poly& p, const int i, const int j, const Q& c)
     return r;
 }
 
+/// The exact sum of two polynomials.
 [[nodiscard]] Poly Plus(Poly a, const Poly& b)
 {
     for (const auto& [k, c] : b) {
@@ -158,6 +171,7 @@ void AddTerm(Poly& p, const int i, const int j, const Q& c)
     return a;
 }
 
+/// The polynomial a times the constant s.
 [[nodiscard]] Poly Scaled(Poly a, const Q& s)
 {
     for (auto& [k, c] : a) {
@@ -166,6 +180,7 @@ void AddTerm(Poly& p, const int i, const int j, const Q& c)
     return a;
 }
 
+/// The polynomial a raised to the power n >= 0.
 [[nodiscard]] Poly Power(const Poly& a, const int n)
 {
     Poly r{{{0, 0}, Q(1)}};
@@ -190,6 +205,7 @@ struct Centre {
     Q U{1, 2};
     Q V{1, 2};
 
+    /// The monomial x^i y^j, expanded in u and v.
     [[nodiscard]] Poly M(const int i, const int j) const
     {
         return Times(Power(Linear(Q(1), Q(0), Q(0) - U), i),
@@ -224,6 +240,7 @@ struct Height {
         }
         return p;
     }
+    /// h(u, v) in double, on the knot span containing u.
     [[nodiscard]] double Eval(const double u, const double v) const
     {
         double s = 0.0;
@@ -234,6 +251,7 @@ struct Height {
     }
 };
 
+/// The binomial coefficient C(n, k).
 [[nodiscard]] long long Binomial(const int n, const int k)
 {
     long long r = 1;
@@ -319,6 +337,7 @@ struct Fixture {
     return g;
 }
 
+/// The clamped knot vector in u: end knots of multiplicity p + 1 around the interior ones.
 [[nodiscard]] std::vector<Q> KnotsU(const Fixture& f)
 {
     std::vector<Q> k(static_cast<std::size_t>(f.DegreeU) + 1, Q(0));
@@ -336,6 +355,7 @@ struct Net {
     int Columns = 0;
 };
 
+/// The first nonempty knot span in the support [k_i, k_(i+p+1)] of B-spline i.
 [[nodiscard]] int SupportSpan(const std::vector<Q>& k, const int i, const int p)
 {
     for (int j = i; j <= i + p; ++j) {
@@ -347,6 +367,7 @@ struct Net {
     return -1;
 }
 
+/// The exact pole heights and Greville abscissae of the fixture's height in its chart.
 [[nodiscard]] Net NetOf(const Fixture& f)
 {
     const auto k = KnotsU(f);
@@ -382,6 +403,7 @@ struct ZScale {
     double Divisor = 1.0;
 };
 
+/// The common integer and power of two that make every pole height a dyadic double.
 [[nodiscard]] ZScale ScaleOf(const std::vector<Q>& heights)
 {
     ZScale s;
@@ -398,6 +420,7 @@ struct ZScale {
     return s;
 }
 
+/// The pole height h on the spline's z scale; it must be exactly a double.
 [[nodiscard]] double ZOf(const Q& h, const ZScale& s)
 {
     const Q z = h * Q::Of(s.Lcm, 1);
@@ -411,6 +434,7 @@ struct ZScale {
     return f.Rational && (i + j) % 2 != 0 ? 2.0 : 1.0;
 }
 
+/// The fixture's B-spline graph, rational when the fixture asks, from its exact net.
 [[nodiscard]] BSplineSurface SplineOf(const Fixture& f, const Net& net, const ZScale& s)
 {
     std::vector<Point3> poles;
@@ -475,6 +499,7 @@ struct ZScale {
     return *made;
 }
 
+/// The fixture's spline, its cover (plane or partner) and the lift from h to z.
 [[nodiscard]] Built Build(const Fixture& f)
 {
     const Net net = NetOf(f);
@@ -491,16 +516,19 @@ struct ZScale {
 /// surfaces: h = x^4 there, within the tolerance up to (tolerance/lift)^(1/4).
 constexpr double ExactReach = 1e-4;
 
+/// How far a valley's loose end may move along the valley within the tolerance.
 [[nodiscard]] double LooseReach(const Built& b)
 {
     return 2.0 * std::pow(tolerance / b.Lift, 0.25) + ExactReach;
 }
 
+/// The Euclidean distance between two parameter points.
 [[nodiscard]] double Gap(const Point2& p, const Point2& q)
 {
     return std::hypot(p.X - q.X, p.Y - q.Y);
 }
 
+/// Whether the branch from p to q joins the expected ends, in either direction.
 [[nodiscard]] bool EndsMatch(const Branch& e, const Point2& p, const Point2& q, const double loose)
 {
     const auto within = [&](const Point2& a, const Point2& b, const bool isLoose) {
@@ -516,6 +544,7 @@ struct Operands {
     bool SplineFirst = true;
 };
 
+/// The spline's parameters at t on the branch, whichever operand the spline is.
 [[nodiscard]] Point2 OnSpline(const Stereon::IntersectionBranch& br, const Operands& o,
                               const double t)
 {
@@ -535,6 +564,7 @@ void CheckOnZeroSet(const Fixture& f, const Built& b, const Stereon::Intersectio
     }
 }
 
+/// Each branch is bounded, lies on the zero set of h and matches one expected half-branch.
 void CheckBranches(const Fixture& f, const Built& b, const Stereon::SurfaceSurfaceIntersection& r,
                    const Operands& o)
 {
@@ -560,6 +590,7 @@ void CheckBranches(const Fixture& f, const Built& b, const Stereon::SurfaceSurfa
     }
 }
 
+/// Each isolated point is bounded and lies at the expected singular point on both surfaces.
 void CheckPoints(const Fixture& f, const Built& b, const Stereon::SurfaceSurfaceIntersection& r,
                  const Operands& o)
 {
@@ -602,6 +633,7 @@ void Check(const Fixture& f)
 
 using Form = std::function<Poly(const Centre&)>;
 
+/// A fixture of degree (p, q) with height h centred at the given point.
 [[nodiscard]] Fixture Make(const int p, const int q, const Form& h, const Centre at = {})
 {
     Fixture f;
@@ -664,12 +696,14 @@ constexpr double Root2 = std::numbers::sqrt2;
     return Box2{Interval{0.125, 0.75}, Interval{0.25, 0.875}};
 }
 
+/// The fixture on a rational chart with alternating weights 1 and 2.
 [[nodiscard]] Fixture Rational(Fixture f)
 {
     f.Rational = true;
     return f;
 }
 
+/// The fixture against the curved partner graph instead of the plane.
 [[nodiscard]] Fixture WithPartner(Fixture f)
 {
     f.Partner = true;
@@ -701,12 +735,14 @@ constexpr double Root2 = std::numbers::sqrt2;
 
 // Group A: general charts of the answered forms.
 
+/// Q0 on a rational chart (fixture R): one isolated point at the centre.
 TEST_CASE("blocker 4 scope: a rank-zero quartic touch on a rational chart",
           "[intersect][generic][higher-order][scope]")
 {
     Check(Rational(QuarticTouch()));
 }
 
+/// Q0 in the trimmed box (fixture T): the touch stays strictly inside.
 TEST_CASE("blocker 4 scope: a rank-zero quartic touch in a trimmed box",
           "[intersect][generic][higher-order][scope]")
 {
@@ -715,24 +751,28 @@ TEST_CASE("blocker 4 scope: a rank-zero quartic touch in a trimmed box",
     Check(f);
 }
 
+/// Q0 against the curved partner (fixture N); hidden while pending.
 TEST_CASE("blocker 4 scope: a rank-zero quartic touch against a curved graph",
           "[.][intersect][generic][higher-order][scope][slow]")
 {
     Check(WithPartner(QuarticTouch()));
 }
 
+/// Q0 off the centre at (3/8, 5/8) (fixture O).
 TEST_CASE("blocker 4 scope: a rank-zero quartic touch off the centre",
           "[intersect][generic][higher-order][scope]")
 {
     Check(QuarticTouch({Q(3, 8), Q(5, 8)}));
 }
 
+/// T0 on a rational chart: six half-branches from the centre to the boundary.
 TEST_CASE("blocker 4 scope: a triple node on a rational chart",
           "[intersect][generic][higher-order][scope]")
 {
     Check(Rational(TripleNode()));
 }
 
+/// T0 in the trimmed box: the six half-branches end on the trimmed boundary.
 TEST_CASE("blocker 4 scope: a triple node in a trimmed box",
           "[intersect][generic][higher-order][scope]")
 {
@@ -744,24 +784,28 @@ TEST_CASE("blocker 4 scope: a triple node in a trimmed box",
     Check(f);
 }
 
+/// T0 against the curved partner; hidden while pending.
 TEST_CASE("blocker 4 scope: a triple node against a curved graph",
           "[.][intersect][generic][higher-order][scope][slow]")
 {
     Check(WithPartner(TripleNode()));
 }
 
+/// T0 off the centre at (3/8, 5/8): the diagonal ends move with the node.
 TEST_CASE("blocker 4 scope: a triple node off the centre",
           "[intersect][generic][higher-order][scope]")
 {
     Check(TripleNode({Q(3, 8), Q(5, 8)}));
 }
 
+/// C0 on a rational chart: two half-branches from the cusp.
 TEST_CASE("blocker 4 scope: a cusp on a rational chart",
           "[intersect][generic][higher-order][scope]")
 {
     Check(Rational(Cusp()));
 }
 
+/// C0 in the trimmed box: the cusp branches end at u = 3/4.
 TEST_CASE("blocker 4 scope: a cusp in a trimmed box", "[intersect][generic][higher-order][scope]")
 {
     Fixture f = Cusp();
@@ -771,6 +815,7 @@ TEST_CASE("blocker 4 scope: a cusp in a trimmed box", "[intersect][generic][high
     Check(f);
 }
 
+/// C0 against the curved partner graph.
 TEST_CASE("blocker 4 scope: a cusp against a curved graph",
           "[intersect][generic][higher-order][scope]")
 {
@@ -779,6 +824,7 @@ TEST_CASE("blocker 4 scope: a cusp against a curved graph",
 
 // Group B: general cubic tangent cones.
 
+/// Group B: a cubic tangent cone of three distinct rational lines.
 TEST_CASE("blocker 4 scope: three distinct lines y(x - y)(x + 2y)",
           "[intersect][generic][higher-order][scope]")
 {
@@ -789,6 +835,7 @@ TEST_CASE("blocker 4 scope: three distinct lines y(x - y)(x + 2y)",
     Check(f);
 }
 
+/// Group B: three lines, two of irrational slope +/- 1/sqrt(2).
 TEST_CASE("blocker 4 scope: three lines of irrational slope x(x^2 - 2y^2)",
           "[intersect][generic][higher-order][scope]")
 {
@@ -800,6 +847,7 @@ TEST_CASE("blocker 4 scope: three lines of irrational slope x(x^2 - 2y^2)",
     Check(f);
 }
 
+/// Group B: a tacnode with a transverse line; hidden while pending.
 TEST_CASE("blocker 4 scope: a tacnode and a line y(x - y^2)(x + y^2)",
           "[.][intersect][generic][higher-order][scope][slow]")
 {
@@ -809,6 +857,7 @@ TEST_CASE("blocker 4 scope: a tacnode and a line y(x - y^2)(x + y^2)",
     Check(f);
 }
 
+/// Group B: a cusp whose tangent is the diagonal, not an axis.
 TEST_CASE("blocker 4 scope: a cusp with an oblique tangent (y - x)^2 - 2x^3",
           "[intersect][generic][higher-order][scope]")
 {
@@ -822,6 +871,7 @@ TEST_CASE("blocker 4 scope: a cusp with an oblique tangent (y - x)^2 - 2x^3",
 
 // Group C: a valley ending inside both surfaces, on an interior knot.
 
+/// Group C: a valley ending at the interior knot u = 1/2, inside both surfaces.
 TEST_CASE("blocker 4 scope: a valley y^2 + x_+^4 ending inside",
           "[.][intersect][generic][higher-order][scope][slow]")
 {
@@ -830,6 +880,7 @@ TEST_CASE("blocker 4 scope: a valley y^2 + x_+^4 ending inside",
     Check(f);
 }
 
+/// Group C: a valley with both ends inside, at the knots u = 1/4 and 3/4.
 TEST_CASE("blocker 4 scope: a valley with both ends inside",
           "[.][intersect][generic][higher-order][scope][slow]")
 {
@@ -840,6 +891,7 @@ TEST_CASE("blocker 4 scope: a valley with both ends inside",
 
 // Group D: a tangency meeting a crossing.
 
+/// Group D: a tangential valley meeting a transverse diagonal crossing.
 TEST_CASE("blocker 4 scope: a valley meeting an oblique crossing y^2 (x - y)",
           "[intersect][generic][higher-order][scope]")
 {
@@ -851,6 +903,7 @@ TEST_CASE("blocker 4 scope: a valley meeting an oblique crossing y^2 (x - y)",
     Check(f);
 }
 
+/// Group D: a valley ending where the crossing x = 0 meets it.
 TEST_CASE("blocker 4 scope: a valley ending at a crossing x y^2 + x_+^5",
           "[intersect][generic][higher-order][scope]")
 {
