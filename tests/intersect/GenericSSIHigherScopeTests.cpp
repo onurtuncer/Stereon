@@ -739,7 +739,9 @@ constexpr double Root2 = std::numbers::sqrt2;
 TEST_CASE("blocker 4 scope: a rank-zero quartic touch on a rational chart",
           "[intersect][generic][higher-order][scope]")
 {
-    Check(Rational(QuarticTouch()));
+    Fixture f = Rational(QuarticTouch());
+    f.Pending = false;
+    Check(f);
 }
 
 /// Q0 in the trimmed box (fixture T): the touch stays strictly inside.
@@ -748,28 +750,298 @@ TEST_CASE("blocker 4 scope: a rank-zero quartic touch in a trimmed box",
 {
     Fixture f = QuarticTouch();
     f.Domain = Trim();
+    f.Pending = false;
     Check(f);
 }
 
-/// Q0 against the curved partner (fixture N); hidden while pending.
-TEST_CASE("blocker 4 scope: a rank-zero quartic touch against a curved graph",
-          "[.][intersect][generic][higher-order][scope][slow]")
+/// The global quartic proof cannot publish its point outside a requested trim.
+TEST_CASE("rank-zero quartic point outside the requested trim is not published",
+          "[intersect][generic][higher-order][scope][near-event]")
 {
-    Check(WithPartner(QuarticTouch()));
+    for (const bool rational : {false, true}) {
+        Fixture f = QuarticTouch();
+        f.Rational = rational;
+        f.Domain = Box2{Interval{0.0, 0.125}, Interval{0.0, 0.125}};
+        f.Points.clear();
+        Check(f);
+    }
+}
+
+namespace {
+
+/// Cyclic axis permutation, dyadic scaling and translation preserve the
+/// exact support-height zero set and its physical point witness.
+void MoveQuarticChart(BSplineSurface& s, const double scale)
+{
+    for (Point3& p : s.Poles) {
+        p = {scale * p.Z + 8.0, scale * p.X - 16.0, scale * p.Y + 4.0};
+    }
+}
+
+/// Reverse a clamped unit chart along u, including its interior knots,
+/// moving the homogeneous poles together with their weights.
+void ReverseQuarticChart(BSplineSurface& s)
+{
+    const auto nv = s.KnotsV.size() - static_cast<std::size_t>(s.DegreeV) - 1;
+    const auto nu = s.KnotsU.size() - static_cast<std::size_t>(s.DegreeU) - 1;
+    std::reverse(s.KnotsU.begin(), s.KnotsU.end());
+    for (double& k : s.KnotsU) {
+        k = 1.0 - k;
+    }
+    for (std::size_t i = 0; i < nu / 2; ++i) {
+        for (std::size_t j = 0; j < nv; ++j) {
+            const std::size_t a = i * nv + j;
+            const std::size_t b = (nu - 1 - i) * nv + j;
+            std::swap(s.Poles[a], s.Poles[b]);
+            if (!s.Weights.empty()) {
+                std::swap(s.Weights[a], s.Weights[b]);
+            }
+        }
+    }
+}
+
+/// One operand order of a moved-chart run: the spline is the second
+/// operand when swapped, and its u chart is reversed when `Reversed`.
+struct MovedRun {
+    const Surface& First;
+    const Surface& Second;
+    const Stereon::Context& Policy;
+    bool Swapped = false;
+    bool Reversed = false;
+};
+
+/// Hold one branch of a moved-chart run to the original fixture: its
+/// bound and pcurve deviation, its exact endpoints mapped back to the
+/// original chart (claiming an unused expected half-branch, of the same
+/// contact kind when `matchContact`), and the independent height residual.
+void CheckMovedBranch(const Fixture& f, const Built& b, const Stereon::IntersectionBranch& br,
+                      const MovedRun& run, std::vector<bool>& used, const bool matchContact)
+{
+    REQUIRE(br.Bound <= run.Policy.GetResolution());
+    REQUIRE(IntersectTest::PcurveDeviation(br, run.First, run.Second, 64) <= br.Bound + 1e-12);
+    const auto original = [&](double param) {
+        const Point2 uv = Eval(run.Swapped ? br.OnB : br.OnA, param);
+        return run.Reversed ? Point2{1.0 - uv.X, uv.Y} : uv;
+    };
+    const auto from = original(br.Range.GetLower());
+    const auto to = original(br.Range.GetUpper());
+    const bool tangent = br.Contact == Stereon::ContactType::Tangential;
+    bool found = false;
+    for (std::size_t i = 0; i < f.Branches.size() && !found; ++i) {
+        const auto& expected = f.Branches[i];
+        const bool contact = !matchContact || expected.Tangential == tangent;
+        if (!used[i] && contact && EndsMatch(expected, from, to, ExactReach)) {
+            used[i] = found = true;
+        }
+    }
+    REQUIRE(found);
+    for (const double param : IntersectTest::SamplesOf(br.Range, 32)) {
+        const auto uv = original(param);
+        const double residual = std::abs(f.H.Eval(uv.X, uv.Y)) * b.Lift;
+        REQUIRE(residual <= 8.0 * ctx.GetResolution());
+    }
+}
+
+/// Reverse the spline's u chart, move both operands by a dyadic rigid
+/// motion and scale, and require `count` transverse half-branches in both
+/// operand orders, each held to the original fixture by CheckMovedBranch.
+void CheckMovedExtension(const Fixture& f, const bool trimmed, const std::size_t count)
+{
+    Built b = Build(f);
+    ReverseQuarticChart(b.Spline);
+    constexpr double Scale = 8.0;
+    MoveQuarticChart(b.Spline, Scale);
+    MoveQuarticChart(b.Cover, Scale);
+    const Surface s{b.Spline};
+    const Surface c{b.Cover};
+    const Box2 trim{Interval{0.25, 0.875}, Interval{0.25, 0.875}};
+    const Box2 domain = trimmed ? trim : Box2::Everything();
+    const auto scaled = ctx.WithToleranceCeiling(Scale * ctx.GetToleranceCeiling());
+    const auto policy = scaled.WithResolution(Scale * ctx.GetResolution());
+    for (const bool swapped : {false, true}) {
+        const MovedRun run{swapped ? c : s, swapped ? s : c, policy, swapped, true};
+        const auto first = swapped ? Box2::Everything() : domain;
+        const auto second = swapped ? domain : Box2::Everything();
+        const auto r = Intersect(run.First, first, run.Second, second, Scale * tolerance, policy);
+        INFO(IntersectTest::ErrorText(r));
+        REQUIRE(r.has_value());
+        REQUIRE(r->Points.empty());
+        REQUIRE(r->Overlaps.empty());
+        REQUIRE(r->Branches.size() == count);
+        std::vector<bool> used(f.Branches.size(), false);
+        for (const auto& br : r->Branches) {
+            REQUIRE(br.Contact != Stereon::ContactType::Tangential);
+            CheckMovedBranch(f, b, br, run, used, false);
+        }
+    }
+}
+
+/// Both operands retain the same certified isolated contact after a
+/// rigid motion, a scale change and an exact chart reversal (MR-01--04).
+void CheckMovedQuarticPoint(Built b, const Box2& domain, const double scale,
+                            const Point2 at = {0.5, 0.5})
+{
+    ReverseQuarticChart(b.Spline);
+    const Point2 reversed{1.0 - at.X, at.Y};
+    MoveQuarticChart(b.Spline, scale);
+    MoveQuarticChart(b.Cover, scale);
+    const Surface spline{b.Spline};
+    const Surface cover{b.Cover};
+    const Point3 expected = Eval(spline, reversed);
+    const double resolution = scale * ctx.GetResolution();
+    const auto policy =
+        ctx.WithToleranceCeiling(scale * ctx.GetToleranceCeiling()).WithResolution(resolution);
+    for (const bool swapped : {false, true}) {
+        const Surface& a = swapped ? cover : spline;
+        const Surface& c = swapped ? spline : cover;
+        const Box2 first = swapped ? Box2::Everything() : domain;
+        const Box2 second = swapped ? domain : Box2::Everything();
+        const auto r = Intersect(a, first, c, second, scale * tolerance, policy);
+        INFO(IntersectTest::ErrorText(r));
+        REQUIRE(r.has_value());
+        REQUIRE(r->Points.size() == 1);
+        REQUIRE(r->Branches.empty());
+        REQUIRE(r->Overlaps.empty());
+        const auto& p = r->Points.front();
+        REQUIRE(p.Bound <= resolution);
+        REQUIRE(Distance(p.Position, expected) <= resolution);
+        REQUIRE(Gap(swapped ? p.OnB : p.OnA, reversed) <= ExactReach);
+        REQUIRE(Distance(Eval(a, p.OnA), p.Position) <= resolution);
+        REQUIRE(Distance(Eval(c, p.OnB), p.Position) <= resolution);
+    }
+}
+
+} // namespace
+
+/// Both rational and polynomial point charts preserve the geometric witness under motion.
+TEST_CASE("rank-zero quartic chart extensions preserve the point under MR-01 to MR-04",
+          "[intersect][generic][higher-order][scope][metamorphic]")
+{
+    for (const bool rational : {false, true}) {
+        Fixture f = QuarticTouch();
+        f.Rational = rational;
+        for (const double scale : {1.0, 8.0}) {
+            CheckMovedQuarticPoint(Build(f), Trim(), scale);
+        }
+    }
+}
+
+/// A signed offset changes the constant term, so a quartic height is
+/// no longer a homogeneous isolated zero. Neither sign may yield a
+/// lone point under the original point certificate.
+TEST_CASE("rank-zero quartic chart extensions reject nonzero constant terms",
+          "[intersect][generic][higher-order][scope][near-event]")
+{
+    for (const double offset : {-0.125, 0.125}) {
+        Built b = Build(Rational(QuarticTouch()));
+        for (Point3& p : b.Cover.Poles) {
+            p.Z += offset;
+        }
+        const Surface s{b.Spline};
+        const Surface c{b.Cover};
+        for (const bool swapped : {false, true}) {
+            const auto r = swapped ? Intersect(c, Box2::Everything(), s, Trim(), tolerance, ctx)
+                                   : Intersect(s, Trim(), c, Box2::Everything(), tolerance, ctx);
+            if (r) {
+                REQUIRE(r->Points.empty());
+                REQUIRE(r->Overlaps.empty());
+                if (offset < 0.0) {
+                    REQUIRE(r->Branches.empty());
+                }
+            } else {
+                REQUIRE(r.error().GetCode() == ErrorCode::IntersectionFailed);
+            }
+        }
+    }
+}
+
+/// The full residual against the curved graph has precisely one quartic zero.
+TEST_CASE("blocker 4 scope: a rank-zero quartic touch against a curved graph",
+          "[intersect][generic][higher-order][scope]")
+{
+    Fixture f = WithPartner(QuarticTouch());
+    f.Pending = false;
+    Check(f);
+}
+
+/// The chart proof is unchanged by a dyadic spatial transformation or
+/// reversal of the source's affine parameter coordinate.
+TEST_CASE("curved quartic contact survives chart reversal and spatial motion",
+          "[intersect][generic][higher-order][scope][metamorphic]")
+{
+    const Fixture f = WithPartner(QuarticTouch());
+    for (const double scale : {1.0, 8.0}) {
+        CheckMovedQuarticPoint(Build(f), Trim(), scale);
+    }
+}
+
+/// A signed displacement of the actual curved partner changes the
+/// complete residual, so neither offset can certify a lone quartic point.
+TEST_CASE("curved quartic contact rejects signed partner offsets",
+          "[intersect][generic][higher-order][scope][near-event]")
+{
+    for (const double offset : {-0.125, 0.125}) {
+        Built b = Build(WithPartner(QuarticTouch()));
+        for (Point3& p : b.Cover.Poles) {
+            p.Z += offset;
+        }
+        const Surface s{b.Spline};
+        const Surface c{b.Cover};
+        for (const bool swapped : {false, true}) {
+            const auto r = swapped ? Intersect(c, Box2::Everything(), s, Trim(), tolerance, ctx)
+                                   : Intersect(s, Trim(), c, Box2::Everything(), tolerance, ctx);
+            if (r) {
+                REQUIRE(r->Points.empty());
+                REQUIRE(r->Overlaps.empty());
+                if (offset < 0.0) {
+                    REQUIRE(r->Branches.empty());
+                }
+            } else {
+                REQUIRE(r.error().GetCode() == ErrorCode::IntersectionFailed);
+            }
+        }
+    }
 }
 
 /// Q0 off the centre at (3/8, 5/8) (fixture O).
 TEST_CASE("blocker 4 scope: a rank-zero quartic touch off the centre",
           "[intersect][generic][higher-order][scope]")
 {
-    Check(QuarticTouch({Q(3, 8), Q(5, 8)}));
+    Fixture f = QuarticTouch({Q(3, 8), Q(5, 8)});
+    f.Pending = false;
+    Check(f);
+}
+
+/// Exercise the recovered root together with the preceding chart
+/// extensions, rather than testing only the original centered fixture.
+TEST_CASE("off-centre quartic point survives chart reversal and spatial motion",
+          "[intersect][generic][higher-order][scope][metamorphic]")
+{
+    const Point2 at{0.375, 0.625};
+    for (const bool rational : {false, true}) {
+        Fixture f = QuarticTouch({Q(3, 8), Q(5, 8)});
+        f.Rational = rational;
+        CheckMovedQuarticPoint(Build(f), Trim(), 8.0, at);
+    }
+}
+
+/// The trim contains the old chart centre but not the true shifted root.
+TEST_CASE("off-centre quartic point outside the trim is not published",
+          "[intersect][generic][higher-order][scope][near-event]")
+{
+    Fixture f = QuarticTouch({Q(3, 8), Q(5, 8)});
+    f.Domain = Box2{Interval{0.4375, 0.75}, Interval{0.25, 0.875}};
+    f.Points.clear();
+    Check(f);
 }
 
 /// T0 on a rational chart: six half-branches from the centre to the boundary.
 TEST_CASE("blocker 4 scope: a triple node on a rational chart",
           "[intersect][generic][higher-order][scope]")
 {
-    Check(Rational(TripleNode()));
+    Fixture f = Rational(TripleNode());
+    f.Pending = false;
+    Check(f);
 }
 
 /// T0 in the trimmed box: the six half-branches end on the trimmed boundary.
@@ -778,31 +1050,99 @@ TEST_CASE("blocker 4 scope: a triple node in a trimmed box",
 {
     Fixture f = TripleNode();
     f.Domain = Trim();
+    f.Pending = false;
     f.Branches =
         Star({0.5, 0.5},
              {{0.5, 0.25}, {0.5, 0.875}, {0.125, 0.5}, {0.75, 0.5}, {0.25, 0.25}, {0.75, 0.75}});
     Check(f);
 }
 
-/// T0 against the curved partner; hidden while pending.
+/// A curved common chart has the same six-ray residual topology.
 TEST_CASE("blocker 4 scope: a triple node against a curved graph",
-          "[.][intersect][generic][higher-order][scope][slow]")
+          "[intersect][generic][higher-order][scope]")
 {
-    Check(WithPartner(TripleNode()));
+    Fixture f = WithPartner(TripleNode());
+    f.Pending = false;
+    Check(f);
 }
 
 /// T0 off the centre at (3/8, 5/8): the diagonal ends move with the node.
 TEST_CASE("blocker 4 scope: a triple node off the centre",
           "[intersect][generic][higher-order][scope]")
 {
-    Check(TripleNode({Q(3, 8), Q(5, 8)}));
+    Fixture f = TripleNode({Q(3, 8), Q(5, 8)});
+    f.Pending = false;
+    Check(f);
+}
+
+/// Independently check all six original branch endpoints under an exact
+/// source-chart reversal, operand exchange, rigid motion and dyadic scale.
+TEST_CASE("triple-node chart extensions preserve six branches under motion",
+          "[intersect][generic][higher-order][scope][metamorphic]")
+{
+    for (const int kind : {0, 1, 2, 3}) {
+        const bool trimmed = kind == 0;
+        Fixture f = kind == 1 ? TripleNode({Q(3, 8), Q(5, 8)}) : TripleNode();
+        f.Rational = kind == 2;
+        f.Partner = kind == 3;
+        if (trimmed) {
+            f.Domain = Trim();
+            const std::vector<Point2> ends{{0.5, 0.25}, {0.5, 0.875}, {0.125, 0.5},
+                                           {0.75, 0.5}, {0.25, 0.25}, {0.75, 0.75}};
+            f.Branches = Star({0.5, 0.5}, ends);
+        }
+        CheckMovedExtension(f, trimmed, 6);
+    }
+}
+
+/// A nonzero signed height at the former node cannot create the six
+/// incident half-branches of the exact factorization.
+TEST_CASE("off-centre triple node rejects signed partner offsets",
+          "[intersect][generic][higher-order][scope][near-event]")
+{
+    for (const double offset : {-0.125, 0.125}) {
+        for (const int kind : {0, 1, 2}) {
+            Fixture f = TripleNode({Q(3, 8), Q(5, 8)});
+            f.Rational = kind == 1;
+            f.Partner = kind == 2;
+            const Point2 node{0.375, 0.625};
+            Built b = Build(f);
+            for (Point3& p : b.Cover.Poles) {
+                p.Z += offset;
+            }
+            const Surface s{b.Spline};
+            const Surface c{b.Cover};
+            for (const bool swapped : {false, true}) {
+                const Surface& a = swapped ? c : s;
+                const Surface& cover = swapped ? s : c;
+                const auto first = swapped ? Box2::Everything() : Trim();
+                const auto second = swapped ? Trim() : Box2::Everything();
+                const auto r = Intersect(a, first, cover, second, tolerance, ctx);
+                if (!r) {
+                    REQUIRE(r.error().GetCode() == ErrorCode::IntersectionFailed);
+                    continue;
+                }
+                REQUIRE(r->Overlaps.empty());
+                for (const auto& point : r->Points) {
+                    REQUIRE(Gap(swapped ? point.OnB : point.OnA, node) > ExactReach);
+                }
+                for (const auto& br : r->Branches) {
+                    for (const double t : {br.Range.GetLower(), br.Range.GetUpper()}) {
+                        REQUIRE(Gap(Eval(swapped ? br.OnB : br.OnA, t), node) > ExactReach);
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// C0 on a rational chart: two half-branches from the cusp.
 TEST_CASE("blocker 4 scope: a cusp on a rational chart",
           "[intersect][generic][higher-order][scope]")
 {
-    Check(Rational(Cusp()));
+    Fixture f = Rational(Cusp());
+    f.Pending = false;
+    Check(f);
 }
 
 /// C0 in the trimmed box: the cusp branches end at u = 3/4.
@@ -810,6 +1150,7 @@ TEST_CASE("blocker 4 scope: a cusp in a trimmed box", "[intersect][generic][high
 {
     Fixture f = Cusp();
     f.Domain = Trim();
+    f.Pending = false;
     const double y = Root2 / 8.0;
     f.Branches = Star({0.5, 0.5}, {{0.75, 0.5 - y}, {0.75, 0.5 + y}});
     Check(f);
@@ -819,10 +1160,143 @@ TEST_CASE("blocker 4 scope: a cusp in a trimmed box", "[intersect][generic][high
 TEST_CASE("blocker 4 scope: a cusp against a curved graph",
           "[intersect][generic][higher-order][scope]")
 {
-    Check(WithPartner(Cusp()));
+    Fixture f = WithPartner(Cusp());
+    f.Pending = false;
+    Check(f);
+}
+
+/// Test the three chart extensions in both operand orders after exact
+/// chart reversal and dyadic spatial motion, with independent endpoints.
+TEST_CASE("cusp chart extensions preserve both halves under motion",
+          "[intersect][generic][higher-order][scope][metamorphic]")
+{
+    for (const int kind : {0, 1, 2}) {
+        Fixture f = Cusp();
+        f.Rational = kind == 0;
+        f.Partner = kind == 2;
+        const bool trimmed = kind == 1;
+        if (trimmed) {
+            const double y = Root2 / 8.0;
+            f.Branches = Star({0.5, 0.5}, {{0.75, 0.5 - y}, {0.75, 0.5 + y}});
+        }
+        CheckMovedExtension(f, trimmed, 2);
+    }
+}
+
+/// A signed partner displacement cannot leave an incident branch at
+/// the former cusp. The generic fallback may return regular branches.
+TEST_CASE("cusp chart extensions reject signed offsets at the old node",
+          "[intersect][generic][higher-order][scope][near-event]")
+{
+    for (const int kind : {0, 1, 2}) {
+        Fixture f = Cusp();
+        f.Rational = kind == 0;
+        f.Partner = kind == 2;
+        for (const double offset : {-0.125, 0.125}) {
+            Built b = Build(f);
+            for (Point3& p : b.Cover.Poles) {
+                p.Z += offset;
+            }
+            const Surface s{b.Spline};
+            const Surface c{b.Cover};
+            for (const bool swapped : {false, true}) {
+                const Surface& a = swapped ? c : s;
+                const Surface& cover = swapped ? s : c;
+                const auto first = swapped ? Box2::Everything() : Trim();
+                const auto second = swapped ? Trim() : Box2::Everything();
+                const auto r = Intersect(a, first, cover, second, tolerance, ctx);
+                if (!r) {
+                    REQUIRE(r.error().GetCode() == ErrorCode::IntersectionFailed);
+                    continue;
+                }
+                REQUIRE(r->Overlaps.empty());
+                const Point2 node{0.5, 0.5};
+                for (const auto& point : r->Points) {
+                    REQUIRE(Gap(swapped ? point.OnB : point.OnA, node) > ExactReach);
+                }
+                for (const auto& br : r->Branches) {
+                    for (const double param : {br.Range.GetLower(), br.Range.GetUpper()}) {
+                        REQUIRE(Gap(Eval(swapped ? br.OnB : br.OnA, param), node) > ExactReach);
+                    }
+                }
+            }
+        }
+    }
 }
 
 // Group B: general cubic tangent cones.
+
+namespace {
+
+/// Independent endpoint and height oracle after a dyadic rigid motion,
+/// uniform scale and operand exchange. Reversal is used for the line
+/// and tacnode families whose exact scalar forms admit that symmetry.
+void CheckConeMotion(const Fixture& f, const bool reverse)
+{
+    Built b = Build(f);
+    if (reverse) {
+        ReverseQuarticChart(b.Spline);
+    }
+    constexpr double Scale = 8.0;
+    MoveQuarticChart(b.Spline, Scale);
+    MoveQuarticChart(b.Cover, Scale);
+    const Surface s{b.Spline};
+    const Surface c{b.Cover};
+    const auto scaled = ctx.WithToleranceCeiling(Scale * ctx.GetToleranceCeiling());
+    const auto policy = scaled.WithResolution(Scale * ctx.GetResolution());
+    const Box2 domain = Box2::Everything();
+    for (const bool swapped : {false, true}) {
+        const MovedRun run{swapped ? c : s, swapped ? s : c, policy, swapped, reverse};
+        const auto r = Intersect(run.First, domain, run.Second, domain, Scale * tolerance, policy);
+        INFO(IntersectTest::ErrorText(r));
+        REQUIRE(r.has_value());
+        REQUIRE(r->Points.empty());
+        REQUIRE(r->Overlaps.empty());
+        REQUIRE(r->Branches.size() == f.Branches.size());
+        std::vector<bool> used(f.Branches.size(), false);
+        for (const auto& br : r->Branches) {
+            REQUIRE(br.Contact != Stereon::ContactType::Tangential);
+            CheckMovedBranch(f, b, br, run, used, false);
+        }
+    }
+}
+
+/// A nonzero signed partner offset invalidates the complete centered
+/// factorization. Regular branches or a typed refusal remain admissible,
+/// but no branch or isolated point may be incident at the former node.
+void CheckConeOffsets(const Fixture& f)
+{
+    for (const double offset : {-0.125, 0.125}) {
+        Built b = Build(f);
+        for (Point3& p : b.Cover.Poles) {
+            p.Z += offset;
+        }
+        const Surface s{b.Spline};
+        const Surface c{b.Cover};
+        const Box2 domain = Box2::Everything();
+        for (const bool swapped : {false, true}) {
+            const Surface& a = swapped ? c : s;
+            const Surface& cover = swapped ? s : c;
+            const auto r = Intersect(a, domain, cover, domain, tolerance, ctx);
+            if (!r) {
+                REQUIRE(r.error().GetCode() == ErrorCode::IntersectionFailed);
+                continue;
+            }
+            REQUIRE(r->Overlaps.empty());
+            const Point2 node{0.5, 0.5};
+            for (const auto& point : r->Points) {
+                REQUIRE(Gap(swapped ? point.OnB : point.OnA, node) > ExactReach);
+            }
+            for (const auto& br : r->Branches) {
+                for (const double param : {br.Range.GetLower(), br.Range.GetUpper()}) {
+                    REQUIRE(Gap(Eval(swapped ? br.OnB : br.OnA, param), node) > ExactReach);
+                }
+            }
+        }
+    }
+}
+
+} // namespace
 
 /// Group B: a cubic tangent cone of three distinct rational lines.
 TEST_CASE("blocker 4 scope: three distinct lines y(x - y)(x + 2y)",
@@ -832,7 +1306,10 @@ TEST_CASE("blocker 4 scope: three distinct lines y(x - y)(x + 2y)",
         return Plus(Plus(c.M(2, 1), c.M(1, 2)), Scaled(c.M(0, 3), Q(-2)));
     });
     f.Branches = Star({0.5, 0.5}, {{0, 0.5}, {1, 0.5}, {0, 0}, {1, 1}, {0, 0.75}, {1, 0.25}});
+    f.Pending = false;
     Check(f);
+    CheckConeMotion(f, true);
+    CheckConeOffsets(f);
 }
 
 /// Group B: three lines, two of irrational slope +/- 1/sqrt(2).
@@ -844,17 +1321,23 @@ TEST_CASE("blocker 4 scope: three lines of irrational slope x(x^2 - 2y^2)",
     const double d = 0.5 / Root2;
     f.Branches = Star({0.5, 0.5},
                       {{0.5, 0}, {0.5, 1}, {0, 0.5 - d}, {0, 0.5 + d}, {1, 0.5 - d}, {1, 0.5 + d}});
+    f.Pending = false;
     Check(f);
+    CheckConeMotion(f, true);
+    CheckConeOffsets(f);
 }
 
-/// Group B: a tacnode with a transverse line; hidden while pending.
+/// Two tangent parabolas and a transverse line have six certified half-branches.
 TEST_CASE("blocker 4 scope: a tacnode and a line y(x - y^2)(x + y^2)",
-          "[.][intersect][generic][higher-order][scope][slow]")
+          "[intersect][generic][higher-order][scope]")
 {
     Fixture f =
         Make(2, 5, [](const Centre& c) { return Plus(c.M(2, 1), Scaled(c.M(0, 5), Q(-1))); });
     f.Branches = Star({0.5, 0.5}, {{0, 0.5}, {1, 0.5}, {0.75, 0}, {0.75, 1}, {0.25, 0}, {0.25, 1}});
+    f.Pending = false;
     Check(f);
+    CheckConeMotion(f, true);
+    CheckConeOffsets(f);
 }
 
 /// Group B: a cusp whose tangent is the diagonal, not an axis.
@@ -866,51 +1349,238 @@ TEST_CASE("blocker 4 scope: a cusp with an oblique tangent (y - x)^2 - 2x^3",
                     Plus(c.M(2, 0), Scaled(c.M(3, 0), Q(-2))));
     });
     f.Branches = Star({0.5, 0.5}, {{0.5 + ObliqueCuspTop(), 1}, {1, 0.5}});
+    f.Pending = false;
     Check(f);
+    CheckConeMotion(f, false);
+    CheckConeOffsets(f);
 }
 
 // Group C: a valley ending inside both surfaces, on an interior knot.
 
-/// Group C: a valley ending at the interior knot u = 1/2, inside both surfaces.
+namespace {
+
+/// Require the exact knot endpoints (not the looser tolerance-based
+/// historical oracle), also after chart reversal, rigid motion and scale.
+void CheckValleyMotion(const Fixture& f)
+{
+    for (const bool reverse : {false, true}) {
+        Built b = Build(f);
+        if (reverse) {
+            ReverseQuarticChart(b.Spline);
+        }
+        constexpr double Scale = 8.0;
+        MoveQuarticChart(b.Spline, Scale);
+        MoveQuarticChart(b.Cover, Scale);
+        const Surface s{b.Spline};
+        const Surface c{b.Cover};
+        const auto scaled = ctx.WithToleranceCeiling(Scale * ctx.GetToleranceCeiling());
+        const auto policy = scaled.WithResolution(Scale * ctx.GetResolution());
+        const Box2 domain = Box2::Everything();
+        for (const bool swapped : {false, true}) {
+            const Surface& a = swapped ? c : s;
+            const Surface& cover = swapped ? s : c;
+            const auto r = Intersect(a, domain, cover, domain, Scale * tolerance, policy);
+            INFO(IntersectTest::ErrorText(r));
+            REQUIRE(r.has_value());
+            REQUIRE(r->Points.empty());
+            REQUIRE(r->Overlaps.empty());
+            REQUIRE(r->Branches.size() == 1);
+            const auto& br = r->Branches.front();
+            REQUIRE(br.Contact == Stereon::ContactType::Tangential);
+            REQUIRE(br.Transition == Stereon::SideTransition::SameSide);
+            REQUIRE(br.Bound <= policy.GetResolution());
+            REQUIRE(IntersectTest::PcurveDeviation(br, a, cover, 64) <= br.Bound + 1e-12);
+            const auto original = [&](double param) {
+                const Point2 uv = Eval(swapped ? br.OnB : br.OnA, param);
+                return reverse ? Point2{1.0 - uv.X, uv.Y} : uv;
+            };
+            const auto from = original(br.Range.GetLower());
+            const auto to = original(br.Range.GetUpper());
+            REQUIRE(EndsMatch(f.Branches.front(), from, to, ExactReach));
+            for (const double param : IntersectTest::SamplesOf(br.Range, 32)) {
+                const auto uv = original(param);
+                const double residual = std::abs(f.H.Eval(uv.X, uv.Y)) * b.Lift;
+                REQUIRE(residual <= 8.0 * ctx.GetResolution());
+            }
+        }
+    }
+}
+
+/// Nonzero offsets destroy the original same-side zero interval.
+/// An answer must satisfy the displaced height, not the old valley.
+void CheckValleyOffsets(const Fixture& f)
+{
+    for (const double offset : {-0.125, 0.125}) {
+        Built b = Build(f);
+        for (Point3& p : b.Cover.Poles) {
+            p.Z += offset;
+        }
+        const Surface s{b.Spline};
+        const Surface c{b.Cover};
+        const Box2 domain = Box2::Everything();
+        for (const bool swapped : {false, true}) {
+            const Surface& a = swapped ? c : s;
+            const Surface& cover = swapped ? s : c;
+            const auto r = Intersect(a, domain, cover, domain, tolerance, ctx);
+            if (!r) {
+                REQUIRE(r.error().GetCode() == ErrorCode::IntersectionFailed);
+                continue;
+            }
+            REQUIRE(r->Overlaps.empty());
+            if (offset < 0.0) {
+                REQUIRE(r->Branches.empty());
+                REQUIRE(r->Points.empty());
+            }
+            for (const auto& point : r->Points) {
+                const Point2 uv = swapped ? point.OnB : point.OnA;
+                REQUIRE(std::abs(f.H.Eval(uv.X, uv.Y) * b.Lift - offset) <= tolerance);
+            }
+            for (const auto& br : r->Branches) {
+                for (const double param : IntersectTest::SamplesOf(br.Range, 32)) {
+                    const Point2 uv = Eval(swapped ? br.OnB : br.OnA, param);
+                    REQUIRE(std::abs(f.H.Eval(uv.X, uv.Y) * b.Lift - offset) <= tolerance);
+                }
+            }
+        }
+    }
+}
+
+/// The two-ended fixture has distinct left and right truncated-power
+/// anchors at u=1/4 and u=3/4, respectively.
+[[nodiscard]] Fixture TwoEndedValley()
+{
+    Fixture f = Valley({Q(1, 4), Q(3, 4)}, {{Q(1), 1, Q(1, 4)}, {Q(1), -1, Q(-1, 4)}});
+    f.Branches = {{{0.25, 0.5}, {0.75, 0.5}, true, true, true}};
+    return f;
+}
+
+} // namespace
+
+/// The maximal zero interval ends exactly at the interior midpoint.
 TEST_CASE("blocker 4 scope: a valley y^2 + x_+^4 ending inside",
-          "[.][intersect][generic][higher-order][scope][slow]")
+          "[intersect][generic][higher-order][scope]")
 {
     Fixture f = Valley({Q(1, 2)}, {{Q(1), 1, Q(0)}});
     f.Branches = {{{0, 0.5}, {0.5, 0.5}, true, false, true}};
+    f.Pending = false;
     Check(f);
+    CheckValleyMotion(f);
 }
 
-/// Group C: a valley with both ends inside, at the knots u = 1/4 and 3/4.
+/// Both interior endpoints are certified from the actual stored spline.
 TEST_CASE("blocker 4 scope: a valley with both ends inside",
-          "[.][intersect][generic][higher-order][scope][slow]")
+          "[intersect][generic][higher-order][scope]")
 {
-    Fixture f = Valley({Q(1, 4), Q(3, 4)}, {{Q(1), 1, Q(1, 4)}, {Q(1), -1, Q(1, 4)}});
-    f.Branches = {{{0.25, 0.5}, {0.75, 0.5}, true, true, true}};
+    Fixture f = TwoEndedValley();
+    REQUIRE(f.H.Eval(0.25, 0.5) == 0.0);
+    REQUIRE(f.H.Eval(0.5, 0.5) == 0.0);
+    REQUIRE(f.H.Eval(0.75, 0.5) == 0.0);
+    REQUIRE(f.H.Eval(0.125, 0.5) > 0.0);
+    REQUIRE(f.H.Eval(0.875, 0.5) > 0.0);
+    f.Pending = false;
     Check(f);
+    CheckValleyMotion(f);
+}
+
+/// Near-event controls use independent height evaluation after offsetting
+/// the actual cover. Keep this potentially costly fallback test opt-in.
+TEST_CASE("terminating valleys reject signed offsets of the original zero interval",
+          "[.][intersect][generic][higher-order][scope][near-event][slow]")
+{
+    CheckValleyOffsets(Valley({Q(1, 2)}, {{Q(1), 1, Q(0)}}));
+    CheckValleyOffsets(TwoEndedValley());
 }
 
 // Group D: a tangency meeting a crossing.
 
-/// Group D: a tangential valley meeting a transverse diagonal crossing.
-TEST_CASE("blocker 4 scope: a valley meeting an oblique crossing y^2 (x - y)",
-          "[intersect][generic][higher-order][scope]")
+namespace {
+
+/// Require per-edge multiplicity, exact endpoint incidence and the
+/// independent residual after reversing the source chart, rigid motion,
+/// dyadic scaling and operand exchange.
+void CheckMixedMotion(const Fixture& f)
+{
+    for (const bool reverse : {false, true}) {
+        Built b = Build(f);
+        if (reverse) {
+            ReverseQuarticChart(b.Spline);
+        }
+        constexpr double Scale = 8.0;
+        MoveQuarticChart(b.Spline, Scale);
+        MoveQuarticChart(b.Cover, Scale);
+        const Surface s{b.Spline};
+        const Surface c{b.Cover};
+        const auto scaled = ctx.WithToleranceCeiling(Scale * ctx.GetToleranceCeiling());
+        const auto policy = scaled.WithResolution(Scale * ctx.GetResolution());
+        const Box2 domain = Box2::Everything();
+        for (const bool swapped : {false, true}) {
+            const MovedRun run{swapped ? c : s, swapped ? s : c, policy, swapped, reverse};
+            const auto r =
+                Intersect(run.First, domain, run.Second, domain, Scale * tolerance, policy);
+            INFO(IntersectTest::ErrorText(r));
+            REQUIRE(r.has_value());
+            REQUIRE(r->Points.empty());
+            REQUIRE(r->Overlaps.empty());
+            REQUIRE(r->Branches.size() == f.Branches.size());
+            std::vector<bool> used(f.Branches.size(), false);
+            for (const auto& br : r->Branches) {
+                if (br.Contact == Stereon::ContactType::Tangential) {
+                    REQUIRE(br.Transition == Stereon::SideTransition::SameSide);
+                }
+                CheckMovedBranch(f, b, br, run, used, true);
+            }
+        }
+    }
+}
+
+/// The repeated horizontal line and simple diagonal intersect at the node.
+[[nodiscard]] Fixture ObliqueMixedFixture()
 {
     Fixture f =
         Make(2, 3, [](const Centre& c) { return Plus(c.M(1, 2), Scaled(c.M(0, 3), Q(-1))); });
     f.Branches = Star({0.5, 0.5}, {{0, 0.5}, {1, 0.5}}, true);
     const auto crossing = Star({0.5, 0.5}, {{0, 0}, {1, 1}});
     f.Branches.insert(f.Branches.end(), crossing.begin(), crossing.end());
-    Check(f);
+    return f;
 }
 
-/// Group D: a valley ending where the crossing x = 0 meets it.
-TEST_CASE("blocker 4 scope: a valley ending at a crossing x y^2 + x_+^5",
-          "[intersect][generic][higher-order][scope]")
+/// A quintic truncated power terminates the tangency at the crossing.
+[[nodiscard]] Fixture KnotMixedFixture()
 {
     Fixture f = Make(5, 2, [](const Centre& c) { return c.M(1, 2); });
     f.InteriorU = {Q(1, 2)};
     f.H.Cuts = {{Q(1), 1, Q(0), 5}};
     f.Branches = Star({0.5, 0.5}, {{0.5, 0}, {0.5, 1}});
     f.Branches.push_back({{0.5, 0.5}, {0, 0.5}, true});
+    return f;
+}
+
+} // namespace
+
+/// Certify the four half-branches and distinguish repeated from simple factors.
+TEST_CASE("blocker 4 scope: a valley meeting an oblique crossing y^2 (x - y)",
+          "[intersect][generic][higher-order][scope]")
+{
+    Fixture f = ObliqueMixedFixture();
+    f.Pending = false;
     Check(f);
+    CheckMixedMotion(f);
+}
+
+/// Certify the three half-branches, with one exact interior valley termination.
+TEST_CASE("blocker 4 scope: a valley ending at a crossing x y^2 + x_+^5",
+          "[intersect][generic][higher-order][scope]")
+{
+    Fixture f = KnotMixedFixture();
+    f.Pending = false;
+    Check(f);
+    CheckMixedMotion(f);
+}
+
+/// A signed displacement cannot retain the original mixed singular node.
+TEST_CASE("mixed tangencies reject signed offsets at the former node",
+          "[.][intersect][generic][higher-order][scope][near-event][slow]")
+{
+    CheckConeOffsets(ObliqueMixedFixture());
+    CheckConeOffsets(KnotMixedFixture());
 }
