@@ -124,6 +124,31 @@ BSplineSurface ParabolicValley()
     return PolynomialGraph(4, 2, {{0.0, 0.0, 1.0}, {}, {0.0, -2.0}, {}, {1.0}});
 }
 
+/// z = 4(x - 1/2)^2 + (y - 1/2)^2 over the unit square.
+/// Against the wide parabolic cover, the normal varies along the valley.
+BSplineSurface CurvedTrough()
+{
+    return PolynomialGraph(2, 2, {{0.0, 0.0, 1.0}, {}, {4.0}});
+}
+
+/// z = (y - 1/2)^2 over [-1, 3]^2, bilinear in x and quadratic in y.
+/// Exact dyadic Bernstein coefficients of (-3/2 + 4v)^2.
+BSplineSurface CurvedCover()
+{
+    std::vector<Point3> poles;
+    constexpr std::array<double, 3> heights{2.25, -3.75, 6.25};
+    for (const double x : {-1.0, 3.0}) {
+        for (std::size_t j = 0; j < heights.size(); ++j) {
+            poles.push_back({x, -1.0 + 2.0 * static_cast<double>(j), heights.at(j)});
+        }
+    }
+    const std::vector<double> knotsU{0.0, 0.0, 1.0, 1.0};
+    const std::vector<double> knotsV{0.0, 0.0, 0.0, 1.0, 1.0, 1.0};
+    const auto made = Stereon::MakeBSplineSurface(1, 2, knotsU, knotsV, poles, {});
+    REQUIRE(made.has_value());
+    return *made;
+}
+
 /// z = height over [-1, 3]^2, bilinear, x = 4u - 1 and y = 4v - 1.
 BSplineSurface Wide(const double height)
 {
@@ -383,6 +408,15 @@ Expected CylinderLine()
 {
     return {{Point3{0.0, 0.0, -1.0}, Point3{1.0, 0.0, -1.0}},
             [](const Point3& p) { return std::max(std::abs(p.Y), std::abs(p.Z + 1.0)); }};
+}
+
+/// Exact common parabola of CurvedTrough and CurvedCover.
+Expected CurvedTroughLine()
+{
+    return {{Point3{0.5, 0.0, 0.25}, Point3{0.5, 1.0, 0.25}}, [](const Point3& p) {
+                const double y = p.Y - 0.5;
+                return std::max(std::abs(p.X - 0.5), std::abs(p.Z - y * y));
+            }};
 }
 
 /// Independent circle oracle for the turning valley: the radius is derived
@@ -677,6 +711,18 @@ TEST_CASE("near a multi-patch tangency: within the tolerance declared, beyond it
             }
         }
     }
+}
+
+/// A varying cover normal changes the local projection frame along a
+/// tangential valley. The independently known parabola must remain one
+/// certified branch, including across inserted knots and operand exchange.
+TEST_CASE("a curved cover valley joins across changing graph frames",
+          "[intersect][generic][tangent][multipatch][metamorphic]")
+{
+    const auto expected = CurvedTroughLine();
+    CheckMoved(CurvedTrough(), CurvedCover(), expected);
+    CheckMoved(WithKnots(CurvedTrough(), {0.5}, {0.5}),
+               WithKnots(CurvedCover(), {WideAt(0.5)}, {WideAt(0.5)}), expected);
 }
 
 /// What stays out of scope fails closed.

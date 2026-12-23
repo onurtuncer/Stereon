@@ -83,8 +83,22 @@ in its interior and an outward-rounded infinity-norm contraction bound
 strictly below one. This proves existence and uniqueness in the same
 stationary system, identifying both endpoints without a proximity
 threshold. A failed common-frame interface rejects the step and the
-existing bounded halving retries it. The existing changing-frame path is
-unchanged; it does not obtain this new identity certificate.
+existing bounded halving retries it.
+
+For a change of graph frame along the same coordinate section, the two
+stationary equations need not have identical roots. Take the hull of
+their root enclosures in section and cover parameters, contained in both
+original domains. Enclose the source and cover images on that hull using
+the incident pieces. The Cartesian product of these parameter intervals
+is convex; if its entire spatial gap is at most the pair tolerance,
+every straight parameter-space connection between the endpoint
+representatives stays within tolerance. Both image diameters must also
+be at most the existing spatial join threshold before replacing an
+endpoint in the arc assembler. This is a certified tolerant connection,
+not equality of stationary roots. No additional search cells are marked
+settled by the corridor. Failure causes bounded step halving or refusal.
+This check does not yet connect differently oriented sections or switch
+the source operand.
 
 A unique root of this system alone is not a chart-transition certificate.
 Both incident traces must use a common graph frame and cross the same

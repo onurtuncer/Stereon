@@ -856,17 +856,52 @@ struct StepBoxes {
     return PiecePair{std::move(*small), std::move(*cover)};
 }
 
-/// An interface in a common graph frame must identify one stationary
-/// root. Keep the original changing-frame path for now: it has not been
-/// generalized to a common equation, so it is not a new transition proof.
-[[nodiscard]] bool StepInterface(const ValleyBox* previous, const PiecePair& pp,
-                                  const NodeFrame& frame, const std::array<Vec3, 2>& plane,
-                                  const ValleyEndpoint& first)
+/// A changing-frame interface can have two distinct stationary roots.
+/// Enclose the entire convex parameter corridor between them on their
+/// common section and cover. Every pair in this corridor must be within
+/// the declared tolerance; no root equality is inferred. Both spatial
+/// images must also fit within the existing join resolution, because the
+/// arc assembler replaces the preceding endpoint by the following one.
+[[nodiscard]] bool SectionCorridor(const PiecePair& pp, const ValleyEndpoint& a,
+                                    const ValleyEndpoint& b, const double tolerance,
+                                    const double join)
 {
-    if (previous == nullptr || previous->Plane != plane) {
+    const auto common = CommonSection(a, b);
+    if (!common) {
+        return false;
+    }
+    const Interval parameter = Hull(a.Root[0], b.Root[0]);
+    const Box2 source = SectionImage(a.Section, parameter);
+    const Box2 cover{Hull(a.Root[1], b.Root[1]), Hull(a.Root[2], b.Root[2])};
+    if (!Contains(pp.S.Box, source) || !Contains(pp.C.Box, cover)) {
+        return false;
+    }
+    const auto at = JetOverBox(pp.S, source.X, source.Y);
+    const auto on = JetOverBox(pp.C, cover.X, cover.Y);
+    if (!at || !on || !AllBounded(at->P) || !AllBounded(on->P)) {
+        return false;
+    }
+    const auto gap = DistanceBetween(MinusOf(at->P, on->P));
+    const auto smallDiameter = DistanceBetween(MinusOf(at->P, at->P));
+    const auto coverDiameter = DistanceBetween(MinusOf(on->P, on->P));
+    return gap.GetUpper() <= tolerance && smallDiameter.GetUpper() <= join &&
+           coverDiameter.GetUpper() <= join;
+}
+
+/// Require either a shared root of the same stationary equation or a
+/// resolution-sized corridor inside the pair tolerance. The latter is a
+/// connection of tolerant representatives, never exact root identity.
+[[nodiscard]] bool StepInterface(const ValleyTrace& t, const ValleyBox* previous,
+                                  const PiecePair& pp, const NodeFrame& frame,
+                                  const std::array<Vec3, 2>& plane, const ValleyEndpoint& first)
+{
+    if (previous == nullptr) {
         return true;
     }
-    return SharedSectionRoot(pp, frame, previous->LastRoot, first);
+    if (previous->Plane == plane) {
+        return SharedSectionRoot(pp, frame, previous->LastRoot, first);
+    }
+    return SectionCorridor(pp, previous->LastRoot, first, t.Tolerance, t.Join);
 }
 
 /// One step of a trace, from the valley's point `start` on b = along's
@@ -898,7 +933,7 @@ struct StepBoxes {
     }
     const ValleyEndpoint first{CoordinateSection(pp->S.Box, t.AcrossU, along.GetLower()),
                                pp->C.Box, (*roots)[0]};
-    if (!StepInterface(previous, *pp, *frame, e, first)) {
+    if (!StepInterface(t, previous, *pp, *frame, e, first)) {
         return std::nullopt;
     }
     const ValleyEndpoint last{CoordinateSection(pp->S.Box, t.AcrossU, along.GetUpper()),
