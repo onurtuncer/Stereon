@@ -97,8 +97,25 @@ be at most the existing spatial join threshold before replacing an
 endpoint in the arc assembler. This is a certified tolerant connection,
 not equality of stationary roots. No additional search cells are marked
 settled by the corridor. Failure causes bounded step halving or refusal.
-This check does not yet connect differently oriented sections or switch
-the source operand.
+The first bounded direction-switch fallback tries two full-domain legs
+on the same source surface, with opposite coordinate directions and
+an interior midpoint cut on the first leg. Each leg uses the existing
+step certificates. The second leg is guessed with a small dyadic overlap.
+Both root enclosures must lie in the other leg's settled wide region.
+Outside the innermost second-leg arc, the narrow strip or monotonicity
+and endpoint enclosures must place every arc beyond the first cut.
+On the innermost arc the interval implicit derivative bounds how far
+it may advance while still on the first side: if the outward derivative
+is at least m > 0, the advance is at most max(0, signed(cut-a0))/m.
+The spatial image of that possible overlap, together with the endpoint
+corridor, must fit within the existing join threshold. The whole
+endpoint corridor must meet the pair tolerance. This permits a
+resolution-sized connection between different stationary equations,
+not an assertion of exact equality. The graph assembler retains the
+two numerical endpoint representatives and the ordinary global search
+must settle all remaining cells. The bounded fallback refuses trimmed
+domains, multiple switches and operand changes; it is a candidate
+implementation awaiting native RED/GREEN qualification.
 
 A unique root of this system alone is not a chart-transition certificate.
 Both incident traces must use a common graph frame and cross the same

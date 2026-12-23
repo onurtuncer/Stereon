@@ -573,7 +573,10 @@ struct ValleyBox {
     Box2 OnC;
     std::array<Vec3, 2> Plane;
     ValleyPoint End;
+    ValleyEndpoint FirstRoot;
     ValleyEndpoint LastRoot;
+    Box2 NarrowSource;
+    Interval AcrossSlope;
 };
 
 /// A seed at a root, in the pair's own order (S, C); nothing when its
@@ -801,10 +804,16 @@ RootsAtEnds(const PiecePair& pp, const NodeFrame& frame, const bool acrossU, con
     return std::array{first.Box, last.Box};
 }
 
+/// The two endpoint roots and the enclosed implicit derivative da/db.
+struct ValleyProof {
+    std::array<IntervalsN<3>, 2> Roots;
+    Interval Slope;
+};
+
 /// Facts 1 to 5 on the narrow pair (S's box, C's box) in a frame, from b =
-/// along's lower end to its upper: the two roots, or nothing. The pair lies
-/// inside the band ConvexAcross proved.
-[[nodiscard]] std::optional<std::array<IntervalsN<3>, 2>> ProvedValley(const ValleyTrace& t,
+/// along's lower end to its upper: the two roots and slope, or nothing.
+/// The pair lies inside the band ConvexAcross proved.
+[[nodiscard]] std::optional<ValleyProof> ProvedValley(const ValleyTrace& t,
                                                                        const PiecePair& pp,
                                                                        const NodeFrame& frame,
                                                                        const Interval& along)
@@ -822,7 +831,8 @@ RootsAtEnds(const PiecePair& pp, const NodeFrame& frame, const bool acrossU, con
                             (*roots)[0][0], *at, t.Tolerance)) {
         return std::nullopt;
     }
-    return roots;
+    const std::size_t a = t.AcrossU ? 0 : 1;
+    return ValleyProof{*roots, -(*hessian)[a][1 - a] / (*hessian)[a][a]};
 }
 
 /// The narrow and the wide boxes of a step, the narrow inside the wide.
@@ -921,24 +931,25 @@ struct StepBoxes {
     const std::optional<PiecePair> wide = boxes ? PiecesOfBoxes(t, boxes->Wide) : std::nullopt;
     const std::optional<PiecePair> pp =
         wide && ConvexAcross(t, *wide, *frame) ? PiecesOfBoxes(t, boxes->Narrow) : std::nullopt;
-    const std::optional<std::array<IntervalsN<3>, 2>> roots =
-        pp ? ProvedValley(t, *pp, *frame, along) : std::nullopt;
-    if (!roots) {
+    const auto proof = pp ? ProvedValley(t, *pp, *frame, along) : std::nullopt;
+    if (!proof) {
         return std::nullopt;
     }
-    const std::optional<Seed> from = SeedAtRoot(*pp, t.AcrossU, (*roots)[0], along.GetLower());
-    const std::optional<Seed> to = SeedAtRoot(*pp, t.AcrossU, (*roots)[1], along.GetUpper());
+    const auto& roots = proof->Roots;
+    const std::optional<Seed> from = SeedAtRoot(*pp, t.AcrossU, roots[0], along.GetLower());
+    const std::optional<Seed> to = SeedAtRoot(*pp, t.AcrossU, roots[1], along.GetUpper());
     if (!from || !to) {
         return std::nullopt;
     }
     const ValleyEndpoint first{CoordinateSection(pp->S.Box, t.AcrossU, along.GetLower()),
-                               pp->C.Box, (*roots)[0]};
+                               pp->C.Box, roots[0]};
     if (!StepInterface(t, previous, *pp, *frame, e, first)) {
         return std::nullopt;
     }
     const ValleyEndpoint last{CoordinateSection(pp->S.Box, t.AcrossU, along.GetUpper()),
-                              pp->C.Box, (*roots)[1]};
-    return ValleyBox{*from, *to, boxes->Wide.OnS, boxes->Wide.OnC, e, guesses->Last, last};
+                              pp->C.Box, roots[1]};
+    return ValleyBox{*from, *to, boxes->Wide.OnS, boxes->Wide.OnC, e, guesses->Last,
+                     first, last, pp->S.Box, proof->Slope};
 }
 
 /// The valley's point on S's edge b = b0, walked back from a point of it in
@@ -1047,6 +1058,234 @@ void RecordValley(const ValleyTrace& t, std::vector<ValleyBox> boxes, Findings& 
     return true;
 }
 
+/// A full-domain trace limited to one side of an interior cut. Its
+/// continuation direction is chosen independently of the other leg.
+struct ValleyLeg {
+    ValleyTrace Trace;
+    bool Lower;
+    std::vector<ValleyBox> Boxes;
+};
+
+/// The box and endpoint of a leg at its interior, not boundary, end.
+[[nodiscard]] const ValleyBox& InnerBox(const ValleyLeg& leg)
+{
+    return leg.Lower ? leg.Boxes.back() : leg.Boxes.front();
+}
+
+/// The root enclosure at the interior end of the leg.
+[[nodiscard]] const ValleyEndpoint& InnerRoot(const ValleyLeg& leg)
+{
+    return leg.Lower ? InnerBox(leg).LastRoot : InnerBox(leg).FirstRoot;
+}
+
+/// The numerical representative at the interior end.
+[[nodiscard]] const Seed& InnerSeed(const ValleyLeg& leg)
+{
+    return leg.Lower ? InnerBox(leg).To : InnerBox(leg).From;
+}
+
+/// Prove an entire leg from a real source-domain edge to an interior cut.
+/// The original interval step verifier, including all interface checks,
+/// is used unchanged on the shortened row.
+[[nodiscard]] std::optional<ValleyLeg>
+ProveLeg(const ValleyTrace& t, const ValleyPoint& at, const double cut, const bool lower)
+{
+    const Interval domain = AcrossOf(t.S.Of.Searched, !t.AcrossU);
+    if (!(domain.GetLower() < cut && cut < domain.GetUpper())) {
+        return std::nullopt;
+    }
+    const Interval row = lower ? Interval{domain.GetLower(), cut}
+                               : Interval{cut, domain.GetUpper()};
+    const ValleyTrace trace{t.S, t.C, row, t.SmallIsA, t.AcrossU, t.Tolerance, t.Join};
+    const auto start = WalkedBack(trace, at);
+    auto boxes = start ? BoxesAcross(trace, *start) : std::nullopt;
+    if (!boxes || boxes->empty()) {
+        return std::nullopt;
+    }
+    return ValleyLeg{trace, lower, std::move(*boxes)};
+}
+
+/// A source parameter box containing the stationary root.
+[[nodiscard]] Box2 EndpointSource(const ValleyEndpoint& e)
+{
+    return SectionImage(e.Section, e.Root[0]);
+}
+
+/// The cover parameter box containing the stationary root.
+[[nodiscard]] Box2 EndpointCover(const ValleyEndpoint& e)
+{
+    return {e.Root[1], e.Root[2]};
+}
+
+/// Rectangular hull in the original parameter chart.
+[[nodiscard]] Box2 ValleyHull(const Box2& a, const Box2& b)
+{
+    return {Hull(a.X, b.X), Hull(a.Y, b.Y)};
+}
+
+/// The first leg occupies b <= cut (lower) or b >= cut (upper).
+/// A second-leg enclosure is wholly beyond that half when this holds.
+[[nodiscard]] bool BeyondCut(const Interval& across, const double cut, const bool lower)
+{
+    return lower ? across.GetLower() > cut : across.GetUpper() < cut;
+}
+
+/// A second-leg arc is outside the first leg's half. Either its entire
+/// narrow strip proves this, or its implicit derivative is of one sign
+/// and both endpoint enclosures are beyond the cut.
+[[nodiscard]] bool ArcBeyondCut(const ValleyLeg& leg, const ValleyBox& box,
+                                  const double cut, const bool lower)
+{
+    if (BeyondCut(AcrossOf(box.NarrowSource, leg.Trace.AcrossU), cut, lower)) {
+        return true;
+    }
+    return ExcludesZero(box.AcrossSlope) && BeyondCut(box.FirstRoot.Root[0], cut, lower) &&
+           BeyondCut(box.LastRoot.Root[0], cut, lower);
+}
+
+/// Bound the portion of the second leg's first arc that may be on the
+/// first leg's side of its cut. If a moves away at speed >= m, that portion
+/// can advance by at most max(0, signed(cut-a0))/m. This uses the
+/// interval implicit derivative, not the guesses or sampled polylines.
+[[nodiscard]] std::optional<Box2> SwitchOverlap(const ValleyLeg& first, const ValleyLeg& second)
+{
+    const double cut = first.Lower ? first.Trace.Row.GetUpper() : first.Trace.Row.GetLower();
+    const ValleyBox& box = InnerBox(second);
+    const Interval root = InnerRoot(second).Root[0];
+    const double b = second.Lower ? second.Trace.Row.GetUpper() : second.Trace.Row.GetLower();
+    const Interval slope = box.AcrossSlope * Interval{second.Lower ? -1.0 : 1.0} *
+                           Interval{first.Lower ? 1.0 : -1.0};
+    if (!(slope.GetLower() > 0.0) || !slope.IsBounded()) {
+        return std::nullopt;
+    }
+    const Interval depth = first.Lower ? Interval{cut} - root : root - Interval{cut};
+    const Interval reach = Interval{std::max(0.0, depth.GetUpper())} / slope;
+    if (!reach.IsBounded()) {
+        return std::nullopt;
+    }
+    const Interval along = second.Lower
+                               ? Interval{b} - Interval{0.0, reach.GetUpper()}
+                               : Interval{b} + Interval{0.0, reach.GetUpper()};
+    const Interval a = Hull(root, Interval{cut});
+    const Box2 band = second.Trace.AcrossU ? Box2{a, along} : Box2{along, a};
+    return Box2{Intersection(band.X, box.NarrowSource.X),
+                Intersection(band.Y, box.NarrowSource.Y)};
+}
+
+/// All other arcs of the second leg must be wholly outside the first
+/// leg's half. The innermost arc has the separate overlap certificate.
+[[nodiscard]] bool RemainingArcsBeyond(const ValleyLeg& first, const ValleyLeg& second)
+{
+    const double cut = first.Lower ? first.Trace.Row.GetUpper() : first.Trace.Row.GetLower();
+    const ValleyBox* inner = &InnerBox(second);
+    return std::ranges::all_of(second.Boxes, [&](const ValleyBox& box) {
+        return &box == inner || ArcBeyondCut(second, box, cut, first.Lower);
+    });
+}
+
+/// Both root enclosures must be in the other step's wide region.
+/// Thus the two independently settled regions really overlap at the
+/// interface, not merely at nearby world-space samples.
+[[nodiscard]] bool SwitchDomainsMeet(const ValleyLeg& first, const ValleyLeg& second)
+{
+    const ValleyEndpoint& a = InnerRoot(first);
+    const ValleyEndpoint& b = InnerRoot(second);
+    return Contains(InnerBox(first).OnS, EndpointSource(b)) &&
+           Contains(InnerBox(first).OnC, EndpointCover(b)) &&
+           Contains(InnerBox(second).OnS, EndpointSource(a)) &&
+           Contains(InnerBox(second).OnC, EndpointCover(a));
+}
+
+/// Verify a direction-changing interface in the original charts. The
+/// endpoint parameter corridor stays within tolerance and all possible
+/// overlap of the two representative arcs is contained within the
+/// existing spatial join threshold. Do not equate their distinct
+/// stationary equations or enlarge their settled regions.
+[[nodiscard]] bool SwitchCorridor(const ValleyLeg& first, const ValleyLeg& second,
+                                    const Box2& overlap)
+{
+    const auto& t = first.Trace;
+    const ValleyEndpoint& a = InnerRoot(first);
+    const ValleyEndpoint& b = InnerRoot(second);
+    const ValleyBoxes wide{ValleyHull(InnerBox(first).OnS, InnerBox(second).OnS),
+                           ValleyHull(InnerBox(first).OnC, InnerBox(second).OnC)};
+    const auto pp = PiecesOfBoxes(t, wide);
+    if (!pp) {
+        return false;
+    }
+    const Box2 s = ValleyHull(EndpointSource(a), EndpointSource(b));
+    const Box2 c = ValleyHull(EndpointCover(a), EndpointCover(b));
+    const Box2 all = ValleyHull(s, overlap);
+    const auto at = JetOverBox(pp->S, s.X, s.Y);
+    const auto on = JetOverBox(pp->C, c.X, c.Y);
+    const auto over = JetOverBox(pp->S, all.X, all.Y);
+    if (!at || !on || !over || !AllBounded(at->P) || !AllBounded(on->P) ||
+        !AllBounded(over->P)) {
+        return false;
+    }
+    return DistanceBetween(MinusOf(at->P, on->P)).GetUpper() <= t.Tolerance &&
+           DistanceBetween(MinusOf(over->P, over->P)).GetUpper() <= t.Join &&
+           DistanceBetween(MinusOf(on->P, on->P)).GetUpper() <= t.Join &&
+           Distance(InnerSeed(first).Position, InnerSeed(second).Position) <= t.Join;
+}
+
+/// Certify the switch before recording either leg.
+[[nodiscard]] bool ProvedSwitch(const ValleyLeg& first, const ValleyLeg& second)
+{
+    if (!SwitchDomainsMeet(first, second) || !RemainingArcsBeyond(first, second)) {
+        return false;
+    }
+    const auto overlap = SwitchOverlap(first, second);
+    return overlap && SwitchCorridor(first, second, *overlap);
+}
+
+/// Try the other coordinate, with its cut a small dyadic step into the
+/// first leg's side. This is a guess to create a genuine overlap; all
+/// acceptance is by ProvedSwitch using the unchanged tolerance and join.
+[[nodiscard]] std::optional<ValleyLeg> SwitchedLeg(const ValleyLeg& first, const bool lower)
+{
+    const auto& t = first.Trace;
+    const Seed& seed = InnerSeed(first);
+    const Point2& uv = seed.OnA; // ValleyBox seeds are in source/cover order.
+    const ValleyPoint guess{t.AcrossU ? uv.Y : uv.X, t.AcrossU ? uv.X : uv.Y, seed.OnB};
+    const Interval domain = AcrossRange(t);
+    const double offset = std::ldexp(Width(domain), -28);
+    const double cut = guess.Along + (lower ? offset : -offset);
+    const ValleyTrace next{t.S, t.C, domain, t.SmallIsA, !t.AcrossU, t.Tolerance, t.Join};
+    auto leg = ProveLeg(next, guess, cut, lower);
+    return leg && ProvedSwitch(first, *leg) ? std::move(leg) : std::nullopt;
+}
+
+/// A bounded fallback for an open valley with one direction change.
+/// No publication occurs until both legs and their interface are proved.
+/// The ordinary global search still carves their settled regions and
+/// must account for every other pair. Closed loops, trimmed source
+/// charts, multiple switches and operand switches remain unqualified.
+[[nodiscard]] bool TraceTurning(const ValleyTrace& t, const ValleyPoint& at, Findings& found)
+{
+    if (!found.Arcs.empty() || !found.Regions.empty() || t.S.Of.Searched != t.S.Of.Domain ||
+        t.C.Of.Searched != t.C.Of.Domain) {
+        return false;
+    }
+    const double cut = Midpoint(AcrossOf(t.S.Of.Searched, !t.AcrossU));
+    for (const bool firstLower : {true, false}) {
+        auto first = ProveLeg(t, at, cut, firstLower);
+        if (!first) {
+            continue;
+        }
+        for (const bool secondLower : {true, false}) {
+            auto second = SwitchedLeg(*first, secondLower);
+            if (second) {
+                RecordValley(first->Trace, std::move(first->Boxes), found);
+                RecordValley(second->Trace, std::move(second->Boxes), found);
+                found.Tangent = std::array{t.SmallIsA, t.AcrossU};
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 /// Where a pair's cells (S's, C's) may hold a valley within the tolerance:
 /// its point on the middle line of S's cell, in the cells, the surfaces
 /// there within the tolerance of each other and h's slope along b no more
@@ -1139,7 +1378,7 @@ PatchesHolding(const PatchPair& pair, const SearchSettings& s, const bool smallI
     if (!at) {
         return false;
     }
-    if (TraceValley(t, *at, found)) {
+    if (TraceValley(t, *at, found) || TraceTurning(t, *at, found)) {
         return true;
     }
     found.FailedTraces.push_back(tried);
