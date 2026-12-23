@@ -23,6 +23,9 @@ concurrency:
 env:
   CTEST_OUTPUT_ON_FAILURE: "1"
   CMAKE_BUILD_PARALLEL_LEVEL: "4"
+  # Serial ctest took this job to 218-307 of GitHub's hard 360 minutes; the
+  # runner has four cores, and libgcov locks each .gcda file while it merges.
+  CTEST_PARALLEL_LEVEL: "4"
 
 jobs:
   coverage:

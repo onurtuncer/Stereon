@@ -22,6 +22,8 @@ concurrency:
 env:
   CTEST_OUTPUT_ON_FAILURE: "1"
   CMAKE_BUILD_PARALLEL_LEVEL: "4"
+  # One test per core of the four-core runner, not serially.
+  CTEST_PARALLEL_LEVEL: "4"
 
 jobs:
   windows:
