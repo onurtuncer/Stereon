@@ -63,12 +63,12 @@ For PR-207 and PR-238 the replay is the campaign's: `python tools/mutate.py --ca
 ### PR-238
 
 - **Defect:** `PlaneEllipsoid.cpp` let a sample with a non-finite longitude rate reach the interpolation. A plane made through a pole and rounded off it by a unit in the last place escapes the exact pole test, so the error escaped as `InvalidInput` instead of failing closed with `IntersectionFailed`. Repair `721c41b86ccb1cbf1103e265e568dd8eb77e889b` refuses such a sample. The companion PeriodicBSpline change in that PR was a property defect, not a kernel one, per its description.
-- **Direct regression:** `tests/intersect/PlaneEllipsoidTests.cpp`, "a plane made through a pole and rounded off it fails closed, as on the sphere".
-- **Metamorphic regression:** "MR PR-238 rounded pole plane fails closed on ellipsoid and sphere".
+- **Direct regression:** `tests/intersect/PlaneEllipsoidTests.cpp`, "a plane made through a pole and rounded off it fails closed on the ellipsoid, answers on the sphere" (named "... fails closed, as on the sphere" until #461).
+- **Metamorphic regression:** "MR PR-238 rounded pole plane fails closed on the ellipsoid, answers on the sphere" (named "... fails closed on ellipsoid and sphere" until #461).
   - MR-02: the operands exchanged.
-  - MR-04: the round ellipsoid replaced by the sphere, the same point set in an equivalent chart.
+  - MR-04: the round ellipsoid replaced by the sphere, the same point set in an equivalent chart; either representation may refuse where the other decides.
   - No rigid motion or scale: either would re-round the plane and change the premise.
-- **Oracle:** the premise, checked independently (the pole's signed distance from the rounded plane is at most 1e-15), and the fail-closed contract. Every order and representation must fail with `IntersectionFailed`. This is a fail-closed contract regression, not resolved geometry.
+- **Oracle:** the premise, checked independently (the pole's signed distance from the rounded plane is at most 1e-15), and the fail-closed contract. On the ellipsoid, both orders must fail with `IntersectionFailed`. Since #461 the sphere answers in both orders: its section is a coaxial circle through a pole of its tilted chart, required by the owner's decision of 2026-12-06 (question 5), and must be the whole circle, certified, on the sphere and the plane. The ellipsoid half is a fail-closed contract regression, not resolved geometry.
 - **Fault:** the finite-rate check is disabled.
 
 ## Leads left open

@@ -335,8 +335,15 @@ circle's longitudes and latitudes, sampled more densely until
 as the pcurve of a plane's section on an ellipsoid is
 (``OvalPcurve.hpp``). The circle is cut where it crosses either chart's
 seam, and clipped to a box short of the whole chart by the certified clip
-of a pcurve to a box. A circle through a pole of the tilted chart, where the
-longitude has no rate, fails closed with ``IntersectionFailed``.
+of a pcurve to a box. A circle through a pole of the tilted chart, through
+one pole or both, is cut there too: where it passes within an eighth of the
+resolution of the chart's polar axis, found by golden-section search on its
+offset from the axis. Near the pole that offset is
+:math:`a\tau + b\tau^2/2`, :math:`\tau` the circle's angle from the
+pole, so each piece ends there at the latitude of the pole and at the
+longitude's limit from its side, the angle of :math:`\pm a`, turning at
+:math:`a \times b / (2|a|^2)`; the interpolant is certified as before. A
+circle through both poles is two meridian pieces.
 
 **Principal sections of a triaxial ellipsoid.** For a sphere in the same
 frame and centre, take the distinct semiaxes in increasing order
