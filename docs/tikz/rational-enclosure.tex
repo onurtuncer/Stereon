@@ -1,0 +1,37 @@
+% SPDX-FileCopyrightText: 2026 Onur Tuncer and Stereon contributors
+% SPDX-License-Identifier: MPL-2.0
+%
+% The quotient enclosure of a rational B-spline curve or pcurve
+% (docs/algorithms/certification.rst; src/surface/Certify.cpp,
+% RationalEnclosureOf and RationalEnclosure::Jets): weights checked, the
+% numerator and denominator enclosed as polynomial splines, each span's
+% jets divided by Leibniz's rule, narrowed, and handed to Bisect.
+\documentclass[tikz,border=6pt]{standalone}
+\usepackage{amsmath}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric}
+\begin{document}
+\begin{tikzpicture}[node distance=5mm and 8mm,font=\small,
+    box/.style={rectangle,rounded corners,draw,align=center,text width=82mm,minimum height=8mm},
+    test/.style={diamond,draw,aspect=2.4,align=center,inner sep=1pt,text width=42mm},
+    stop/.style={rectangle,draw,very thick,align=center,text width=62mm,minimum height=8mm},
+    ->/.style={-{Stealth[length=5pt]}}]
+  \node[box] (input) {Rational B-spline: degree $p$, knots,\\poles $P_i$, weights $w_i$};
+  \node[test,below=of input] (weights) {Every $w_i$ finite and $> 0$?};
+  \node[stop,right=of weights] (refuse) {\texttt{NotSupported}\\(fail closed)};
+  \node[box,below=of weights] (split) {Numerator $A$: poles $w_i P_i$ (outward rounded);\\denominator $w$: poles $w_i$;\\record $[w_{\min}, w_{\max}]$};
+  \node[box,below=of split] (poly) {Polynomial-spline enclosures of $A$ and $w$:\\derivative curves, pole hulls, mean-value forms};
+  \node[box,below=of poly] (span) {Span from \texttt{Bisect}, midpoint $m$:\\jets of $A$ and $w$ at $m$ and over the span;\\$w \leftarrow w \cap [w_{\min}, w_{\max}] > 0$};
+  \node[box,below=of span] (leibniz) {$C^{(k)} = \bigl(A^{(k)} - \sum_{i \ge 1} \binom{k}{i} w^{(i)} C^{(k-i)}\bigr) / w$};
+  \node[box,below=of leibniz] (narrow) {Within one knot span: meet with $C^{(n)}(m) + C^{(n+1)}(\mathrm{span})(t - m)$;\\meet $C$ with the hull of the active $P_i$};
+  \node[stop,below=of narrow] (bisect) {Jets to \texttt{BoundsOver}: mean-value and Taylor forms};
+  \draw[->] (input) -- (weights);
+  \draw[->] (weights) -- node[above] {no} (refuse);
+  \draw[->] (weights) -- node[left] {yes} (split);
+  \draw[->] (split) -- (poly);
+  \draw[->] (poly) -- (span);
+  \draw[->] (span) -- (leibniz);
+  \draw[->] (leibniz) -- (narrow);
+  \draw[->] (narrow) -- (bisect);
+  \draw[->] (bisect.west) -| node[pos=0.75,left,align=right] {next\\span} ([xshift=-6mm]span.west) -- (span.west);
+\end{tikzpicture}
+\end{document}

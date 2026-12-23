@@ -149,16 +149,158 @@ above, so a chart either of those certifies keeps its answer.
   subdivided Bernstein sign proof. Every nonzero direction is in one
   chart up to homogeneity, so a fixed strict sign proves precisely one
   contact at the origin. Independently certify both point witnesses.
+  Off-centre homogeneous quartics are recovered from the coupled linear
+  equations for the pure cubic coefficients in the global coordinates
+  :math:`x=2u-1, y=2v-1`. With coefficients :math:`h_{ij}`, the equations
+  are :math:`4h_{40}a+h_{31}b=-h_{30}` and
+  :math:`h_{13}a+4h_{04}b=-h_{03}`. Interval arithmetic proposes a shift
+  on the bounded dyadic grid of spacing :math:`2^{-12}`. The proposal
+  is not evidence: translate the full polynomial by repeated exact
+  expansion scaling, require every non-quartic coefficient to vanish,
+  then prove strict sign on both projective charts. A singular recovery
+  system, unsupported shift or failed sign test declines. The root
+  must lie strictly inside the requested domain and both original
+  surface witnesses must meet the unchanged resolution.
+  For this point-only path, an interior requested trim is admissible when
+  the unique root lies strictly inside it. Positive power-of-two weights
+  in [1/2, 2] are also admitted: reconstruct the exact weighted numerator
+  of the signed plane height, whose denominator is strictly positive.
+  The same global sign proof excludes every other zero; the original
+  rational surface is used for the interval witness. Graph certificates
+  retain the full polynomial chart restriction.
+  A separate common-chart path admits a nonrational biquartic source
+  and biquadratic partner with two distinct Cartesian coordinates that
+  are nonconstant affine functions of their respective parameters.
+  Reconstruct all three coordinate polynomials exactly, normalizing the
+  degree-dependent positive scale. Propose bounded dyadic affine maps
+  from partner parameters to source parameters, and verify each
+  projected coordinate identity coefficient by coefficient. Nonzero
+  slopes establish injectivity; the third-coordinate difference after
+  exact composition is the complete scalar residual, not a local jet.
+  Its homogeneous quartic sign certificate proves uniqueness, and
+  independent interval evaluation of both original surface witnesses
+  certifies the point. A root outside either requested chart declines.
+  This path does not admit arbitrary coupled projections, rational
+  curved partners or higher-degree partner surfaces.
 * Triple transverse node (P2): exact coefficient equality, up to nonzero
   scale, with :math:`xy(x-y)` under square-chart symmetries proves three
   distinct lines and six half-branches, with no other zeros.
+  For the bounded biquadratic source / affine-cover extension, recover
+  a candidate translation from the pure quadratic coefficients of the
+  two nonzero cubic monomials. Exact translation and the full canonical
+  coefficient identity, including constant and linear terms, prove
+  the same three lines at the recovered node. Require the node strictly
+  inside the requested source rectangle. Clip each of its six rays to
+  the first rectangle boundary; a dyadic grid of spacing 2^-13 bounds
+  the arithmetic so that the endpoint calculations are exact. The
+  existing injective affine projection must cover the entire source
+  chart; native deviation and exact shared-node connectivity checks
+  are required for every half-branch. Non-dyadic trim bounds, rational
+  sources and non-affine covers are not admitted by this branch path.
+  Separate lifted paths admit a single biquadratic source patch.
+  For bounded positive rational weights, the homogeneous height
+  numerator supplies the same exact factorization. An affine cover
+  contains the projection of the entire rational convex hull; a
+  signed projected Jacobian with positive definite symmetric part on
+  a finite subdivision proves global injectivity. Restrict the original
+  homogeneous tensor Bezier net to each straight parameter ray by
+  polarization: for pole k sum the tensor blossoms with i+j=k using
+  weights C(2,i) C(2,j) / C(4,k). The spatial curve and its affine cover
+  pcurve retain the restricted rational weights; the source pcurve
+  is the exact straight parameter ray.
+  For two nonrational biquadratic common-chart graphs, use the exact
+  residual in partner coordinates and the proved separable affine map.
+  Equal absolute map slopes preserve the canonical ray directions;
+  the full source rectangle must project strictly inside the partner.
+  Lift each source ray by the same tensor restriction and map its
+  endpoints to the partner pcurve. Every stored curve is independently
+  deviation-certified, and all six branches must share one node with
+  distinct outer endpoints. Unsupported layouts decline.
 * Semicubical cusp (P3): exact equality with :math:`y^2-x^3` proves two
   half-branches :math:`(x,y)=(t^2,\pm t^3)`, :math:`0\le t\le1`.
   Their cubic Bezier parameterizations are constructed directly.
+  The lifted extension accepts a single degree-(3,2) patch with the
+  cubic coordinate along u, positive bounded dyadic weights against
+  an affine cover, or a polynomial biquadratic common-chart partner.
+  The exact numerator or common-chart residual must have exactly
+  the two semicubical monomials; in the curved case the slope-scaled
+  identity is checked by cross multiplication, with coincident chart
+  centers. For a dyadic trim whose first exit is the cubic-coordinate
+  boundary, set r to its centered distance from the node, and use
+  u=(1+d*r*t^2)/2, v=(1+s*r^(3/2)*t^3)/2 on the two sides.
+  Enclose the square root by interval bisection and prove the transverse
+  endpoints remain in the trim. Compose the original homogeneous
+  tensor patch with the quadratic/cubic parameter curve in Bernstein
+  form by interval coefficient multiplication, giving degree twelve.
+  Retain the restricted spatial weights and the matching affine-cover
+  weights, or use the exact common-chart map for the partner pcurve.
+  The full projection injectivity/containment proofs, native deviation
+  certificates and two-piece connectivity check are mandatory.
+  Other trims, chart permutations and higher-order residual terms
+  are outside this extension and decline.
+* General centered cones (Group B): on single polynomial degree-(2,3),
+  (3,2) and (2,5) charts, reconstruct the entire signed height using
+  integer-scaled Bernstein power bases. Verify the affine projection
+  with integer-cleared Greville denominators, including odd degrees.
+  For a nonzero homogeneous cubic isolate real projective directions
+  on (1,t) and (t,1), -1 <= t <= 1, excluding duplicate endpoints
+  from the second chart. Exact dyadic expansion signs and bisection
+  establish distinct root enclosures. Exactly three distinct directions
+  exhaust a cubic; otherwise decline. Each direction contributes two
+  opposite rays with interval-enclosed boundary endpoints.
+  The full identities y(4x^2-y^4) and (y-x)^2-x^3, up to nonzero
+  scalar, admit the bounded tacnode-plus-line and oblique cusp forms
+  in centered coordinates. For the first, lift the line and four
+  quadratic half-parabolas; for the second, lift x=t^2, y=t^2 +/- t^3
+  with the positive exit isolated by monotone interval bisection.
+  These are full zero-set identities, not classifications based on
+  a truncated tangent cone. All pieces must pass the existing native
+  deviation and shared-node checks before publication.
+* Terminating valleys (Group C): for polynomial degree-(4,2) charts
+  with simple quarter-grid interior longitudinal knots, reconstruct
+  the signed height as A(u)y^2+C(u) in centered transverse coordinates.
+  Exact row coefficient identities eliminate the linear term, and a
+  common strict sign of the quadratic B-spline coefficients proves
+  transverse definiteness over the full chart. Normalize that sign.
+  On each original longitudinal knot span, restrict the B-spline
+  basis using integer-scaled Cox-de Boor recursion. Clearing each
+  quarter-grid denominator by 12 preserves exact expansion arithmetic
+  even where knot insertion would require division by three. Convert
+  the resulting degree-four constant polynomial to integer-scaled
+  Bernstein coefficients. All-zero coefficients prove an entire
+  valley span; nonnegative coefficients with one strictly positive
+  coefficient prove strict positivity in its open interior. Classify
+  the closed endpoints separately. Reject unexplained isolated knot
+  zeros and disconnected zero intervals. The maximal connected zero
+  interval is the complete tangential intersection, with exact knot
+  termination and same-side contact. Require the existing certified
+  affine projection and independent native curve deviation bounds.
+  Non-quarter-grid knots, nonpolynomial charts and unsupported signs
+  decline rather than extrapolating a valley from samples.
 * Mixed tangential/transverse node (P4): exact equality with
   :math:`x^2y` proves a repeated tangential line and a simple crossing
   line, split into four half-branches. The multiplicity determines the
   local side transition away from the shared singular endpoint.
+  Group D additionally recognizes the exact oblique identity
+  y^2(x-d*y), d in {-1,1}, on the single-span polynomial chart.
+  Split the repeated horizontal and simple diagonal lines into four
+  incident rays, labeling only the repeated factor as tangential.
+  For a degree-(5,2) polynomial chart with a simple midpoint knot,
+  refine the exact signed-height net to two quintic Bezier spans.
+  Verify every transverse row has zero linear coefficient. In the
+  orientation with x=2u-1, the quadratic coefficient must be A*x:
+  in successive rows i=0,...,10, five times its coefficient equals
+  (i-5)*A. The constant coefficient vanishes in all rows except the
+  last, B, with A and B nonzero and of the same sign. These exact
+  identities prove A*x*y^2+B*x_+^5. Hence on x<0 only y=0 is a zero;
+  on x>0 none exists; on x=0 the full transverse line is a zero.
+  Reversing the exact rows admits the mirror chart. The knot line
+  is transverse away from the node, the terminating half-line is
+  tangential with same-side transition. Clear the Greville degree
+  denominators in the affine projection proof, including refined odd
+  degrees. Publish all three pieces only after native deviation and
+  shared-node checks. No numerical tolerance or endpoint sampling
+  substitutes for these polynomial identities.
 
 For the branch cases, exact expansion arithmetic checks the affine
 orthogonal projection of every source control pole using dyadic
