@@ -17,10 +17,9 @@
 // lies on, and a certificate within the pair tolerance. MR-01 to MR-04 and
 // knot insertion as a metamorphic relation (ADR-0053), and near events
 // within and beyond the tolerance. What stays out of scope fails closed: a
-// valley whose ends lie where both domains end, a valley along a knot line
-// across which the surface is only proved continuous (a rational circle's
-// double knot), and a valley that turns along a parameter line of both
-// surfaces.
+// valley whose ends lie where both domains end. Issue #384 promotes the
+// previously refused turning valley to a required positive regression;
+// a local continuation direction must be able to change along its course.
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -386,6 +385,19 @@ Expected CylinderLine()
             [](const Point3& p) { return std::max(std::abs(p.Y), std::abs(p.Z + 1.0)); }};
 }
 
+/// Independent circle oracle for the turning valley: the radius is derived
+/// from its defining polynomial, not from any traced intersection.
+Expected QuarterCircle()
+{
+    const double radius = std::sqrt(41.0 / 64.0);
+    return {{Point3{radius, 0.0, 0.0}, Point3{0.0, radius, 0.0}},
+            [radius](const Point3& p) {
+                const double radial = std::abs(std::hypot(p.X, p.Y) - radius);
+                const double quadrant = std::max({0.0, -p.X, -p.Y});
+                return std::max({radial, quadrant, std::abs(p.Z)});
+            }};
+}
+
 /// One tangential branch between the two ends, certified within the pair
 /// tolerance on both surfaces, every sample on the curve within a few
 /// resolutions (the gap here is zero).
@@ -677,10 +689,38 @@ TEST_CASE("multi-patch tangencies outside the declared geometry fail closed",
         // past the ends.
         CheckRefused(WithKnots(Trough(), {0.5}, {0.5}), WithKnots(Flush(0.0), {0.5}, {0.5}));
     }
-    SECTION("a valley that turns along a parameter line of both surfaces")
+}
+
+/// A quarter-circle tangential valley requires switching the continuation
+/// direction: neither coordinate is a uniformly regular graph parameter
+/// on the entire arc, including its two axis endpoints. This is a positive
+/// regression promoted from the old explicit refusal (issue #384).
+TEST_CASE("a turning valley has one complete tangential quarter circle",
+          "[intersect][generic][tangent][multipatch][turning-valley]")
+{
+    CheckMoved(QuarterCircleValley(), Wide(0.0), QuarterCircle());
+}
+
+/// The same oracle must hold after refinement, chart reversal, exchange
+/// and dyadic motion. No extra branch or isolated point is permitted.
+TEST_CASE("turning valley answers survive equivalent representations",
+          "[intersect][generic][tangent][multipatch][turning-valley][metamorphic]")
+{
+    const auto valley = QuarterCircleValley();
+    const auto cover = Wide(0.0);
+    const auto expected = QuarterCircle();
+    SECTION("knots on both operands")
     {
-        // The quarter circle is a graph over neither parameter of either
-        // surface over the whole of it.
-        CheckRefused(QuarterCircleValley(), Wide(0.0));
+        CheckMoved(WithKnots(valley, {0.5}, {0.5}),
+                   WithKnots(cover, {WideAt(0.5)}, {WideAt(0.5)}), expected);
+    }
+    SECTION("reversal and transposition")
+    {
+        CheckMoved(Transposed(ReversedU(valley)), ReversedU(cover), expected);
+    }
+    SECTION("translation and positive dyadic scale")
+    {
+        CheckMoved(valley, cover, expected, {8.0, Point3{16.0, -32.0, 8.0}});
     }
 }
+
