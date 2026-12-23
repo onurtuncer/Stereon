@@ -75,6 +75,17 @@ d_v^2 S_vv. The section image is enclosed before evaluating a midpoint
 on incident Bezier pieces. The ordinary coordinate sections are the
 special cases d = (1,0) and d = (0,1).
 
+For adjacent steps with identical graph frame and affine section, retain
+both endpoint root enclosures and intersect their original section and
+cover domains. Require both root enclosures to lie in the common box.
+Form the unclipped Krawczyk image of this box; require strict inclusion
+in its interior and an outward-rounded infinity-norm contraction bound
+strictly below one. This proves existence and uniqueness in the same
+stationary system, identifying both endpoints without a proximity
+threshold. A failed common-frame interface rejects the step and the
+existing bounded halving retries it. The existing changing-frame path is
+unchanged; it does not obtain this new identity certificate.
+
 A unique root of this system alone is not a chart-transition certificate.
 Both incident traces must use a common graph frame and cross the same
 section exactly once, with certified cover projection, transverse

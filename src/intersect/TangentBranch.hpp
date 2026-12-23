@@ -359,16 +359,146 @@ struct ValleySection {
     });
 }
 
+/// The coordinate section b = along, also the interface of two steps.
+[[nodiscard]] ValleySection CoordinateSection(const Box2& box, const bool acrossU,
+                                               const double along)
+{
+    return {acrossU ? Point2{0.0, along} : Point2{along, 0.0},
+            acrossU ? Vec2{1.0, 0.0} : Vec2{0.0, 1.0}, AcrossOf(box, acrossU)};
+}
+
 /// The root of fact 3 on the original coordinate section b = along.
-/// Preserve its parameter and stationary equation while using the same
-/// affine-section root primitive intended for future chart transitions.
 [[nodiscard]] Isolated<3> ValleyRoot(const PiecePair& pp, const NodeFrame& f, const bool acrossU,
                                      const double along)
 {
-    const ValleySection section{acrossU ? Point2{0.0, along} : Point2{along, 0.0},
-                                acrossU ? Vec2{1.0, 0.0} : Vec2{0.0, 1.0},
-                                AcrossOf(pp.S.Box, acrossU)};
-    return SectionRoot(pp, f, section);
+    return SectionRoot(pp, f, CoordinateSection(pp.S.Box, acrossU, along));
+}
+
+/// An endpoint's stationary equation, original cover domain and root
+/// enclosure. A numerical seed alone is not a chart-interface certificate.
+struct ValleyEndpoint {
+    ValleySection Section;
+    Box2 Cover;
+    IntervalsN<3> Root;
+};
+
+/// A box of (section parameter, cover u, cover v) is contained in another.
+[[nodiscard]] bool SectionContains(const IntervalsN<3>& outer, const IntervalsN<3>& inner)
+{
+    for (std::size_t k = 0; k < outer.size(); ++k) {
+        if (inner[k].IsEmpty() || !Contains(outer[k], inner[k])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// Form a common parameter box only for identical affine section
+/// equations. Different origins or directions require an explicit change
+/// of variables or a separate certified bridge, not proximity of seeds.
+[[nodiscard]] std::optional<IntervalsN<3>> CommonSection(const ValleyEndpoint& a,
+                                                          const ValleyEndpoint& b)
+{
+    if (a.Section.Origin != b.Section.Origin || a.Section.Direction != b.Section.Direction) {
+        return std::nullopt;
+    }
+    const IntervalsN<3> box{Intersection(a.Section.Parameter, b.Section.Parameter),
+                            Intersection(a.Cover.X, b.Cover.X),
+                            Intersection(a.Cover.Y, b.Cover.Y)};
+    if (!SectionContains(box, a.Root) || !SectionContains(box, b.Root)) {
+        return std::nullopt;
+    }
+    return box;
+}
+
+/// Check the contraction with outward-rounded row sums. The strict
+/// comparison is on the upper enclosure of the infinity matrix norm.
+[[nodiscard]] bool SectionContracts(const IntervalMatrix<3>& rest)
+{
+    for (const auto& row : rest) {
+        Interval sum{0.0};
+        for (const Interval& entry : row) {
+            if (!entry.IsBounded() || entry.IsEmpty()) {
+                return false;
+            }
+            sum = sum + Interval{std::max(std::abs(entry.GetLower()), std::abs(entry.GetUpper()))};
+        }
+        if (!(sum.GetUpper() < 1.0)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// The unclipped Krawczyk image m - Y F(m) + (I - Y J)(X - m).
+/// Do not intersect it with X before testing strict inclusion: that
+/// would discard exactly the information needed to prove existence.
+[[nodiscard]] IntervalsN<3> SectionImageOf(const IntervalsN<3>& box,
+                                          const std::array<double, 3>& m,
+                                          const IntervalsN<3>& f,
+                                          const DoubleMatrix<3>& y,
+                                          const IntervalMatrix<3>& rest)
+{
+    IntervalsN<3> image{};
+    for (std::size_t r = 0; r < image.size(); ++r) {
+        image[r] = Interval{m[r]};
+        for (std::size_t k = 0; k < image.size(); ++k) {
+            image[r] = image[r] - Interval{y[r][k]} * f[k] +
+                       rest[r][k] * (box[k] - Interval{m[k]});
+        }
+    }
+    return image;
+}
+
+/// Strict inclusion establishes existence, rather than just a small
+/// possible-root box. Use the complete common box for the derivative
+/// enclosure; both incident root enclosures must lie in this box.
+[[nodiscard]] bool StrictSectionInclusion(const PiecePair& pp, const NodeFrame& frame,
+                                            const ValleySection& section,
+                                            const IntervalsN<3>& box)
+{
+    const auto j = SectionJacobian(pp, frame, section);
+    if (!BoundedMatrix<3>(j)) {
+        return false;
+    }
+    DoubleMatrix<3> middle{};
+    for (std::size_t k = 0; k < middle.size(); ++k) {
+        middle[k] = MidpointsOf<3>(j[k]);
+    }
+    const auto inverse = Inverted<3>(middle);
+    if (!inverse) {
+        return false;
+    }
+    const auto rest = ContractionOf<3>(*inverse, j).Matrix;
+    if (!SectionContracts(rest)) {
+        return false;
+    }
+    const auto m = MidpointsOf<3>(box);
+    const auto f = SectionResidual(pp, frame, section, m);
+    const auto image = SectionImageOf(box, m, f, *inverse, rest);
+    for (std::size_t k = 0; k < box.size(); ++k) {
+        if (!image[k].IsBounded() || image[k].IsEmpty() || !Inside(image[k], box[k])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// Both endpoints have the same stationary equation in the same graph
+/// frame and are enclosed in the common box. Strict Krawczyk inclusion
+/// gives existence and a contraction on the entire box gives uniqueness.
+/// No positional or parameter-distance tolerance is used to identify them.
+[[nodiscard]] bool SharedSectionRoot(const PiecePair& pp, const NodeFrame& frame,
+                                      const ValleyEndpoint& a, const ValleyEndpoint& b)
+{
+    const auto common = CommonSection(a, b);
+    if (!common) {
+        return false;
+    }
+    const ValleySection section{a.Section.Origin, a.Section.Direction, (*common)[0]};
+    const Box2 cover{(*common)[1], (*common)[2]};
+    return Contains(pp.S.Box, SectionImage(section, section.Parameter)) &&
+           Contains(pp.C.Box, cover) && StrictSectionInclusion(pp, frame, section, *common);
 }
 
 /// The root's box strictly inside the pair's: a across S's box, the foot
@@ -443,6 +573,7 @@ struct ValleyBox {
     Box2 OnC;
     std::array<Vec3, 2> Plane;
     ValleyPoint End;
+    ValleyEndpoint LastRoot;
 };
 
 /// A seed at a root, in the pair's own order (S, C); nothing when its
@@ -725,10 +856,24 @@ struct StepBoxes {
     return PiecePair{std::move(*small), std::move(*cover)};
 }
 
+/// An interface in a common graph frame must identify one stationary
+/// root. Keep the original changing-frame path for now: it has not been
+/// generalized to a common equation, so it is not a new transition proof.
+[[nodiscard]] bool StepInterface(const ValleyBox* previous, const PiecePair& pp,
+                                  const NodeFrame& frame, const std::array<Vec3, 2>& plane,
+                                  const ValleyEndpoint& first)
+{
+    if (previous == nullptr || previous->Plane != plane) {
+        return true;
+    }
+    return SharedSectionRoot(pp, frame, previous->LastRoot, first);
+}
+
 /// One step of a trace, from the valley's point `start` on b = along's
 /// lower end to its upper end: the box proved, or nothing.
 [[nodiscard]] std::optional<ValleyBox> ProvedStep(const ValleyTrace& t, const ValleyPoint& start,
-                                                  const Interval& along)
+                                                  const Interval& along,
+                                                  const ValleyBox* previous)
 {
     const std::optional<NodeFrame> frame = FrameAbout(NormalOnC(t, start.OnC));
     if (!frame) {
@@ -751,7 +896,14 @@ struct StepBoxes {
     if (!from || !to) {
         return std::nullopt;
     }
-    return ValleyBox{*from, *to, boxes->Wide.OnS, boxes->Wide.OnC, e, guesses->Last};
+    const ValleyEndpoint first{CoordinateSection(pp->S.Box, t.AcrossU, along.GetLower()),
+                               pp->C.Box, (*roots)[0]};
+    if (!StepInterface(previous, *pp, *frame, e, first)) {
+        return std::nullopt;
+    }
+    const ValleyEndpoint last{CoordinateSection(pp->S.Box, t.AcrossU, along.GetUpper()),
+                              pp->C.Box, (*roots)[1]};
+    return ValleyBox{*from, *to, boxes->Wide.OnS, boxes->Wide.OnC, e, guesses->Last, last};
 }
 
 /// The valley's point on S's edge b = b0, walked back from a point of it in
@@ -790,7 +942,8 @@ struct StepBoxes {
         }
         // No sliver at the end: a last step up to a quarter longer.
         const double to = at + 1.25 * step >= range.GetUpper() ? range.GetUpper() : at + step;
-        std::optional<ValleyBox> box = ProvedStep(t, p, Interval{at, to});
+        const ValleyBox* previous = boxes.empty() ? nullptr : &boxes.back();
+        std::optional<ValleyBox> box = ProvedStep(t, p, Interval{at, to}, previous);
         if (!box) {
             step *= 0.5;
             continue;
