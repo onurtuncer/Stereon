@@ -978,6 +978,17 @@ TEST_CASE("closest approach products: second-order Taylor decay and the transpos
         RC_PRE(jvp->GetStatus() == DerivativeStatus::Valid && jvp->GetConditioning() >= 0.05);
         const std::vector<double> jv(jvp->GetValues()->begin(), jvp->GetValues()->end());
         const std::vector<double> base = Layout(p.R);
+        // The distance |d| has a kink where the curves meet (ADR-0052), so
+        // its Taylor series about the base converges only for steps that
+        // move the gap d by less than its length, and its remainder, near
+        // h^2 |d'_perp|^2 / (2 |d|), falls as h^2 only well inside that
+        // radius. With h |d'| <= |d| / 4 at the coarse step the remainder's
+        // higher terms stay below a quarter of it, and |d|'s decay from h =
+        // 1e-3 to 1e-4 lies between about 85 and 115, far above the 30
+        // asserted. A step that nearly reaches the meeting, or crosses it so
+        // that the gap reverses, is that event, not the products' error.
+        const double gapRate = Norm({jv[8], jv[9], jv[10]});
+        RC_PRE(1e-3 * gapRate <= p.R.Distance / 4.0);
         const auto residual = [&](const double h) {
             const auto d = [&](const std::size_t k) { return h * seed[k] * references[k]; };
             const Curve a = MovedCurve(p.A, d, 0);
@@ -1087,6 +1098,89 @@ TEST_CASE("closest approach: a step that hands the minimum to another branch is 
     CHECK_FALSE(OnBranch(moved, followed));
     // On the base's own curves the same test finds the base's minimum.
     CHECK(OnBranch(base, Follow(a, Whole, b, turn, base)));
+}
+
+/// Pins the Taylor property's counterexample: a step that carries the gap
+/// through zero crosses the meeting, where the distance has no derivative.
+TEST_CASE("closest approach: a step across a meeting is no derivative's remainder",
+          "[intersect][closest-approach][regression]")
+{
+    // The Taylor property's counterexample under RapidCheck's seed
+    // 1797947512 (Windows gcc16-windows, PR #461, job 157678473173): a
+    // segment and a line 1.016e-4 apart, at a well conditioned interior
+    // minimum. Moving every bound value by -1e-4 of its reference moves the
+    // gap d by h d', |d'| = 1.69, past zero: the gap reverses, the moved
+    // distance is |d + h d'| = 6.8e-5 where the first order predicts
+    // -6.8e-5, and the residual is twice that, not O(h^2). The products are
+    // right; the step left the radius |d| / |d'| in which |d| is smooth.
+    const auto unit = [](const int theta, const int z) {
+        const double height = z / 16.0;
+        const double r = std::sqrt(1.0 - height * height);
+        return Vec3{r * std::cos(theta * tau / 64.0), r * std::sin(theta * tau / 64.0), height};
+    };
+    const Curve a{Line{Point3{1.5, -0.125, 1.5}, unit(44, 1)}};
+    const Curve b{Line{Point3{-0.75, -1.75, 1.0}, unit(22, -6)}};
+    const Interval domainA{0.875, 3.375};
+    const ClosestApproachResult base = Approach(a, domainA, b, Whole);
+    REQUIRE(base.Uniqueness == ApproachUniqueness::Unique);
+    REQUIRE_FALSE(base.Meets);
+    REQUIRE(base.EndA == ApproachEnd::Interior);
+    CHECK(std::abs(base.Distance - 1.01617e-4) <= 1e-9);
+
+    const std::array<double, 12> references{0.1, 0.1, 0.1, 0.1, 0.1, 0.5,
+                                            0.3, 0.1, 0.1, 0.1, 0.1, 0.1};
+    ParameterSet set;
+    std::vector<ParameterId> ids;
+    for (std::size_t k = 0; k < references.size(); ++k) {
+        ids.push_back(*set.Add("p" + std::to_string(k), ParameterQuantity::Length, references[k]));
+    }
+    auto next = ids.cbegin();
+    const auto [linesA, conicsA] = BindingsOf(a, next);
+    const auto [linesB, conicsB] = BindingsOf(b, next);
+    SensitivityContext sensitivity(std::move(set));
+    REQUIRE(sensitivity.SetSeed(std::vector<double>(references.size(), -1.0)).has_value());
+    const auto jvp = Stereon::ClosestApproachJvp(a, CurveBindings{linesA, conicsA}, b,
+                                                 CurveBindings{linesB, conicsB}, base, sensitivity);
+    REQUIRE(jvp.has_value());
+    REQUIRE(jvp->GetStatus() == DerivativeStatus::Valid);
+    CHECK(jvp->GetConditioning() >= 0.05);
+    const std::vector<double> jv(jvp->GetValues()->begin(), jvp->GetValues()->end());
+    const Vec3 gapRate{jv[8], jv[9], jv[10]};
+    CHECK(std::abs(Length(gapRate) - 1.69) <= 0.01);
+    // The distance's rate is the gap's along the gap: d . d' / |d|.
+    CHECK(std::abs(jv[11] - Dot(base.Gap, gapRate) / base.Distance) <= 1e-9);
+
+    const auto movedBy = [&](const double h) {
+        const auto step = [&](const std::size_t k) { return -h * references[k]; };
+        return Approach(MovedCurve(a, step, 0), domainA, MovedCurve(b, step, CountOf(a)), Whole);
+    };
+    // The step of 1e-4: the same regime on both sides, the gap reversed.
+    const double h = 1e-4;
+    const ClosestApproachResult across = movedBy(h);
+    REQUIRE(across.Uniqueness == ApproachUniqueness::Unique);
+    CHECK_FALSE(across.Meets);
+    CHECK(across.EndA == ApproachEnd::Interior);
+    CHECK(Dot(across.Gap, base.Gap) < 0.0);
+    // The gap itself follows its first order, and the distance is its length:
+    // the kink of |d| at zero, not the products, makes the residual.
+    const Vec3 predicted = base.Gap + h * gapRate;
+    CHECK(Length(across.Gap - predicted) <= 1e-7);
+    CHECK(std::abs(across.Distance - Length(predicted)) <= 1e-7);
+    CHECK(std::abs(across.Distance - (base.Distance + h * jv[11])) >= base.Distance);
+
+    // Steps well inside the radius, h |d'| <= |d| / 4, decay as h^2: all
+    // twelve values, as the property measures them (no angle here).
+    const std::vector<double> before = Layout(base);
+    const auto remainder = [&](const double step) {
+        const std::vector<double> after = Layout(movedBy(step));
+        std::vector<double> r(before.size());
+        for (std::size_t i = 0; i < before.size(); ++i) {
+            r[i] = after[i] - before[i] - step * jv[i];
+        }
+        return Norm(r);
+    };
+    REQUIRE(1e-5 * Length(gapRate) <= base.Distance / 4.0);
+    CHECK(remainder(1e-6) <= remainder(1e-5) / 30.0);
 }
 
 TEST_CASE("closest approach places the free parameter to rounding when the other rests on an end",
