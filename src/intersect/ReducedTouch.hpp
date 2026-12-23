@@ -451,12 +451,9 @@ void ReducedExtend(Bounds& hull, const Bounds& point)
 /// Publish only after independently enclosing the original patch point
 /// and the actual affine cover witness within the unchanged resolution.
 [[nodiscard]] std::optional<IntersectionPoint>
-ReducedWitness(const BSplineSurface& s, const BSplineSurface& plane, const Vec3& normal,
-               const Interval& root, const double tolerance, const Context& ctx)
+ReducedWitnessAt(const BSplineSurface& s, const BSplineSurface& plane, const Vec3& normal,
+                 const Interval& u, const Interval& v, const double tolerance, const Context& ctx)
 {
-    const bool acrossU = s.DegreeU == 2;
-    const Interval u = acrossU ? root : Interval{0.5};
-    const Interval v = acrossU ? Interval{0.5} : root;
     const auto box = ReducedPointBox(s, u, v);
     if (!box || !SeamFootInside(plane, *box)) {
         return std::nullopt;
@@ -471,6 +468,17 @@ ReducedWitness(const BSplineSurface& s, const BSplineSurface& plane, const Vec3&
     }
     const Point2 at{Midpoint(u), Midpoint(v)};
     return IntersectionPoint{point, at, foot, error};
+}
+
+/// Preserve the established rank-one and centered-quartic witness interface.
+[[nodiscard]] std::optional<IntersectionPoint>
+ReducedWitness(const BSplineSurface& s, const BSplineSurface& plane, const Vec3& normal,
+               const Interval& root, const double tolerance, const Context& ctx)
+{
+    const bool acrossU = s.DegreeU == 2;
+    const Interval u = acrossU ? root : Interval{0.5};
+    const Interval v = acrossU ? Interval{0.5} : root;
+    return ReducedWitnessAt(s, plane, normal, u, v, tolerance, ctx);
 }
 
 /// The full supported polynomial quadratic-quartic chart layout.
