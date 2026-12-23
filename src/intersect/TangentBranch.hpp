@@ -246,42 +246,129 @@ ValleyAt(const ValleyTrace& t, const std::array<Vec3, 2>& e, ValleyPoint p, cons
     return acrossU ? box.X : box.Y;
 }
 
-/// The root of fact 3 on the line b = along of S's box: Krawczyk's operator
-/// on e . (S - C) = 0, S_a . N_C = 0 in (a, u_C, v_C), the Jacobian
-/// enclosed over the hull of the pieces' jets and the system evaluated on
-/// the pieces holding each point. Across a knot line the system is
-/// continuous and C^1 on either side (TangentPieces.hpp), so the mean value
-/// inclusion the operator rests on holds with that hull.
+/// A transverse affine section in the source chart, s(a) = Origin + a Direction.
+/// Direction is a parameter-space vector, not a spatial normal. The section
+/// may be oblique, so two different continuation charts can use the same
+/// stationarity system on an overlap rather than comparing unrelated roots.
+struct ValleySection {
+    Point2 Origin;
+    Vec2 Direction;
+    Interval Parameter;
+};
+
+/// Enclose an affine coordinate. Keep the original axis-aligned section
+/// exact at domain boundaries, rather than inflating a fixed coordinate.
+[[nodiscard]] Interval SectionCoordinate(const double origin, const double direction,
+                                          const Interval& a)
+{
+    if (direction == 0.0) { // STEREON-LINT-ALLOW(epsilon): exact affine coefficient
+        return Interval{origin};
+    }
+    if (origin == 0.0 && direction == 1.0) { // STEREON-LINT-ALLOW(epsilon): exact identity
+        return a;
+    }
+    return Interval{origin} + Interval{direction} * a;
+}
+
+/// The complete image of a section interval in the source parameter chart.
+[[nodiscard]] Box2 SectionImage(const ValleySection& section, const Interval& a)
+{
+    return {SectionCoordinate(section.Origin.X, section.Direction.X, a),
+            SectionCoordinate(section.Origin.Y, section.Direction.Y, a)};
+}
+
+/// The first directional derivative S_d, keeping coordinate directions
+/// on the existing exact selection path.
+[[nodiscard]] Bounds SectionFirst(const Jet& s, const Vec2& d)
+{
+    if (d == Vec2{1.0, 0.0}) {
+        return s.Pu;
+    }
+    if (d == Vec2{0.0, 1.0}) {
+        return s.Pv;
+    }
+    return PlusOf(Times(s.Pu, Interval{d.X}), Times(s.Pv, Interval{d.Y}));
+}
+
+/// The second directional derivative S_dd, with all products enclosed.
+[[nodiscard]] Bounds SectionSecond(const Jet& s, const Vec2& d)
+{
+    if (d == Vec2{1.0, 0.0}) {
+        return s.Puu;
+    }
+    if (d == Vec2{0.0, 1.0}) {
+        return s.Pvv;
+    }
+    const Interval u{d.X};
+    const Interval v{d.Y};
+    return PlusOf(PlusOf(Times(s.Puu, Squared(u)), Times(s.Puv, Interval{2.0} * u * v)),
+                  Times(s.Pvv, Squared(v)));
+}
+
+/// The Jacobian of the section system in (a, u_C, v_C):
+/// e_i . (S - C) = 0 and S_d . (C_u x C_v) = 0.
+[[nodiscard]] IntervalMatrix<3> SectionJacobian(const PiecePair& pp, const NodeFrame& f,
+                                                 const ValleySection& section)
+{
+    const NormalJet n = NormalOf(pp.C.Over);
+    const Jet& c = pp.C.Over;
+    const Bounds sd = SectionFirst(pp.S.Over, section.Direction);
+    const Bounds sdd = SectionSecond(pp.S.Over, section.Direction);
+    return {{{DotOf(f.E1, sd), -DotOf(f.E1, c.Pu), -DotOf(f.E1, c.Pv)},
+             {DotOf(f.E2, sd), -DotOf(f.E2, c.Pu), -DotOf(f.E2, c.Pv)},
+             {DotOf(sdd, n.N), DotOf(sd, n.Nu), DotOf(sd, n.Nv)}}};
+}
+
+/// The section system at the Krawczyk midpoint. An oblique section's
+/// parameter coordinates need not be representable in binary64: enclose
+/// the affine map first and evaluate on every incident Bezier piece.
+[[nodiscard]] IntervalsN<3> SectionResidual(const PiecePair& pp, const NodeFrame& f,
+                                             const ValleySection& section,
+                                             const std::array<double, 3>& m)
+{
+    const Box2 uv = SectionImage(section, Interval{m[0]});
+    const auto at = JetOverBox(pp.S, uv.X, uv.Y);
+    const auto on = JetOverBox(pp.C, Interval{m[1]}, Interval{m[2]});
+    if (!at || !on) {
+        const Interval all = Interval::Everything();
+        return {all, all, all};
+    }
+    const Bounds r = MinusOf(at->P, on->P);
+    const Bounds sd = SectionFirst(*at, section.Direction);
+    return {DotOf(f.E1, r), DotOf(f.E2, r), DotOf(sd, CrossOf(on->Pu, on->Pv))};
+}
+
+/// Isolate the stationary point on a shared affine section. The full
+/// section must be inside the tiled source box; its Jacobian enclosure
+/// is valid across all the C^1 pieces, just as for the original coordinate
+/// section. This primitive proves a root of one system only: chart-switch
+/// callers must separately prove coverage, convexity, the height bound,
+/// and that both incident traces meet this same section.
+[[nodiscard]] Isolated<3> SectionRoot(const PiecePair& pp, const NodeFrame& f,
+                                       const ValleySection& section)
+{
+    if (section.Parameter.IsEmpty() || !section.Parameter.IsBounded() ||
+        section.Direction == Vec2{} ||
+        !Contains(pp.S.Box, SectionImage(section, section.Parameter))) {
+        return {};
+    }
+    const IntervalsN<3> box{section.Parameter, pp.C.Box.X, pp.C.Box.Y};
+    const IntervalMatrix<3> j = SectionJacobian(pp, f, section);
+    return Krawczyk<3>(box, j, [&](const std::array<double, 3>& m) {
+        return SectionResidual(pp, f, section, m);
+    });
+}
+
+/// The root of fact 3 on the original coordinate section b = along.
+/// Preserve its parameter and stationary equation while using the same
+/// affine-section root primitive intended for future chart transitions.
 [[nodiscard]] Isolated<3> ValleyRoot(const PiecePair& pp, const NodeFrame& f, const bool acrossU,
                                      const double along)
 {
-    const NormalJet n = NormalOf(pp.C.Over);
-    const Jet& jc = pp.C.Over;
-    const Bounds& sa = acrossU ? pp.S.Over.Pu : pp.S.Over.Pv;
-    const Bounds& saa = acrossU ? pp.S.Over.Puu : pp.S.Over.Pvv;
-    IntervalMatrix<3> j{};
-    j[0] = {DotOf(f.E1, sa), -DotOf(f.E1, jc.Pu), -DotOf(f.E1, jc.Pv)};
-    j[1] = {DotOf(f.E2, sa), -DotOf(f.E2, jc.Pu), -DotOf(f.E2, jc.Pv)};
-    j[2] = {DotOf(saa, n.N), DotOf(sa, n.Nu), DotOf(sa, n.Nv)};
-    const IntervalsN<3> box{AcrossOf(pp.S.Box, acrossU), pp.C.Box.X, pp.C.Box.Y};
-    return Krawczyk<3>(box, j, [&](const std::array<double, 3>& m) {
-        const Point2 uv = OnSmall(acrossU, m[0], along);
-        const BoxPiece* small = PieceAt(pp.S, uv);
-        const BoxPiece* cover = PieceAt(pp.C, Point2{m[1], m[2]});
-        const std::optional<Jet> at =
-            small != nullptr ? JetAt(small->P, small->Nets, Interval{uv.X}, Interval{uv.Y})
-                             : std::nullopt;
-        const std::optional<Jet> on =
-            cover != nullptr ? JetAt(cover->P, cover->Nets, Interval{m[1]}, Interval{m[2]})
-                             : std::nullopt;
-        if (!at || !on) {
-            const Interval all = Interval::Everything();
-            return IntervalsN<3>{all, all, all};
-        }
-        const Bounds r = MinusOf(at->P, on->P);
-        return IntervalsN<3>{DotOf(f.E1, r), DotOf(f.E2, r),
-                             DotOf(acrossU ? at->Pu : at->Pv, CrossOf(on->Pu, on->Pv))};
-    });
+    const ValleySection section{acrossU ? Point2{0.0, along} : Point2{along, 0.0},
+                                acrossU ? Vec2{1.0, 0.0} : Vec2{0.0, 1.0},
+                                AcrossOf(pp.S.Box, acrossU)};
+    return SectionRoot(pp, f, section);
 }
 
 /// The root's box strictly inside the pair's: a across S's box, the foot

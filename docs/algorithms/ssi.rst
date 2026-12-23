@@ -63,6 +63,28 @@ trimmed charts retain the previous solver.
 
 For two spline surfaces, bound pairs of Bézier patches and prove separation or a transverse direction. If a branch advances monotonically along that direction it must reach the patch boundary. Isolate the boundary roots, connect compatible endpoints, march in three dimensions and certify the resulting space curve and pcurves. Nodes require their own local proof. An undecided patch pair can prevent publication of the whole result, because publishing only the discovered branches would lose completeness. The procedures below include the edge, node, seam and chart-specific arguments used in the implementation.
 
+Turning-valley continuation (issue #384)
+-----------------------------------------
+
+A candidate chart-transition primitive uses a common affine section in the
+source parameter plane, s(a) = s0 + a d. On the section, isolate the root of
+the same three equations in (a, u_C, v_C): the two projected position
+differences and S_d dot (C_u cross C_v). Its interval Jacobian uses
+S_d = d_u S_u + d_v S_v and S_dd = d_u^2 S_uu + 2 d_u d_v S_uv +
+d_v^2 S_vv. The section image is enclosed before evaluating a midpoint
+on incident Bezier pieces. The ordinary coordinate sections are the
+special cases d = (1,0) and d = (0,1).
+
+A unique root of this system alone is not a chart-transition certificate.
+Both incident traces must use a common graph frame and cross the same
+section exactly once, with certified cover projection, transverse
+convexity, height bounds and branch identity. The search must retain every
+unsettled cell and publish no overlapping duplicate arcs. For a nonzero
+tolerance, distinct coordinate-stationarity curves cannot be declared
+identical just because their spatial samples are close. The affine-section
+primitive does not yet change the continuation direction, admit new seam
+layouts or alter the existing fail-closed exclusions.
+
 When the parametric–implicit trace of a spline against an analytic surface refuses at a tangency, the analytic surface is written as an interval rational Bézier chart and handed to the same search. Angular directions use exact rational quadratic arcs and lengths are normalised to the unit interval over the spline's box. The search marches against a nominal chart, but every published branch and touch is certified against the true analytic surface. Pcurves are mapped back to analytic parameters, and a piece that straddles the analytic seam refuses. Closed charts are retried from two other starting angles before the pair fails closed.
 
 For a quadratic Bézier strip linear along its rulings, the two spans incident
