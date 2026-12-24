@@ -1138,11 +1138,12 @@ TEST_CASE("higher-order SSI singular endpoints carry no usable derivative",
                                      : hi;
                 REQUIRE(Distance(Eval(branch.Curve3d, t), BowlBottom) <= branch.Bound);
                 const std::array<Stereon::BranchSample, 1> samples{{{i, t}}};
-                const auto jvp =
-                    Stereon::IntersectJvp(first, bindings, second, {}, *result, samples, sensitivity);
-                const auto vjp =
-                    Stereon::IntersectVjp(first, bindings, second, {}, *result, samples, sensitivity);
-                INFO("kind " << static_cast<int>(kind) << " swapped " << swapped << " branch " << i);
+                const auto jvp = Stereon::IntersectJvp(first, bindings, second, {}, *result,
+                                                       samples, sensitivity);
+                const auto vjp = Stereon::IntersectVjp(first, bindings, second, {}, *result,
+                                                       samples, sensitivity);
+                INFO("kind " << static_cast<int>(kind) << " swapped " << swapped << " branch "
+                             << i);
                 INFO(IntersectTest::ErrorText(jvp));
                 INFO(IntersectTest::ErrorText(vjp));
                 REQUIRE(jvp.has_value());
