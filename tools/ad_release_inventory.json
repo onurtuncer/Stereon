@@ -118,6 +118,13 @@
         "intersect: B-spline closest approach input outside what is proved",
         "intersect: a B-spline's closest approach agrees with an independent oracle"
       ]
+    },
+    {
+      "id": "higher_order_ssi_events",
+      "source": "tests/intersect/GenericSSITouchTests.cpp",
+      "tests": [
+        "intersect: higher-order SSI singular endpoints carry no usable derivative"
+      ]
     }
   ]
 }
