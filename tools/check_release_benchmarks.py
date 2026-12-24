@@ -218,10 +218,49 @@ def time_gate(row: br.Row | None, key: str) -> Gate:
     return gate
 
 
+def m_evidence(row: br.Row, raw: br.Row | None) -> str:
+    """Require explicit M schema and full-manifest evidence on every repetition.
+
+    M0 diagnostics are not M rows. Incomplete output remains MISSING rather
+    than allowing a speed pass or a waiver due to an incorrect comparator.
+    """
+    if raw is None:
+        return "original B2.3 manifest row missing"
+    for lib in br.LIBRARIES:
+        side = row.sides.get(lib)
+        original = raw.sides.get(lib)
+        if side is None or original is None:
+            return f"{lib}: paired M and raw manifest evidence required"
+        for name in (*br.M_EVIDENCE, *br.OCCT_CORRECTNESS, "cases"):
+            reason = invalid_counter(row, name, (lib,))
+            if reason:
+                return reason
+        reason = invalid_counter(raw, "cases", (lib,))
+        if reason:
+            return reason
+        counts = original.counters["cases"]
+        count = counts[0]
+        if count <= 0 or count != int(count) or any(v != count for v in counts):
+            return f"{lib}: invalid or inconsistent raw manifest count"
+        for name, wanted in (("m_schema", 1), ("cases", count),
+                             ("m_manifest_cases", count), ("m_qualified_cases", count)):
+            if any(v != wanted for v in side.counters[name]):
+                return f"{lib}: {name} does not establish full manifest qualification"
+        for name in br.M_EVIDENCE[3:]:
+            if any(v != 0 for v in side.counters[name]):
+                return f"{lib}: unresolved modelling obligation {name}"
+    if raw.sides["Stereon"].counter("cases") != raw.sides["OCCT"].counter("cases"):
+        return "raw manifests differ in case count"
+    return ""
+
+
 def b2_speed(gate: Gate, row: br.Row, ratio: float) -> Gate:
     """A B2 row's speed (owner's decision of 2026-12-06): gated at B2_SPEED_FLOOR only where
     OCCT is correct in the same run; reported where it is not; MISSING without OCCT's score."""
     wrong = br.occt_incorrect(row)
+    if row.key in br.M_ROWS and wrong is not None:
+        wrong = ", ".join(name for name in br.OCCT_CORRECTNESS
+                          if any(v != 0 for v in row.sides["OCCT"].counters[name]))
     if wrong is None:
         gate.note = "OCCT recorded no correctness score, so the speed gate cannot be decided"
         return gate
@@ -433,7 +472,20 @@ def check(results: dict, machine: dict[str, str], candidate: str | None,
                       "FAIL" if errors else "PASS",
                       note="; ".join(f"{e.get('name', '?')}: {e.get('error_message', 'benchmark error')}"
                                      for e in errors)))
-    gates += [time_gate(by_key.get(key), key) for key in required_time_keys()]
+    for key in required_time_keys():
+        row = by_key.get(key)
+        if key in br.M_ROWS and row is not None:
+            reason = m_evidence(row, by_key.get(br.M_ROWS[key]))
+            if reason:
+                gates.append(Gate(key, br.ROWS[key][0], br.ROWS[key][1], "MISSING", note=reason))
+                continue
+            # Stereon's own M output must be correct independently of OCCT.
+            if any(v != 0 for name in br.OCCT_CORRECTNESS
+                   for v in row.sides["Stereon"].counters[name]):
+                gates.append(Gate(key, br.ROWS[key][0], br.ROWS[key][1], "FAIL",
+                                  note="incorrect or unresolved Stereon modelling output"))
+                continue
+        gates.append(time_gate(row, key))
     # Report-only rows that ran are listed too, so the table shows them as not gating.
     gates += [time_gate(row, row.key) for row in rows
               if br.ROWS.get(row.key, ("", ""))[1] == "report"
@@ -496,10 +548,18 @@ def _speed_threshold(key: str) -> float:
     return br.MIN_RATIO.get(key, 1.0 if key in br.MUST_LEAD else PARITY_FLOOR)
 
 
+def _m_fixture() -> dict[str, float]:
+    return {name: 0.0 for name in (*br.M_EVIDENCE, *br.OCCT_CORRECTNESS)} | {
+        "m_schema": 1.0, "cases": 10.0, "m_manifest_cases": 10.0, "m_qualified_cases": 10.0}
+
+
 def _with_b2(results: dict, key: str, stereon_ns: float, occt_ns: float, **occt_scores: float) -> dict:
     """The run with one B2 row re-measured: Stereon correct, OCCT scored as given (zero by default)."""
     stereon = {name: 0.0 for name in ("missed", "spurious", "inexact", "unresolved", "max_deviation")}
     occt = {name: 0.0 for name in br.OCCT_CORRECTNESS} | occt_scores
+    if key in br.M_ROWS:
+        stereon = _m_fixture() | stereon
+        occt = _m_fixture() | occt
     kept = [e for e in results["benchmarks"] if not e["name"].startswith(f"{key}/")]
     reps = expected_repetitions(key)
     return {"benchmarks": kept + _series(f"{key}/Stereon", stereon_ns, reps, **stereon)
@@ -522,6 +582,9 @@ def _passing_run() -> dict:
         fit = {"fit_residual": 1e-12} if key in FIT_CHECKED else {}
         stereon = fit | gated.get(key, {})
         occt = fit | ({name: 0.0 for name in br.OCCT_CORRECTNESS} if key in br.B2_ROWS else {})
+        if key in br.M_ROWS:
+            stereon = _m_fixture() | stereon
+            occt = _m_fixture() | occt
         entries += _series(f"{key}/Stereon", 10.0, reps, **stereon)
         entries += _series(f"{key}/OCCT", 10.0 * threshold * 1.5, reps, **occt)
     for curve in br.DISPATCH_CURVES:
@@ -532,6 +595,11 @@ def _passing_run() -> dict:
             continue
         kind, bound = check
         stereon = bound * 0.5 * (1000.0 if kind == "ratio below" else 1.0)
+        if key.startswith("B2.3/"):
+            entries += _series(f"{key}/Stereon", 1.0, expected_repetitions(key),
+                               **{name: stereon, "cases": 10.0})
+            entries += _series(f"{key}/OCCT", 1.0, expected_repetitions(key), cases=10.0)
+            continue
         entries += _series(f"{key}/Stereon", 1.0, TOPOLOGY_REPETITIONS, **{name: stereon})
         if kind == "ratio below":
             entries += _series(f"{key}/OCCT", 1.0, TOPOLOGY_REPETITIONS, **{name: 1000.0})
@@ -581,7 +649,19 @@ def self_test() -> int:
         assert not released(gates)
 
         # B2 speed (owner, 2026-12-06): gated at 1/10 only where OCCT is correct in the same run.
-        row = "B2.3/AnalyticSSI/sphere-sphere"
+        row = "B2.M/SSI/sphere-sphere"
+        raw = br.M_ROWS[row]
+        assert _status(gates, raw) == "REPORTED"
+        # Neither a renamed M0 row nor a partial manifest may pass.
+        absent = {"benchmarks": [e for e in run["benchmarks"]
+                                 if not e["name"].startswith(f"{row}/")]}
+        assert _status(check(absent, machine, "abc", evidence), row) == "MISSING"
+        for field in ("m_schema", "m_qualified_cases", "m_missing_pcurves",
+                      "m_correspondence_failures", "m_domain_failures", "m_contact_failures",
+                      "m_coverage_failures", "m_conversion_failures", "m_range_failures"):
+            bad = {"benchmarks": [e | {field: -1.0} if e["name"].startswith(f"{row}/OCCT")
+                                  else e for e in run["benchmarks"]]}
+            assert _status(check(bad, machine, "abc", evidence), row) == "MISSING", field
         gates = check(_with_b2(run, row, 10.0, 1.0), machine, "abc", evidence)  # exactly 10x slower
         assert _status(gates, row) == "PASS" and released(gates)
         gates = check(_with_b2(run, row, 10.0, 0.99), machine, "abc", evidence)  # just past 10x
