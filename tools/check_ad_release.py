@@ -35,6 +35,7 @@ REQUIRED = (
 
 
 def inventory_names(path):
+    """Read the pinned cumulative family inventory, rejecting invalid membership."""
     data = json.loads(Path(path).read_text(encoding="utf-8"))
     if data.get("schema") != 1:
         raise ValueError("unsupported AD inventory schema")
@@ -48,6 +49,7 @@ def inventory_names(path):
 
 
 def discovery_names(path):
+    """Read the complete candidate CTest discovery, rejecting duplicate names."""
     data = json.loads(Path(path).read_text(encoding="utf-8"))
     names = [test["name"] for test in data["tests"]]
     if not names or len(names) != len(set(names)):
