@@ -156,6 +156,7 @@ platform qualification, derivative performance or owner sign-off.
    tests/intersect/PlaneCylinderTests.cpp
    tests/intersect/PlaneEllipsoidTests.cpp
    tests/intersect/PlanePlaneTests.cpp
+   tests/intersect/SensitivityMatrixTests.cpp
    tests/intersect/SkewOrderTests.cpp
    tests/intersect/SplineAnalyticTangencyTests.cpp
    tests/intersect/SplineAnalyticTests.cpp

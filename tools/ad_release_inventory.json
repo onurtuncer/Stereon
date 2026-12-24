@@ -125,6 +125,26 @@
       "tests": [
         "intersect: higher-order SSI singular endpoints carry no usable derivative"
       ]
+    },
+    {
+      "id": "family_matrix",
+      "source": "tests/intersect/SensitivityMatrixTests.cpp",
+      "tests": [
+        "intersect: sensitivity matrix: a line against every surface type",
+        "intersect: sensitivity matrix: a circle against every surface type",
+        "intersect: sensitivity matrix: an ellipse against every surface type",
+        "intersect: sensitivity matrix: a hyperbola against every surface type",
+        "intersect: sensitivity matrix: a parabola against every surface type",
+        "intersect: sensitivity matrix: a B-spline curve against every surface type",
+        "intersect: sensitivity matrix: a plane's branches with every surface type",
+        "intersect: sensitivity matrix: a sphere's branches with every surface type",
+        "intersect: sensitivity matrix: a cylinder's branches with every surface type",
+        "intersect: sensitivity matrix: a cone's branches with every surface type",
+        "intersect: sensitivity matrix: a torus's branches with every surface type",
+        "intersect: sensitivity matrix: an ellipsoid's branches with every surface type",
+        "intersect: sensitivity matrix: a B-spline surface's branches with every surface type",
+        "intersect: sensitivity matrix: the unbounded line of two whole planes has no derivative"
+      ]
     }
   ]
 }
