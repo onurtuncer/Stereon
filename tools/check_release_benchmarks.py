@@ -549,6 +549,7 @@ def _speed_threshold(key: str) -> float:
 
 
 def _m_fixture() -> dict[str, float]:
+    """Synthetic complete modelling evidence for checker self-tests only."""
     return {name: 0.0 for name in (*br.M_EVIDENCE, *br.OCCT_CORRECTNESS)} | {
         "m_schema": 1.0, "cases": 10.0, "m_manifest_cases": 10.0, "m_qualified_cases": 10.0}
 
