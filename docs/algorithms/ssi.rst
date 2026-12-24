@@ -83,7 +83,17 @@ in its interior and an outward-rounded infinity-norm contraction bound
 strictly below one. This proves existence and uniqueness in the same
 stationary system, identifying both endpoints without a proximity
 threshold. A failed common-frame interface rejects the step and the
-existing bounded halving retries it.
+existing bounded halving retries it, unless the following independent
+uniqueness proof succeeds. Both endpoint roots have already been isolated
+by their respective step certificates. For identical section equations,
+take the convex hull of their root enclosures, including cover parameters,
+and require it to lie inside the current wide tiled pair. Enclose the
+Jacobian on the entire hull using the incident pieces, and prove the
+outward-rounded infinity norm of I - Y J strictly below one. If two roots
+were distinct, the mean-value identity along their connecting segment
+would contradict that contraction. This proves identity without requiring
+another existence proof in the intersection of the original step domains.
+It does not apply to different frames or different stationary equations.
 
 For a change of graph frame along the same coordinate section, the two
 stationary equations need not have identical roots. Take the hull of
