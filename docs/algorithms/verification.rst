@@ -162,6 +162,7 @@ platform qualification, derivative performance or owner sign-off.
    tests/intersect/SplineClosestApproachTests.cpp
    tests/intersect/SplineCurvePairTests.cpp
    tests/intersect/SplineJointLinearizationTests.cpp
+   tests/intersect/SplineSplitPointTests.cpp
    tests/intersect/SplineSurfaceTests.cpp
    tests/intersect/SsiCorpusGateTests.cpp
    tests/intersect/SurfaceCorpusTests.cpp

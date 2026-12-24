@@ -1104,7 +1104,14 @@ every piece ends in one of four ways:
 - **a crossing**, when the derivative's coefficients have one strict sign,
   so that there is at most one root, a simple one: ``Decided`` when
   :math:`g` has strictly opposite signs at the piece's ends, the root then
-  bisected to rounding, undecided when an end value straddles zero;
+  bisected to rounding, undecided when an end value straddles zero. Two
+  such pieces of one segment that share that end are read together: when
+  their slopes have the same strict sign and :math:`g` has strict,
+  opposite signs at their outer ends, :math:`g` is strictly monotone
+  across both and has exactly one simple root there, ``Decided``, between
+  the last points proved to have those signs (``PairedAcrossSplits``,
+  issue #478). Where the halving happens to cut then does not decide
+  whether a simple crossing is found;
 - **a touch**, ``Tangential`` and undecided, when :math:`g` is proved
   strictly convex or concave and the piece holding its extremum is within
   rounding of it: a tangency, a near miss or two crossings within rounding.
@@ -1128,8 +1135,9 @@ parameters, where the normal vanishes. Every point then lies on both
 geometries to the rounding of its coordinates.
 
 A curve 3·2⁻⁴⁰ off a
-plane is apart; a root that lands on a piece's end, a knot or a dyadic
-parameter, is seen from both sides and reported once, undecided; a root
+plane is apart; a root that lands on a knot, or on a piece's end where
+the pieces on its two sides are not both proved monotone the same way, is
+seen from both sides and reported once, undecided; a root
 whose bracket reaches past the requested domain is kept, clamped into it,
 rather than dropped on its rounded parameter. A curve whose every pole lies
 exactly in the plane is an overlap, its pcurve the spline of the projected
