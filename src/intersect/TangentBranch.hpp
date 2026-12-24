@@ -1249,11 +1249,19 @@ ProveLeg(const ValleyTrace& t, const ValleyPoint& at, const double cut, const bo
     const Point2& uv = seed.OnA; // ValleyBox seeds are in source/cover order.
     const ValleyPoint guess{t.AcrossU ? uv.Y : uv.X, t.AcrossU ? uv.X : uv.Y, seed.OnB};
     const Interval domain = AcrossRange(t);
-    const double offset = std::ldexp(Width(domain), -28);
-    const double cut = guess.Along + (lower ? offset : -offset);
     const ValleyTrace next{t.S, t.C, domain, t.SmallIsA, !t.AcrossU, t.Tolerance, t.Join};
-    auto leg = ProveLeg(next, guess, cut, lower);
-    return leg && ProvedSwitch(first, *leg) ? std::move(leg) : std::nullopt;
+    // A single fixed offset can be too small to enclose both roots or
+    // too large for the join corridor. These are guesses only: every
+    // candidate still has to pass the identical interval switch proof.
+    for (const int exponent : {-28, -32, -24}) {
+        const double offset = std::ldexp(Width(domain), exponent);
+        const double cut = guess.Along + (lower ? offset : -offset);
+        auto leg = ProveLeg(next, guess, cut, lower);
+        if (leg && ProvedSwitch(first, *leg)) {
+            return leg;
+        }
+    }
+    return std::nullopt;
 }
 
 /// A bounded fallback for an open valley with one direction change.
@@ -1267,19 +1275,25 @@ ProveLeg(const ValleyTrace& t, const ValleyPoint& at, const double cut, const bo
         t.C.Of.Searched != t.C.Of.Domain) {
         return false;
     }
-    const double cut = Midpoint(AcrossOf(t.S.Of.Searched, !t.AcrossU));
-    for (const bool firstLower : {true, false}) {
-        auto first = ProveLeg(t, at, cut, firstLower);
-        if (!first) {
-            continue;
-        }
-        for (const bool secondLower : {true, false}) {
-            auto second = SwitchedLeg(*first, secondLower);
-            if (second) {
-                RecordValley(first->Trace, std::move(first->Boxes), found);
-                RecordValley(second->Trace, std::move(second->Boxes), found);
-                found.Tangent = std::array{t.SmallIsA, t.AcrossU};
-                return true;
+    const Interval domain = AcrossOf(t.S.Of.Searched, !t.AcrossU);
+    // A chart's midpoint need not lie in a regular overlap with the
+    // other chart. Try bounded dyadic alternatives without changing any
+    // acceptance test, settlement region, or numerical tolerance.
+    for (const double fraction : {0.5, 0.375, 0.625}) {
+        const double cut = std::lerp(domain.GetLower(), domain.GetUpper(), fraction);
+        for (const bool firstLower : {true, false}) {
+            auto first = ProveLeg(t, at, cut, firstLower);
+            if (!first) {
+                continue;
+            }
+            for (const bool secondLower : {true, false}) {
+                auto second = SwitchedLeg(*first, secondLower);
+                if (second) {
+                    RecordValley(first->Trace, std::move(first->Boxes), found);
+                    RecordValley(second->Trace, std::move(second->Boxes), found);
+                    found.Tangent = std::array{t.SmallIsA, t.AcrossU};
+                    return true;
+                }
             }
         }
     }

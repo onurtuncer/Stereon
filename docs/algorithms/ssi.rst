@@ -99,8 +99,8 @@ not equality of stationary roots. No additional search cells are marked
 settled by the corridor. Failure causes bounded step halving or refusal.
 The first bounded direction-switch fallback tries two full-domain legs
 on the same source surface, with opposite coordinate directions and
-an interior midpoint cut on the first leg. Each leg uses the existing
-step certificates. The second leg is guessed with a small dyadic overlap.
+an interior dyadic cut on the first leg (midpoint, then three-eighths or five-eighths). Each leg uses the existing
+step certificates. The second leg is guessed with a small dyadic overlap, with bounded alternative offsets if the first guess fails.
 Both root enclosures must lie in the other leg's settled wide region.
 Outside the innermost second-leg arc, the narrow strip or monotonicity
 and endpoint enclosures must place every arc beyond the first cut.

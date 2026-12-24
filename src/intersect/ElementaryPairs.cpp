@@ -1111,8 +1111,10 @@ struct CircleSide {
     return {&e, &erased, &box, fitted, fitted ? CirclePcurve{} : PcurveOf(e, circle, axis)};
 }
 
-/// Where the side's pcurve leaves its chart: a seam crossing of either kind.
-void AddSeamCuts(const CircleSide& side, const Circle& circle, std::vector<double>& cuts)
+/// Where the side's pcurve leaves its chart: a seam crossing of either
+/// kind, or a pass through a pole of a fitted side's chart.
+void AddSeamCuts(const CircleSide& side, const Circle& circle, const Context& ctx,
+                 std::vector<double>& cuts)
 {
     if (!side.Fitted) {
         if (const std::optional<double> t = SeamOf(side.Line)) {
@@ -1120,7 +1122,11 @@ void AddSeamCuts(const CircleSide& side, const Circle& circle, std::vector<doubl
         }
         return;
     }
-    for (const double t : OvalSeamCrossings(OvalChartOf(*side.Geometry), OvalOf(circle))) {
+    const OvalChart chart = OvalChartOf(*side.Geometry);
+    for (const double t : OvalSeamCrossings(chart, OvalOf(circle))) {
+        cuts.push_back(t);
+    }
+    for (const double t : OvalPoleCrossings(chart, OvalOf(circle), PoleReach(ctx))) {
         cuts.push_back(t);
     }
 }
@@ -1193,7 +1199,7 @@ private:
     }
     STEREON_TRY(CertifiedOvalFit fit,
                 FitCertifiedOvalPcurve(OvalChartOf(*side.Geometry), OvalOf(circle), Curve(circle),
-                                       *side.Erased, piece, ctx, "Intersect"));
+                                       *side.Erased, piece, ctx, "Intersect", PoleReach(ctx)));
     return CircleSideCurve{std::move(fit), circle, *side.Erased, piece};
 }
 
@@ -1231,17 +1237,19 @@ private:
     return ClipPcurveToBox(curve, span, *side.Box, ctx, "Intersect");
 }
 
-/// The circle cut at every seam of both charts, into pieces of [0, 2 pi].
+/// The circle cut at every seam and pole of both charts, into pieces of
+/// [0, 2 pi].
 [[nodiscard]] std::vector<Interval> FittedPieces(const CircleSide& a, const CircleSide& b,
-                                                 const Circle& circle, const bool splitAtAntipode)
+                                                 const Circle& circle, const bool splitAtAntipode,
+                                                 const Context& ctx)
 {
     STEREON_PROFILE_SCOPE("SSI: split at chart seams");
     std::vector<double> cuts{0.0, CirclePeriod};
     if (splitAtAntipode) {
         cuts.push_back(Pi);
     }
-    AddSeamCuts(a, circle, cuts);
-    AddSeamCuts(b, circle, cuts);
+    AddSeamCuts(a, circle, ctx, cuts);
+    AddSeamCuts(b, circle, ctx, cuts);
     std::ranges::sort(cuts);
     std::vector<Interval> pieces;
     for (std::size_t i = 1; i < cuts.size(); ++i) {
@@ -1259,7 +1267,7 @@ private:
                                             bool splitAtAntipode, const Context& ctx)
 {
     STEREON_PROFILE_SCOPE("SSI: fitted circle pieces");
-    for (const Interval& piece : FittedPieces(a, b, circle, splitAtAntipode)) {
+    for (const Interval& piece : FittedPieces(a, b, circle, splitAtAntipode, ctx)) {
         STEREON_TRY(const CircleSideCurve curveA, ([&] {
                         STEREON_PROFILE_SCOPE("SSI: pcurve A");
                         return SideCurve(a, circle, piece, ctx);

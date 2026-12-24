@@ -293,9 +293,9 @@
       "id": "PR-238",
       "source": "https://github.com/onurtuncer/Stereon/pull/238",
       "state": "verified",
-      "fixture": "tests/intersect/PlaneEllipsoidTests.cpp#a plane made through a pole and rounded off it fails closed, as on the sphere",
-      "direct": "tests/intersect/PlaneEllipsoidTests.cpp#a plane made through a pole and rounded off it fails closed, as on the sphere",
-      "metamorphic": "tests/intersect/MetamorphicRegressionTests.cpp#MR PR-238 rounded pole plane fails closed on ellipsoid and sphere",
+      "fixture": "tests/intersect/PlaneEllipsoidTests.cpp#a plane made through a pole and rounded off it fails closed on the ellipsoid, answers",
+      "direct": "tests/intersect/PlaneEllipsoidTests.cpp#a plane made through a pole and rounded off it fails closed on the ellipsoid, answers",
+      "metamorphic": "tests/intersect/MetamorphicRegressionTests.cpp#MR PR-238 rounded pole plane fails closed on the ellipsoid, answers on the sphere",
       "oracle": "docs/planning/intersection-metamorphic-triage.md#### PR-238",
       "replay": "docs/planning/intersection-metamorphic-triage.md#For PR-207 and PR-238 the replay is the campaign",
       "relations": [

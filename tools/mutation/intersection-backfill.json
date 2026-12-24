@@ -132,14 +132,14 @@
       "id": "PR-238",
       "critical": true,
       "operator": "historical fault reintroduction",
-      "contract": "ADR-0053: rounded pole plane fails closed on ellipsoid and sphere",
+      "contract": "ADR-0053: rounded pole plane fails closed on the ellipsoid, answers on the sphere",
       "file": "src/intersect/PlaneEllipsoid.cpp",
       "find": "        if (!std::isfinite(s.Rate.X) || !std::isfinite(s.Rate.Y)) {",
       "replace": "        if (false && (!std::isfinite(s.Rate.X) || !std::isfinite(s.Rate.Y))) {",
       "site": "statement",
       "target": "stereon_intersect_tests",
-      "tests": "^intersect:\\ MR\\ PR\\-238\\ rounded\\ pole\\ plane\\ fails\\ closed\\ on\\ ellipsoid\\ and\\ sphere$",
-      "diagnostic": "intersect: MR PR-238 rounded pole plane fails closed on ellipsoid and sphere",
+      "tests": "^intersect:\\ MR\\ PR\\-238\\ rounded\\ pole\\ plane\\ fails\\ closed\\ on\\ the\\ ellipsoid,\\ answers\\ on\\ the\\ sphere$",
+      "diagnostic": "intersect: MR PR-238 rounded pole plane fails closed on the ellipsoid, answers on the sphere",
       "repair_commit": "721c41b86ccb1cbf1103e265e568dd8eb77e889b"
     },
     {
