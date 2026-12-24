@@ -307,16 +307,22 @@ struct ValleySection {
 
 /// The Jacobian of the section system in (a, u_C, v_C):
 /// e_i . (S - C) = 0 and S_d . (C_u x C_v) = 0.
-[[nodiscard]] IntervalMatrix<3> SectionJacobian(const PiecePair& pp, const NodeFrame& f,
-                                                 const ValleySection& section)
+[[nodiscard]] IntervalMatrix<3> SectionJacobianOf(const Jet& s, const Jet& c, const NodeFrame& f,
+                                                   const ValleySection& section)
 {
-    const NormalJet n = NormalOf(pp.C.Over);
-    const Jet& c = pp.C.Over;
-    const Bounds sd = SectionFirst(pp.S.Over, section.Direction);
-    const Bounds sdd = SectionSecond(pp.S.Over, section.Direction);
+    const NormalJet n = NormalOf(c);
+    const Bounds sd = SectionFirst(s, section.Direction);
+    const Bounds sdd = SectionSecond(s, section.Direction);
     return {{{DotOf(f.E1, sd), -DotOf(f.E1, c.Pu), -DotOf(f.E1, c.Pv)},
              {DotOf(f.E2, sd), -DotOf(f.E2, c.Pu), -DotOf(f.E2, c.Pv)},
              {DotOf(sdd, n.N), DotOf(sd, n.Nu), DotOf(sd, n.Nv)}}};
+}
+
+/// Enclose the section Jacobian over the entire tiled pair.
+[[nodiscard]] IntervalMatrix<3> SectionJacobian(const PiecePair& pp, const NodeFrame& f,
+                                                const ValleySection& section)
+{
+    return SectionJacobianOf(pp.S.Over, pp.C.Over, f, section);
 }
 
 /// The section system at the Krawczyk midpoint. An oblique section's
@@ -499,6 +505,41 @@ struct ValleyEndpoint {
     const Box2 cover{(*common)[1], (*common)[2]};
     return Contains(pp.S.Box, SectionImage(section, section.Parameter)) &&
            Contains(pp.C.Box, cover) && StrictSectionInclusion(pp, frame, section, *common);
+}
+
+/// Both endpoint roots already exist by RootsAtEnds. If their equations
+/// are identical, it suffices to prove injectivity on the convex hull of
+/// their root boxes, not existence again in the intersection of the
+/// original step domains. Enclose the Jacobian on that entire hull.
+[[nodiscard]] bool SameSectionRootOnHull(const PiecePair& pp, const NodeFrame& frame,
+                                         const ValleyEndpoint& a, const ValleyEndpoint& b)
+{
+    if (a.Section.Origin != b.Section.Origin || a.Section.Direction != b.Section.Direction) {
+        return false;
+    }
+    const ValleySection section{a.Section.Origin, a.Section.Direction, Hull(a.Root[0], b.Root[0])};
+    const Box2 source = SectionImage(section, section.Parameter);
+    const Box2 cover{Hull(a.Root[1], b.Root[1]), Hull(a.Root[2], b.Root[2])};
+    if (!Contains(pp.S.Box, source) || !Contains(pp.C.Box, cover)) {
+        return false;
+    }
+    const auto s = JetOverBox(pp.S, source.X, source.Y);
+    const auto c = JetOverBox(pp.C, cover.X, cover.Y);
+    if (!s || !c) {
+        return false;
+    }
+    const auto j = SectionJacobianOf(*s, *c, frame, section);
+    if (!BoundedMatrix<3>(j)) {
+        return false;
+    }
+    DoubleMatrix<3> middle{};
+    for (std::size_t k = 0; k < middle.size(); ++k) {
+        middle[k] = MidpointsOf<3>(j[k]);
+    }
+    const auto inverse = Inverted<3>(middle);
+    // If F(x) = F(y) = 0, the enclosed mean-value identity gives
+    // x-y = (I-YJ_bar)(x-y). A strict contraction forces x=y.
+    return inverse && SectionContracts(ContractionOf<3>(*inverse, j).Matrix);
 }
 
 /// The root's box strictly inside the pair's: a across S's box, the foot
@@ -902,14 +943,16 @@ struct StepBoxes {
 /// resolution-sized corridor inside the pair tolerance. The latter is a
 /// connection of tolerant representatives, never exact root identity.
 [[nodiscard]] bool StepInterface(const ValleyTrace& t, const ValleyBox* previous,
-                                  const PiecePair& pp, const NodeFrame& frame,
-                                  const std::array<Vec3, 2>& plane, const ValleyEndpoint& first)
+                                  const PiecePair& pp, const PiecePair& wide,
+                                  const NodeFrame& frame, const std::array<Vec3, 2>& plane,
+                                  const ValleyEndpoint& first)
 {
     if (previous == nullptr) {
         return true;
     }
     if (previous->Plane == plane) {
-        return SharedSectionRoot(pp, frame, previous->LastRoot, first);
+        return SharedSectionRoot(pp, frame, previous->LastRoot, first) ||
+               SameSectionRootOnHull(wide, frame, previous->LastRoot, first);
     }
     return SectionCorridor(pp, previous->LastRoot, first, t.Tolerance, t.Join);
 }
@@ -943,7 +986,7 @@ struct StepBoxes {
     }
     const ValleyEndpoint first{CoordinateSection(pp->S.Box, t.AcrossU, along.GetLower()),
                                pp->C.Box, roots[0]};
-    if (!StepInterface(t, previous, *pp, *frame, e, first)) {
+    if (!StepInterface(t, previous, *pp, *wide, *frame, e, first)) {
         return std::nullopt;
     }
     const ValleyEndpoint last{CoordinateSection(pp->S.Box, t.AcrossU, along.GetUpper()),
