@@ -9,6 +9,8 @@ Names below are from the native CTest registration at v0.2.
 """
 
 import argparse
+import json
+from pathlib import Path
 import sys
 import xml.etree.ElementTree as ET
 
@@ -32,12 +34,42 @@ REQUIRED = (
 )
 
 
-def failures(root):
+def inventory_names(path):
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    if data.get("schema") != 1:
+        raise ValueError("unsupported AD inventory schema")
+    families = data["families"]
+    if not families or len({f["id"] for f in families}) != len(families):
+        raise ValueError("empty or duplicate AD family")
+    names = [name for family in families for name in family["tests"]]
+    if any(not family["tests"] for family in families) or len(names) != len(set(names)):
+        raise ValueError("empty family or duplicate AD test")
+    return set(names)
+
+
+def discovery_names(path):
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    names = [test["name"] for test in data["tests"]]
+    if not names or len(names) != len(set(names)):
+        raise ValueError("empty or duplicate CTest discovery")
+    return set(names)
+
+
+def failures(root, inventory=(), discovered=None):
     cases = {}
     for case in root.iter("testcase"):
         cases.setdefault(case.get("name", ""), []).append(case)
     problems = []
-    mandatory = set(REQUIRED) | {name for name in cases if name.startswith("ad: ")}
+    mandatory = set(REQUIRED) | set(inventory) | {name for name in cases if name.startswith("ad: ")}
+    if discovered is not None:
+        mandatory |= {name for name in discovered if name.startswith("ad: ")}
+        for name in sorted(set(discovered) - cases.keys()):
+            problems.append(f"{name}: discovered but absent from JUnit")
+        for name in sorted(cases.keys() - set(discovered)):
+            problems.append(f"{name}: JUnit test absent from discovery")
+        for name in sorted(set(discovered) - mandatory):
+            if len(cases.get(name, [])) > 1:
+                problems.append(f"{name}: duplicate JUnit result")
     for name in sorted(mandatory):
         matches = cases.get(name, [])
         if len(matches) != 1:
@@ -69,23 +101,41 @@ def self_test():
     extra = ET.SubElement(root, "testcase", name="ad: new case")
     ET.SubElement(extra, "failure")
     assert failures(root)
+    root.remove(extra)
+    discovered = set(REQUIRED) | {"ad: discovered only"}
+    assert failures(root, discovered=discovered)
+    ET.SubElement(root, "testcase", name="ad: discovered only", status="run")
+    assert not failures(root, discovered=discovered)
+    assert failures(root, inventory={"intersect: missing family test"})
+    extra = ET.SubElement(root, "testcase", name="ordinary: not discovered")
+    assert failures(root, discovered=discovered)
+    root.remove(extra)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("junit", nargs="?")
     parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--inventory", type=Path)
+    parser.add_argument("--discovery", type=Path)
     args = parser.parse_args()
     if args.self_test:
         self_test()
         return 0
     if not args.junit:
         parser.error("CTest JUnit XML required")
-    problems = failures(ET.parse(args.junit).getroot())
+    if (args.inventory is None) != (args.discovery is None):
+        parser.error("--inventory and --discovery must be supplied together")
+    inventory = inventory_names(args.inventory) if args.inventory else set()
+    discovered = discovery_names(args.discovery) if args.discovery else None
+    problems = failures(ET.parse(args.junit).getroot(), inventory, discovered)
     if problems:
         print("\n".join(problems), file=sys.stderr)
         return 1
     print(f"ADR-0063 automated minimum: {len(REQUIRED)} named cases and all registered AD cases passed")
+    if discovered is not None:
+        print(f"Cumulative inventory: {len(inventory)} named intersection cases; "
+              f"{len(discovered)} discovered native cases accounted for.")
     print("Full supported-domain, platform, performance and owner qualification remains separate.")
     return 0
 
