@@ -1,0 +1,952 @@
+{
+ "benchmarks": {
+  "ADR-0004/Compact/Stereon/10000": {
+   "ns": 4463877.829113952,
+   "repetitions": 5,
+   "spread": 0.02639197184258988
+  },
+  "ADR-0005/EditSequence/Stereon/10000": {
+   "ns": 228677434.33334908,
+   "repetitions": 5,
+   "spread": 0.0056190313240031455
+  },
+  "ADR-0018/ValidateGeometric/Stereon/10000": {
+   "ns": 22996128.33333337,
+   "repetitions": 5,
+   "spread": 0.04091471629604448
+  },
+  "ADR-0018/ValidateStructural/Stereon/10000": {
+   "ns": 2246183.7019230793,
+   "repetitions": 5,
+   "spread": 0.010424885690898122
+  },
+  "ArenaEditHistory<1024>": {
+   "ns": 12000.231460481744,
+   "repetitions": 5,
+   "spread": 0.010288305278000192
+  },
+  "ArenaEditHistory<128>": {
+   "ns": 79932.1465116289,
+   "repetitions": 5,
+   "spread": 0.015024678053244237
+  },
+  "ArenaEditHistory<256>": {
+   "ns": 40533.929712642705,
+   "repetitions": 5,
+   "spread": 0.0043912920139912185
+  },
+  "ArenaIndexRead<1024>": {
+   "ns": 1.1427397844408842,
+   "repetitions": 5,
+   "spread": 0.007864529031985484
+  },
+  "ArenaIndexRead<128>": {
+   "ns": 1.1300966956522074,
+   "repetitions": 5,
+   "spread": 0.010984005860472735
+  },
+  "ArenaIndexRead<256>": {
+   "ns": 1.1456852785018123,
+   "repetitions": 5,
+   "spread": 0.020023951612734913
+  },
+  "ArenaIteratorRead<1024>": {
+   "ns": 1.1799459797979779,
+   "repetitions": 5,
+   "spread": 0.04434927535171771
+  },
+  "ArenaIteratorRead<128>": {
+   "ns": 1.1316970096774435,
+   "repetitions": 5,
+   "spread": 0.015465540954498565
+  },
+  "ArenaIteratorRead<256>": {
+   "ns": 1.123083060702882,
+   "repetitions": 5,
+   "spread": 0.014810050578311593
+  },
+  "ArenaLocalEdits<1024>": {
+   "ns": 2326.638021682308,
+   "repetitions": 5,
+   "spread": 3.058093378344489
+  },
+  "ArenaLocalEdits<128>": {
+   "ns": 995.2356139630484,
+   "repetitions": 5,
+   "spread": 0.03528759807219094
+  },
+  "ArenaLocalEdits<256>": {
+   "ns": 802.5261472494627,
+   "repetitions": 5,
+   "spread": 0.07802211934561071
+  },
+  "ArenaPageSpanRead<1024>": {
+   "ns": 1.0911468074533948,
+   "repetitions": 5,
+   "spread": 0.0077715658397020625
+  },
+  "ArenaPageSpanRead<128>": {
+   "ns": 1.1041531692788962,
+   "repetitions": 5,
+   "spread": 0.006830711759616686
+  },
+  "ArenaPageSpanRead<256>": {
+   "ns": 1.0964906541470503,
+   "repetitions": 5,
+   "spread": 0.004525247889759667
+  },
+  "ArenaPushBack<1024>": {
+   "ns": 3.1828971269832773,
+   "repetitions": 5,
+   "spread": 2.1488752043862367
+  },
+  "ArenaPushBack<128>": {
+   "ns": 3.666956329114535,
+   "repetitions": 5,
+   "spread": 1.4085741132183849
+  },
+  "ArenaPushBack<256>": {
+   "ns": 3.3435897451923324,
+   "repetitions": 5,
+   "spread": 0.008088603331955619
+  },
+  "ArenaRandomRead<1024>": {
+   "ns": 3.174898078204017,
+   "repetitions": 5,
+   "spread": 0.007087500477692231
+  },
+  "ArenaRandomRead<128>": {
+   "ns": 3.3803955924237044,
+   "repetitions": 5,
+   "spread": 0.004141258759435362
+  },
+  "ArenaRandomRead<256>": {
+   "ns": 3.3695044862272905,
+   "repetitions": 5,
+   "spread": 0.013911080411185404
+  },
+  "ArenaSnapshot<1024>": {
+   "ns": 9509.23656657616,
+   "repetitions": 5,
+   "spread": 0.7286933564639583
+  },
+  "ArenaSnapshot<128>": {
+   "ns": 76325.48570044612,
+   "repetitions": 5,
+   "spread": 0.124607959926209
+  },
+  "ArenaSnapshot<256>": {
+   "ns": 38333.19613637159,
+   "repetitions": 5,
+   "spread": 0.0030984057270900135
+  },
+  "B0.3/EdgesOfVertices/Stereon/10000": {
+   "ns": 623317.2878787725,
+   "repetitions": 5,
+   "spread": 0.0017437750480993092
+  },
+  "B0.3/FacesOfEdges/Stereon/10000": {
+   "ns": 627663.761601537,
+   "repetitions": 5,
+   "spread": 0.017133110485117772
+  },
+  "B0.3/SheetBuild/Stereon/10000": {
+   "ns": 7043838.089999781,
+   "repetitions": 5,
+   "spread": 0.005720729165667005
+  },
+  "B0.4/BytesPerFace/Stereon/10000": {
+   "ns": 5.5155857755238475,
+   "repetitions": 5,
+   "spread": 0.005173323262116826
+  },
+  "B0.4/HeapPerFace/Stereon/10000": {
+   "ns": 6797555.113207465,
+   "repetitions": 5,
+   "spread": 0.03264524455643691
+  },
+  "B0.5/DeleteFace/Stereon/10000": {
+   "ns": 2314283.6204620423,
+   "repetitions": 5,
+   "spread": 0.007915075408711936
+  },
+  "B0.5/ReplaceSurface/Stereon/10000": {
+   "ns": 2272805.3022510544,
+   "repetitions": 5,
+   "spread": 0.015210136311182471
+  },
+  "B0.5/SplitEdge/Stereon/10000": {
+   "ns": 2274156.7752443133,
+   "repetitions": 5,
+   "spread": 0.02227162752798864
+  },
+  "B0.5/SplitFace/Stereon/10000": {
+   "ns": 2281190.0977199418,
+   "repetitions": 5,
+   "spread": 0.007324736890794973
+  },
+  "B2.1/CurveCurve/conics/Stereon": {
+   "ns": 211234.67364906313,
+   "repetitions": 5,
+   "spread": 0.003347298819694477
+  },
+  "B2.1/CurveCurve/splines/Stereon": {
+   "ns": 31216166.912429664,
+   "repetitions": 5,
+   "spread": 0.003041373130989209
+  },
+  "B2.1/CurveSurface/line-nurbs-cylinder/Stereon": {
+   "ns": 250120.37002843228,
+   "repetitions": 5,
+   "spread": 0.03579983411444513
+  },
+  "B2.1/CurveSurface/line-nurbs-sphere/Stereon": {
+   "ns": 1046569.8109376476,
+   "repetitions": 5,
+   "spread": 0.0170364545929793
+  },
+  "B2.2/SSI/curved-cone-cone/Stereon": {
+   "ns": 11858.357756877194,
+   "repetitions": 5,
+   "spread": 0.018324217103878198
+  },
+  "B2.2/SSI/curved-cone-ellipsoid/Stereon": {
+   "ns": 183547463.53333363,
+   "repetitions": 5,
+   "spread": 0.004762881399558832
+  },
+  "B2.2/SSI/curved-cone-torus/Stereon": {
+   "ns": 8466.349346046143,
+   "repetitions": 5,
+   "spread": 0.005937989816329373
+  },
+  "B2.2/SSI/curved-cylinder-cone/Stereon": {
+   "ns": 91126673.33333333,
+   "repetitions": 5,
+   "spread": 0.021314177117505655
+  },
+  "B2.2/SSI/curved-cylinder-ellipsoid/Stereon": {
+   "ns": 193765909.16666645,
+   "repetitions": 5,
+   "spread": 0.005852978803848142
+  },
+  "B2.2/SSI/curved-cylinder-torus/Stereon": {
+   "ns": 18387056.466667674,
+   "repetitions": 5,
+   "spread": 0.03176760244673153
+  },
+  "B2.2/SSI/curved-ellipsoid-ellipsoid/Stereon": {
+   "ns": 38507878.041666605,
+   "repetitions": 5,
+   "spread": 0.0017696447416529822
+  },
+  "B2.2/SSI/curved-plane-cone/Stereon": {
+   "ns": 81383.58519295052,
+   "repetitions": 5,
+   "spread": 0.0021942566872768412
+  },
+  "B2.2/SSI/curved-plane-ellipsoid/Stereon": {
+   "ns": 10362889.812501663,
+   "repetitions": 5,
+   "spread": 0.005839121419643549
+  },
+  "B2.2/SSI/curved-plane-torus/Stereon": {
+   "ns": 12698483.500001125,
+   "repetitions": 5,
+   "spread": 0.0031113295273491213
+  },
+  "B2.2/SSI/curved-sphere-cone/Stereon": {
+   "ns": 74190753.12499976,
+   "repetitions": 5,
+   "spread": 0.03170642601563273
+  },
+  "B2.2/SSI/curved-sphere-ellipsoid/Stereon": {
+   "ns": 28411588.763889186,
+   "repetitions": 5,
+   "spread": 0.0021074797231384634
+  },
+  "B2.2/SSI/curved-sphere-torus/Stereon": {
+   "ns": 12263257.871795874,
+   "repetitions": 5,
+   "spread": 0.03876063849399963
+  },
+  "B2.2/SSI/curved-torus-ellipsoid/Stereon": {
+   "ns": 17881.79145582991,
+   "repetitions": 5,
+   "spread": 0.03272540442640777
+  },
+  "B2.2/SSI/curved-torus-torus/Stereon": {
+   "ns": 9085.698395331976,
+   "repetitions": 5,
+   "spread": 0.0051879930429220384
+  },
+  "B2.2/SSI/nurbs-bump-plane/Stereon": {
+   "ns": 349765781.99999154,
+   "repetitions": 5,
+   "spread": 0.00365818041435337
+  },
+  "B2.2/SSI/nurbs-cylinder-cylinder/Stereon": {
+   "ns": 457148754.50001574,
+   "repetitions": 5,
+   "spread": 0.0458286483201651
+  },
+  "B2.2/SSI/nurbs-cylinder-plane/Stereon": {
+   "ns": 290055053.33333933,
+   "repetitions": 5,
+   "spread": 0.033354973861108035
+  },
+  "B2.2/SSI/nurbs-plane-plane/Stereon": {
+   "ns": 64927.60107765936,
+   "repetitions": 5,
+   "spread": 0.004215952749169139
+  },
+  "B2.2/SSI/nurbs-saddle-plane/Stereon": {
+   "ns": 109240067.58332895,
+   "repetitions": 5,
+   "spread": 0.01225054624743834
+  },
+  "B2.2/SSI/nurbs-sphere-plane/Stereon": {
+   "ns": 1936953859.7777781,
+   "repetitions": 5,
+   "spread": 0.024750976833597903
+  },
+  "B2.3/AnalyticSSI/cylinder-cylinder/Stereon": {
+   "ns": 3308.4299502410518,
+   "repetitions": 5,
+   "spread": 0.022780666831128296
+  },
+  "B2.3/AnalyticSSI/cylinder-plane/Stereon": {
+   "ns": 8268.366655540658,
+   "repetitions": 5,
+   "spread": 0.0581239676401313
+  },
+  "B2.3/AnalyticSSI/cylinder-sphere/Stereon": {
+   "ns": 12240.244884384338,
+   "repetitions": 5,
+   "spread": 0.028205523184930456
+  },
+  "B2.3/AnalyticSSI/plane-plane/Stereon": {
+   "ns": 2122.700690125224,
+   "repetitions": 5,
+   "spread": 0.029548437804385836
+  },
+  "B2.3/AnalyticSSI/plane-sphere/Stereon": {
+   "ns": 1933.5928681630237,
+   "repetitions": 5,
+   "spread": 0.007776341532244648
+  },
+  "B2.3/AnalyticSSI/sphere-sphere/Stereon": {
+   "ns": 1036166.2600000313,
+   "repetitions": 5,
+   "spread": 0.024418169760055747
+  },
+  "Batch/CurveD0/cubic-rational/EvalAll": {
+   "ns": 13.940377873259042,
+   "repetitions": 5,
+   "spread": 0.03530172866566914
+  },
+  "Batch/CurveD0/cubic-rational/EvalAllFast": {
+   "ns": 4.175789074778643,
+   "repetitions": 5,
+   "spread": 0.04813024315162204
+  },
+  "Batch/CurveD0/cubic-rational/EvalAllFastPrepared": {
+   "ns": 3.1438132569563186,
+   "repetitions": 5,
+   "spread": 0.019564664160520877
+  },
+  "Batch/CurveD0/cubic-rational/PointByPoint": {
+   "ns": 22.81186077595723,
+   "repetitions": 5,
+   "spread": 0.006895846355169422
+  },
+  "Batch/CurveD0/cubic/EvalAll": {
+   "ns": 12.595241754262927,
+   "repetitions": 5,
+   "spread": 0.02734618615368698
+  },
+  "Batch/CurveD0/cubic/EvalAllFast": {
+   "ns": 3.502787636172156,
+   "repetitions": 5,
+   "spread": 0.030533278190243724
+  },
+  "Batch/CurveD0/cubic/EvalAllFastPrepared": {
+   "ns": 2.32423780049759,
+   "repetitions": 5,
+   "spread": 0.014291652215313049
+  },
+  "Batch/CurveD0/cubic/PointByPoint": {
+   "ns": 17.63964082470128,
+   "repetitions": 5,
+   "spread": 0.0043209456450313925
+  },
+  "Batch/SurfaceGrid/256/bicubic-rational/EvalGrid": {
+   "ns": 11.886884141634342,
+   "repetitions": 5,
+   "spread": 0.013025280054991128
+  },
+  "Batch/SurfaceGrid/256/bicubic-rational/PointByPoint": {
+   "ns": 45.8432837592168,
+   "repetitions": 5,
+   "spread": 0.015364902605723688
+  },
+  "Batch/SurfaceGrid/256/bicubic/EvalGrid": {
+   "ns": 9.181527645316853,
+   "repetitions": 5,
+   "spread": 0.01795451873014094
+  },
+  "Batch/SurfaceGrid/256/bicubic/PointByPoint": {
+   "ns": 39.46593117801933,
+   "repetitions": 5,
+   "spread": 0.006726830579862966
+  },
+  "Boolean/GridOverlapUnion/serial/iterations:1/real_time": {
+   "ns": 763057934.0000168,
+   "repetitions": 5,
+   "spread": 0.005987983082773932
+  },
+  "Broad/Pairs/10000x10000-disjoint/all-pairs/iterations:1": {
+   "ns": 161317096.00000477,
+   "repetitions": 5,
+   "spread": 0.007536448585714122
+  },
+  "Broad/Pairs/10000x10000-disjoint/hierarchy": {
+   "ns": 3930179.2178765777,
+   "repetitions": 5,
+   "spread": 0.004948639241962596
+  },
+  "Broad/Pairs/1000x1000-overlapping/all-pairs": {
+   "ns": 4994432.697841024,
+   "repetitions": 5,
+   "spread": 0.00393296913372338
+  },
+  "Broad/Pairs/1000x1000-overlapping/hierarchy": {
+   "ns": 8013554.237498965,
+   "repetitions": 5,
+   "spread": 0.025409182550693462
+  },
+  "CopySurfaceWrapper<Cone, 128>": {
+   "ns": 4.6958601648280425,
+   "repetitions": 5,
+   "spread": 0.0018440733441504023
+  },
+  "CopySurfaceWrapper<Cone, 96>": {
+   "ns": 15.121678602238498,
+   "repetitions": 5,
+   "spread": 0.0102764123208785
+  },
+  "CopySurfaceWrapper<Cylinder, 128>": {
+   "ns": 4.962721039998996,
+   "repetitions": 5,
+   "spread": 0.012110918489381485
+  },
+  "CopySurfaceWrapper<Cylinder, 96>": {
+   "ns": 4.421512616927223,
+   "repetitions": 5,
+   "spread": 0.022602413987292715
+  },
+  "CopySurfaceWrapper<Torus, 128>": {
+   "ns": 4.678853684217684,
+   "repetitions": 5,
+   "spread": 0.02352331799616798
+  },
+  "CopySurfaceWrapper<Torus, 96>": {
+   "ns": 15.110600950750092,
+   "repetitions": 5,
+   "spread": 0.007098833950154231
+  },
+  "CopyWrapper<Circle, 128>": {
+   "ns": 4.706098672891673,
+   "repetitions": 5,
+   "spread": 0.012148341756419035
+  },
+  "CopyWrapper<Circle, 64>": {
+   "ns": 14.821484649620254,
+   "repetitions": 5,
+   "spread": 0.741037051396831
+  },
+  "CopyWrapper<Circle, 96>": {
+   "ns": 3.9052497661744217,
+   "repetitions": 5,
+   "spread": 0.01311541377626947
+  },
+  "CopyWrapper<Line, 128>": {
+   "ns": 4.203585475433369,
+   "repetitions": 5,
+   "spread": 0.006285205610687138
+  },
+  "CopyWrapper<Line, 64>": {
+   "ns": 3.9368792862641606,
+   "repetitions": 5,
+   "spread": 0.01290210260087177
+  },
+  "CopyWrapper<Line, 96>": {
+   "ns": 3.6572180926193423,
+   "repetitions": 5,
+   "spread": 0.0157811609048732
+  },
+  "Direct/BSpline": {
+   "ns": 17.521974257172253,
+   "repetitions": 5,
+   "spread": 0.0245569870687063
+  },
+  "Direct/Circle": {
+   "ns": 8.139243189201235,
+   "repetitions": 5,
+   "spread": 0.0032770392430578675
+  },
+  "Direct/Ellipse": {
+   "ns": 10.938412755849466,
+   "repetitions": 5,
+   "spread": 0.007210110879495806
+  },
+  "Direct/Line": {
+   "ns": 0.5226440965475787,
+   "repetitions": 5,
+   "spread": 0.0074543367714514416
+  },
+  "DirectScalar/BSpline": {
+   "ns": 16.503839713215537,
+   "repetitions": 5,
+   "spread": 0.005466284710788838
+  },
+  "DirectScalar/Circle": {
+   "ns": 12.07185801705441,
+   "repetitions": 5,
+   "spread": 0.004853863132087027
+  },
+  "DirectScalar/Line": {
+   "ns": 0.6535152482971958,
+   "repetitions": 5,
+   "spread": 0.00427769581751213
+  },
+  "Erased/BSpline": {
+   "ns": 17.98198577726651,
+   "repetitions": 5,
+   "spread": 0.0031566393474175333
+  },
+  "Erased/Circle": {
+   "ns": 10.029605525837784,
+   "repetitions": 5,
+   "spread": 0.019788812845798805
+  },
+  "Erased/Ellipse": {
+   "ns": 12.509389492267822,
+   "repetitions": 5,
+   "spread": 0.003189711169890505
+  },
+  "Erased/Line": {
+   "ns": 2.0987477185702663,
+   "repetitions": 5,
+   "spread": 0.014019410103540384
+  },
+  "HotPath/BasisFunctions/1": {
+   "ns": 5.077993917639788,
+   "repetitions": 5,
+   "spread": 0.0072085488682206164
+  },
+  "HotPath/BasisFunctions/2": {
+   "ns": 5.573774018728383,
+   "repetitions": 5,
+   "spread": 0.01420187549775237
+  },
+  "HotPath/BasisFunctions/3": {
+   "ns": 7.575076877222923,
+   "repetitions": 5,
+   "spread": 0.008893957836804309
+  },
+  "HotPath/BasisFunctions/5": {
+   "ns": 19.09345506889065,
+   "repetitions": 5,
+   "spread": 0.016992977135151473
+  },
+  "HotPath/BasisFunctions/7": {
+   "ns": 38.45172225454768,
+   "repetitions": 5,
+   "spread": 0.006923025610067934
+  },
+  "HotPath/BezierSegments/cubic-24": {
+   "ns": 2885.564177261932,
+   "repetitions": 5,
+   "spread": 0.09944255525286357
+  },
+  "HotPath/CurveEval/1": {
+   "ns": 9.338743288468205,
+   "repetitions": 5,
+   "spread": 0.013918677012628692
+  },
+  "HotPath/CurveEval/2": {
+   "ns": 15.408652989419247,
+   "repetitions": 5,
+   "spread": 0.00742635908008594
+  },
+  "HotPath/CurveEval/3": {
+   "ns": 16.808568406679004,
+   "repetitions": 5,
+   "spread": 0.004400705822366411
+  },
+  "HotPath/CurveEval/5": {
+   "ns": 31.4749424573846,
+   "repetitions": 5,
+   "spread": 0.009480605704526
+  },
+  "HotPath/CurveEval/7": {
+   "ns": 51.75001893425945,
+   "repetitions": 5,
+   "spread": 0.006974528665545522
+  },
+  "HotPath/CurveEval/rational/3": {
+   "ns": 21.56098762553599,
+   "repetitions": 5,
+   "spread": 0.010715227109004999
+  },
+  "HotPath/CurveKnotInsertion": {
+   "ns": 190.8449176200129,
+   "repetitions": 5,
+   "spread": 0.0198986056630213
+  },
+  "HotPath/CurveProjection/rational-cubic": {
+   "ns": 5405.145609899187,
+   "repetitions": 5,
+   "spread": 0.0160609162303486
+  },
+  "HotPath/DegreeElevation/3to5": {
+   "ns": 10966.873082287302,
+   "repetitions": 5,
+   "spread": 0.02420744936164811
+  },
+  "HotPath/EvalGrid/256/bicubic": {
+   "ns": 9.058810559517301,
+   "repetitions": 5,
+   "spread": 0.0022181232585886668
+  },
+  "HotPath/EvalGrid/256/bicubic-rational": {
+   "ns": 11.752452745657815,
+   "repetitions": 5,
+   "spread": 0.0060913790082128974
+  },
+  "HotPath/Intersect/CylinderCylinder/parallel": {
+   "ns": 2917.555453193617,
+   "repetitions": 5,
+   "spread": 0.03872001550276038
+  },
+  "HotPath/Intersect/CylinderCylinder/skew-crossing": {
+   "ns": 7740871.923077135,
+   "repetitions": 5,
+   "spread": 0.0022404140533950753
+  },
+  "HotPath/Intersect/CylinderCylinder/skew-tangent": {
+   "ns": 12130695.293103402,
+   "repetitions": 5,
+   "spread": 0.030304502814763042
+  },
+  "HotPath/Intersect/PlaneCylinder/circle": {
+   "ns": 5142.071025608274,
+   "repetitions": 5,
+   "spread": 0.04817145858291023
+  },
+  "HotPath/Intersect/PlaneCylinder/ellipse": {
+   "ns": 758280.4869848134,
+   "repetitions": 5,
+   "spread": 0.0038523554195666024
+  },
+  "HotPath/Intersect/PlanePlane": {
+   "ns": 1521.0942256037845,
+   "repetitions": 5,
+   "spread": 0.036147498629700375
+  },
+  "HotPath/Intersect/SplinePair/apart": {
+   "ns": 33702.80059272034,
+   "repetitions": 5,
+   "spread": 0.022443302668714075
+  },
+  "HotPath/Intersect/SplinePair/crossing": {
+   "ns": 1132737.0810372834,
+   "repetitions": 5,
+   "spread": 0.02670397711480553
+  },
+  "HotPath/RayMeets/cylinder": {
+   "ns": 1134.712608669673,
+   "repetitions": 5,
+   "spread": 0.022357752275820084
+  },
+  "HotPath/RayMeets/plane": {
+   "ns": 441.4571113247407,
+   "repetitions": 5,
+   "spread": 0.010427737362131205
+  },
+  "HotPath/SurfaceEval/bicubic": {
+   "ns": 40.59988134153512,
+   "repetitions": 5,
+   "spread": 0.010699740787565033
+  },
+  "HotPath/SurfaceEval/bicubic-rational": {
+   "ns": 46.65875623002473,
+   "repetitions": 5,
+   "spread": 0.01104527002522195
+  },
+  "HotPath/SurfaceKnotInsertion/U": {
+   "ns": 511.23304757875803,
+   "repetitions": 5,
+   "spread": 0.012498647600252316
+  },
+  "InCircleExactStage": {
+   "ns": 1662.8568655160723,
+   "repetitions": 5,
+   "spread": 0.005924333334787176
+  },
+  "InCircleNaive": {
+   "ns": 7.027681827118584,
+   "repetitions": 5,
+   "spread": 0.03540594118000635
+  },
+  "InCircleNearlyCocircular": {
+   "ns": 2627.8206863399046,
+   "repetitions": 5,
+   "spread": 0.02057087541850068
+  },
+  "InCircleRandom": {
+   "ns": 9.117299821735296,
+   "repetitions": 5,
+   "spread": 0.02536157382544875
+  },
+  "InSphereExactStage": {
+   "ns": 13927.459757485938,
+   "repetitions": 5,
+   "spread": 0.005896799763596074
+  },
+  "InSphereNaive": {
+   "ns": 12.917228891566776,
+   "repetitions": 5,
+   "spread": 0.040819819903668085
+  },
+  "InSphereNearlyCospherical": {
+   "ns": 19698.39599609384,
+   "repetitions": 5,
+   "spread": 0.022875596008821362
+  },
+  "InSphereRandom": {
+   "ns": 19.885645284841463,
+   "repetitions": 5,
+   "spread": 0.019174685917856756
+  },
+  "M0/NativePcurves/cylinder-sphere/Stereon": {
+   "ns": 12247.745041484377,
+   "repetitions": 5,
+   "spread": 0.026983234799835207
+  },
+  "M0/NativePcurves/plane-sphere/Stereon": {
+   "ns": 1917.722319878695,
+   "repetitions": 5,
+   "spread": 0.012040625884116614
+  },
+  "M0/NativePcurves/sphere-sphere/Stereon": {
+   "ns": 1033256.63818189,
+   "repetitions": 5,
+   "spread": 0.0026073448397096856
+  },
+  "M10/Control/serial/iterations:1/real_time": {
+   "ns": 9441444236.000004,
+   "repetitions": 5,
+   "spread": 0.03209120156054057
+  },
+  "M10/Control/threads:4/iterations:1/real_time": {
+   "ns": 307134.99995727034,
+   "repetitions": 5,
+   "spread": 4.177771990235915
+  },
+  "M10/DrilledSlabCut/serial/iterations:1/real_time": {
+   "ns": 2672938504.000058,
+   "repetitions": 5,
+   "spread": 0.0154218482536361
+  },
+  "M10/DrilledSlabCut/threads:4/iterations:1/real_time": {
+   "ns": 134840914.00005126,
+   "repetitions": 5,
+   "spread": 0.01873396527121151
+  },
+  "Orient2DExactStage": {
+   "ns": 146.71852335896546,
+   "repetitions": 5,
+   "spread": 0.022399507216577595
+  },
+  "Orient2DNaive": {
+   "ns": 4.688347441992252,
+   "repetitions": 5,
+   "spread": 0.0421726398843787
+  },
+  "Orient2DNearlyCollinear": {
+   "ns": 42.286713071179754,
+   "repetitions": 5,
+   "spread": 0.006767447203780198
+  },
+  "Orient2DRandom": {
+   "ns": 5.761161696178479,
+   "repetitions": 5,
+   "spread": 0.04900852696539723
+  },
+  "Orient3DExactStage": {
+   "ns": 1090.7011014499312,
+   "repetitions": 5,
+   "spread": 0.006199650859234822
+  },
+  "Orient3DNaive": {
+   "ns": 7.348493588515635,
+   "repetitions": 5,
+   "spread": 0.017326936560546694
+  },
+  "Orient3DNearlyCoplanar": {
+   "ns": 249.40819527250417,
+   "repetitions": 5,
+   "spread": 0.005790617381158337
+  },
+  "Orient3DRandom": {
+   "ns": 12.303793587790878,
+   "repetitions": 5,
+   "spread": 0.021559858405679557
+  },
+  "ScalarSum/65536": {
+   "ns": 0.5195953391330077,
+   "repetitions": 5,
+   "spread": 0.003359606336840293
+  },
+  "SimdSum/65536": {
+   "ns": 0.2594990805280056,
+   "repetitions": 5,
+   "spread": 0.026983569827211114
+  },
+  "SurfaceD2/Curvatures": {
+   "ns": 303.8207726444769,
+   "repetitions": 5,
+   "spread": 0.020566897645204186
+  },
+  "SurfaceD2/Curvatures-rational": {
+   "ns": 323.73286038919116,
+   "repetitions": 5,
+   "spread": 0.009763358953083116
+  },
+  "SurfaceD2/D0": {
+   "ns": 40.98224158839391,
+   "repetitions": 5,
+   "spread": 0.020280728496204006
+  },
+  "SurfaceD2/D0-rational": {
+   "ns": 45.47420833316,
+   "repetitions": 5,
+   "spread": 0.019026496188675076
+  },
+  "SurfaceD2/Spans": {
+   "ns": 6.317720882463572,
+   "repetitions": 5,
+   "spread": 0.00313951107354634
+  },
+  "SurfaceD2/SpansAndTriangles": {
+   "ns": 33.075564283286994,
+   "repetitions": 5,
+   "spread": 0.02145882361827729
+  },
+  "SurfaceD2/Square11": {
+   "ns": 172.04473748393733,
+   "repetitions": 5,
+   "spread": 0.014014864864827108
+  },
+  "SurfaceD2/Square22": {
+   "ns": 270.1148610062103,
+   "repetitions": 5,
+   "spread": 0.007582540358545284
+  },
+  "SurfaceD2/Square22-rational": {
+   "ns": 308.69620922945626,
+   "repetitions": 5,
+   "spread": 0.047147332868875146
+  },
+  "SurfaceD2/Total2": {
+   "ns": 239.67125639579757,
+   "repetitions": 5,
+   "spread": 0.004188209629311673
+  },
+  "SurfaceD2/Total2-rational": {
+   "ns": 256.08865970462875,
+   "repetitions": 5,
+   "spread": 0.019812216281951216
+  },
+  "VectorLocalEdits": {
+   "ns": 22545.028419354792,
+   "repetitions": 5,
+   "spread": 0.041899351242606755
+  },
+  "VectorPushBack": {
+   "ns": 1.5952702882881167,
+   "repetitions": 5,
+   "spread": 0.017909827554460904
+  },
+  "VectorRandomRead": {
+   "ns": 4.178121885912536,
+   "repetitions": 5,
+   "spread": 0.005576096729830096
+  },
+  "VectorRead": {
+   "ns": 1.0879157934782568,
+   "repetitions": 5,
+   "spread": 0.0015117087289015388
+  },
+  "VectorSnapshot": {
+   "ns": 2226151.207236957,
+   "repetitions": 5,
+   "spread": 0.05914760391847273
+  },
+  "Visit/BSpline": {
+   "ns": 17.453021106686517,
+   "repetitions": 5,
+   "spread": 0.005511299944876678
+  },
+  "Visit/Circle": {
+   "ns": 8.424553518220527,
+   "repetitions": 5,
+   "spread": 0.011221558555972382
+  },
+  "Visit/Ellipse": {
+   "ns": 11.150580005110523,
+   "repetitions": 5,
+   "spread": 0.008682734315070127
+  },
+  "Visit/Line": {
+   "ns": 0.5210734640444764,
+   "repetitions": 5,
+   "spread": 0.0028506588603165943
+  },
+  "VisitCopy/BSpline": {
+   "ns": 17.66918461990832,
+   "repetitions": 5,
+   "spread": 0.0037699792138485605
+  },
+  "VisitPerCall/BSpline": {
+   "ns": 18.432073583222255,
+   "repetitions": 5,
+   "spread": 0.01583468026223895
+  },
+  "VisitPerCall/Circle": {
+   "ns": 9.122843428801055,
+   "repetitions": 5,
+   "spread": 0.011414598999508203
+  },
+  "VisitPerCall/Line": {
+   "ns": 2.0964325501467433,
+   "repetitions": 5,
+   "spread": 0.0020943560418634406
+  }
+ },
+ "commit": "98ae006254395053962d59a3f56052fe88fe764f",
+ "cpu": "Intel(R) Xeon(R) 6975P-C",
+ "date": "2026-12-24",
+ "machine": {
+  "commit": "98ae006254395053962d59a3f56052fe88fe764f",
+  "compiler": "g++ (GCC) 16.2.0",
+  "cpu": "Intel(R) Xeon(R) 6975P-C",
+  "cpus": "4",
+  "date": "2026-12-24",
+  "runner": "GitHub Actions ubuntu-24.04 (Linux, X64), container gcc:16.2",
+  "workflow_run": "https://github.com/onurtuncer/Stereon/actions/runs/51552606341"
+ },
+ "schema": 1
+}
