@@ -340,6 +340,9 @@ struct BranchPointLinearization {
 /// The status: a Tangential or Overlap branch is Nondifferentiable; an
 /// uncertified one, or a point at a pole of either surface's parameters,
 /// Indeterminate; a crossing NearEvent below NearEventSine, else Valid.
+/// A certified endpoint with current pcurve witnesses within its bound but
+/// without a regular tracking tangent or refinable system is Indeterminate
+/// (Nondifferentiable for a classified node or tangential branch).
 /// One branch does not show whether its point is at a node of the result:
 /// the overload taking the whole result does.
 /// InvalidInput for an empty surface, a parameter outside the branch's
