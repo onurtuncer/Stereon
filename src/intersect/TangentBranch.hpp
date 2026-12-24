@@ -1023,8 +1023,7 @@ struct StepBoxes {
                                     const ValleyEndpoint& b, const double tolerance,
                                     const double join)
 {
-    const auto common = CommonSection(a, b);
-    if (!common) {
+    if (a.Section.Origin != b.Section.Origin || a.Section.Direction != b.Section.Direction) {
         return false;
     }
     const Interval parameter = Hull(a.Root[0], b.Root[0]);
@@ -1060,7 +1059,15 @@ struct StepBoxes {
         return SharedSectionRoot(pp, frame, previous->LastRoot, first) ||
                SameSectionRootOnHull(wide, frame, previous->LastRoot, first);
     }
-    return SectionCorridor(pp, previous->LastRoot, first, t.Tolerance, t.Join);
+    // A change of frame need not have identical stationary roots. Require
+    // the entire root hull to lie in both wide settled boxes, not both
+    // narrow isolation boxes: the latter are only local proof domains.
+    // The replaced endpoint must remain inside either arc's march domain.
+    const auto& last = previous->LastRoot;
+    const Box2 source = SectionImage(first.Section, Hull(last.Root[0], first.Root[0]));
+    const Box2 cover{Hull(last.Root[1], first.Root[1]), Hull(last.Root[2], first.Root[2])};
+    return Contains(previous->OnS, source) && Contains(previous->OnC, cover) &&
+           SectionCorridor(wide, last, first, t.Tolerance, t.Join);
 }
 
 /// One step of a trace, from the valley's point `start` on b = along's
@@ -1402,9 +1409,13 @@ ProveLeg(const ValleyTrace& t, const ValleyPoint& at, const double cut, const bo
     // A single fixed offset can be too small to enclose both roots or
     // too large for the join corridor. These are guesses only: every
     // candidate still has to pass the identical interval switch proof.
+    // Start from the correct extremum of the certified first root, not
+    // its numerical representative. The second leg's row then contains
+    // the entire first endpoint enclosure, even for a tight overlap.
+    const Interval root = AcrossOf(EndpointSource(InnerRoot(first)), t.AcrossU);
     for (const int exponent : {-28, -32, -24}) {
         const double offset = std::ldexp(Width(domain), exponent);
-        const double cut = guess.Along + (lower ? offset : -offset);
+        const double cut = lower ? root.GetUpper() + offset : root.GetLower() - offset;
         auto leg = ProveLeg(next, guess, cut, lower);
         if (leg && ProvedSwitch(first, *leg)) {
             return leg;
