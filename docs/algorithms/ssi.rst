@@ -75,6 +75,18 @@ d_v^2 S_vv. The section image is enclosed before evaluating a midpoint
 on incident Bezier pieces. The ordinary coordinate sections are the
 special cases d = (1,0) and d = (0,1).
 
+Before joining endpoints, certify existence in a local section box.
+Newton's candidate seeds a bounded sequence of boxes inside the original
+narrow step domains. Enclose the Jacobian on each local box, including
+incident pieces, and require strict inclusion of the unclipped Krawczyk
+image and an outward-rounded contraction strictly below one. A narrowed
+candidate from the older whole-step isolation may supply another seed,
+but cannot by itself establish existence. Once inclusion has proved a
+unique root, subsequent intersections with Krawczyk images retain that
+root and tighten its enclosure. The original covered-graph and wide-band
+convexity proofs are still required; the local root proof does not mark
+any additional search cells settled.
+
 For adjacent steps with identical graph frame and affine section, retain
 both endpoint root enclosures and intersect their original section and
 cover domains. Require both root enclosures to lie in the common box.
@@ -98,7 +110,7 @@ It does not apply to different frames or different stationary equations.
 For a change of graph frame along the same coordinate section, the two
 stationary equations need not have identical roots. Take the hull of
 their root enclosures in section and cover parameters, contained in both
-original domains. Enclose the source and cover images on that hull using
+wide settled domains (the narrow isolation domains need not overlap). Enclose the source and cover images on that hull using
 the incident pieces. The Cartesian product of these parameter intervals
 is convex; if its entire spatial gap is at most the pair tolerance,
 every straight parameter-space connection between the endpoint
@@ -110,7 +122,9 @@ settled by the corridor. Failure causes bounded step halving or refusal.
 The first bounded direction-switch fallback tries two full-domain legs
 on the same source surface, with opposite coordinate directions and
 an interior dyadic cut on the first leg (midpoint, then three-eighths or five-eighths). Each leg uses the existing
-step certificates. The second leg is guessed with a small dyadic overlap, with bounded alternative offsets if the first guess fails.
+step certificates. The second leg is guessed with a small dyadic overlap measured from the
+appropriate extremum of the first certified endpoint enclosure, with
+bounded alternative offsets if the first guess fails.
 Both root enclosures must lie in the other leg's settled wide region.
 Outside the innermost second-leg arc, the narrow strip or monotonicity
 and endpoint enclosures must place every arc beyond the first cut.
