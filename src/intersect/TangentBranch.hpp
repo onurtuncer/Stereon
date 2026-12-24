@@ -829,20 +829,125 @@ constexpr double BandTolerances = 8.0;
     return hessian && ExcludesZero((*hessian)[a][a]);
 }
 
+/// Enclose the Jacobian only on the candidate section box, not the
+/// entire step. A root candidate is accepted only with strict Krawczyk
+/// inclusion and an outward-rounded contraction on this local box.
+[[nodiscard]] std::optional<IntervalsN<3>>
+CertifiedSectionBox(const PiecePair& pp, const NodeFrame& frame, const ValleySection& section,
+                    const IntervalsN<3>& box)
+{
+    const Box2 source = SectionImage(section, box[0]);
+    const Box2 cover{box[1], box[2]};
+    if (!Contains(pp.S.Box, source) || !Contains(pp.C.Box, cover)) {
+        return std::nullopt;
+    }
+    const auto s = JetOverBox(pp.S, source.X, source.Y);
+    const auto c = JetOverBox(pp.C, cover.X, cover.Y);
+    if (!s || !c) {
+        return std::nullopt;
+    }
+    const auto j = SectionJacobianOf(*s, *c, frame, section);
+    if (!BoundedMatrix<3>(j)) {
+        return std::nullopt;
+    }
+    DoubleMatrix<3> middle{};
+    for (std::size_t k = 0; k < middle.size(); ++k) {
+        middle[k] = MidpointsOf<3>(j[k]);
+    }
+    const auto inverse = Inverted<3>(middle);
+    if (!inverse) {
+        return std::nullopt;
+    }
+    const auto rest = ContractionOf<3>(*inverse, j).Matrix;
+    if (!SectionContracts(rest)) {
+        return std::nullopt;
+    }
+    const auto m = MidpointsOf<3>(box);
+    const auto image = SectionImageOf(box, m, SectionResidual(pp, frame, section, m),
+                                      *inverse, rest);
+    for (std::size_t k = 0; k < box.size(); ++k) {
+        if (!image[k].IsBounded() || image[k].IsEmpty() || !Inside(image[k], box[k])) {
+            return std::nullopt;
+        }
+    }
+    // Existence and uniqueness are established on box. Subsequent
+    // intersection with the Krawczyk image retains its known root;
+    // strict inclusion need not be proved again on a smaller box.
+    IntervalsN<3> root = image;
+    for (int k = 0; k < 8; ++k) {
+        const auto centre = MidpointsOf<3>(root);
+        const auto next = Narrowed<3>(root, centre,
+                                      SectionResidual(pp, frame, section, centre),
+                                      *inverse, rest);
+        if (!next) {
+            return std::nullopt;
+        }
+        const bool stalled = !(TotalWidth<3>(*next) < 0.75 * TotalWidth<3>(root));
+        root = *next;
+        if (stalled || Tight<3>(root)) {
+            break;
+        }
+    }
+    return Tight<3>(root) ? std::optional{root} : std::nullopt;
+}
+
+/// Try bounded local boxes around a numerical seed. The seed itself
+/// proves nothing; the complete section still belongs to a step whose
+/// covered graph and transverse convexity are independently checked.
+[[nodiscard]] std::optional<IntervalsN<3>>
+EndpointNear(const PiecePair& pp, const NodeFrame& frame, const ValleySection& section,
+             const std::array<double, 3>& seed)
+{
+    const IntervalsN<3> domain{section.Parameter, pp.C.Box.X, pp.C.Box.Y};
+    for (const int exponent : {-10, -7, -4, -1}) {
+        IntervalsN<3> local{};
+        bool interior = true;
+        for (std::size_t k = 0; k < local.size(); ++k) {
+            const double radius = std::ldexp(Width(domain[k]), exponent);
+            local[k] = Intersection(domain[k], Inflated(Interval{seed[k]}, radius));
+            interior = interior && !local[k].IsEmpty() && Width(local[k]) > 0.0;
+        }
+        if (!interior) {
+            continue;
+        }
+        const auto root = CertifiedSectionBox(pp, frame, section, local);
+        if (root) {
+            return root;
+        }
+    }
+    return std::nullopt;
+}
+
+/// Certify one endpoint, using the Newton guess or the old whole-step
+/// isolation as a second seed. Neither a small residual nor the legacy
+/// isolation's narrowed box alone establishes existence.
+[[nodiscard]] std::optional<IntervalsN<3>>
+ProvedEndpoint(const PiecePair& pp, const NodeFrame& frame, const bool acrossU,
+               const double along, const ValleyPoint& guess)
+{
+    const auto section = CoordinateSection(pp.S.Box, acrossU, along);
+    auto root = EndpointNear(pp, frame, section, {guess.Across, guess.OnC.X, guess.OnC.Y});
+    if (!root) {
+        const auto candidate = ValleyRoot(pp, frame, acrossU, along);
+        if (candidate.Outcome == Isolation::Unique) {
+            root = EndpointNear(pp, frame, section, MidpointsOf<3>(candidate.Box));
+        }
+    }
+    return root && RootInside(pp, acrossU, *root) ? root : std::nullopt;
+}
+
 /// Fact 3 at both ends of the step: each root isolated, strictly inside the
 /// pair's boxes.
 [[nodiscard]] std::optional<std::array<IntervalsN<3>, 2>>
-RootsAtEnds(const PiecePair& pp, const NodeFrame& frame, const bool acrossU, const Interval& along)
+RootsAtEnds(const PiecePair& pp, const NodeFrame& frame, const bool acrossU, const Interval& along,
+            const ValleyGuesses& guesses)
 {
-    const Isolated<3> first = ValleyRoot(pp, frame, acrossU, along.GetLower());
-    const Isolated<3> last = ValleyRoot(pp, frame, acrossU, along.GetUpper());
-    const auto good = [&](const Isolated<3>& r) {
-        return r.Outcome == Isolation::Unique && RootInside(pp, acrossU, r.Box);
-    };
-    if (!good(first) || !good(last)) {
+    const auto first = ProvedEndpoint(pp, frame, acrossU, along.GetLower(), guesses.First);
+    const auto last = ProvedEndpoint(pp, frame, acrossU, along.GetUpper(), guesses.Last);
+    if (!first || !last) {
         return std::nullopt;
     }
-    return std::array{first.Box, last.Box};
+    return std::array{*first, *last};
 }
 
 /// The two endpoint roots and the enclosed implicit derivative da/db.
@@ -857,12 +962,13 @@ struct ValleyProof {
 [[nodiscard]] std::optional<ValleyProof> ProvedValley(const ValleyTrace& t,
                                                                        const PiecePair& pp,
                                                                        const NodeFrame& frame,
-                                                                       const Interval& along)
+                                                                       const Interval& along,
+                                                                       const ValleyGuesses& guesses)
 {
     const std::optional<Matrix2> hessian =
         PiecesCovered(pp, frame) ? PiecesHessian(pp, frame) : std::nullopt;
     const std::optional<std::array<IntervalsN<3>, 2>> roots =
-        hessian ? RootsAtEnds(pp, frame, t.AcrossU, along) : std::nullopt;
+        hessian ? RootsAtEnds(pp, frame, t.AcrossU, along, guesses) : std::nullopt;
     if (!roots) {
         return std::nullopt;
     }
@@ -974,7 +1080,7 @@ struct StepBoxes {
     const std::optional<PiecePair> wide = boxes ? PiecesOfBoxes(t, boxes->Wide) : std::nullopt;
     const std::optional<PiecePair> pp =
         wide && ConvexAcross(t, *wide, *frame) ? PiecesOfBoxes(t, boxes->Narrow) : std::nullopt;
-    const auto proof = pp ? ProvedValley(t, *pp, *frame, along) : std::nullopt;
+    const auto proof = pp ? ProvedValley(t, *pp, *frame, along, *guesses) : std::nullopt;
     if (!proof) {
         return std::nullopt;
     }
