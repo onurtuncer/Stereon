@@ -23,15 +23,17 @@ concurrency:
 env:
   CTEST_OUTPUT_ON_FAILURE: "1"
   CMAKE_BUILD_PARALLEL_LEVEL: "4"
-  # Serial ctest took this job to 218-307 of GitHub's hard 360 minutes; the
-  # runner has four cores, and libgcov locks each .gcda file while it merges.
   CTEST_PARALLEL_LEVEL: "4"
 
 jobs:
   coverage:
-    name: Coverage (gcc16-coverage)
+    name: Coverage shard ${{ matrix.shard }}
     runs-on: ubuntu-24.04
     container: gcc:16.2
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
     steps:
       - name: Install CMake, Ninja and gcovr
         run: |
@@ -41,21 +43,119 @@ jobs:
           /opt/gcovr/bin/pip install -q gcovr
           echo "/opt/gcovr/bin" >> "$GITHUB_PATH"
       - uses: actions/checkout@v7
-      - name: Trust the workspace for git (Codecov reads the commit from it)
+      - name: Trust the workspace for git
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Configure
         run: cmake --preset gcc16-coverage
       - name: Build
         run: cmake --build --preset gcc16-coverage
+      # The moving analytic tangency test alone took 11450 s on the
+      # previous four-way coverage run. Isolate it; distribute the rest
+      # by sorted names, independent of discovery order.
+      - name: Partition test inventory
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          mkdir -p coverage-shard
+          ctest --preset gcc16-coverage --show-only=json-v1 > /tmp/coverage-tests.json
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          shard = int(os.environ["SHARD"])
+          names = sorted(t["name"] for t in json.loads(
+              Path("/tmp/coverage-tests.json").read_text())["tests"])
+          if len(names) != len(set(names)) or not names:
+              raise SystemExit("Invalid CTest inventory")
+          heavy = "intersect: B-spline against analytic tangencies move with the surfaces"
+          # If the test is renamed, retain a nonempty shard 0 rather than
+          # silently dropping a test or leaving the workflow broken.
+          isolated = heavy if heavy in names else names[0]
+          rest = [name for name in names if name != isolated]
+          selected = [isolated] if shard == 0 else rest[shard - 1::11]
+          if not selected:
+              raise SystemExit("Empty coverage shard")
+          Path("coverage-shard/inventory.json").write_text(json.dumps(names))
+          Path("coverage-shard/selected.json").write_text(json.dumps(selected))
+          Path("/tmp/coverage-selected.txt").write_text("\n".join(selected) + "\n")
+          print(f"Shard {shard}: {len(selected)} of {len(names)} tests")
+          PY
       - name: Test
-        run: ctest --preset gcc16-coverage
-      # The threshold (2^40; gcovr's default is 2^32) is for gcov's own counter bugs. Interval's
-      # arithmetic is genuinely run more than 2^32 times, and the random properties move the
-      # total back and forth across the default.
-      - name: Collect coverage
+        run: |
+          ctest --preset gcc16-coverage --tests-from-file /tmp/coverage-selected.txt \
+            --no-tests=error --output-junit "$GITHUB_WORKSPACE/coverage-shard/junit.xml"
+      # Preserve the existing counter threshold and source/branch filters.
+      # Each shard starts from a fresh instrumented build; merge tracefiles,
+      # not Cobertura XML or raw .gcda files from different builds.
+      - name: Collect shard coverage
+        run: |
+          gcovr --root . --filter 'src/' --gcov-suspicious-hits-threshold 1099511627776 \
+            --gcov-executable gcov --exclude-unreachable-branches --exclude-throw-branches \
+            --json coverage-shard/coverage.json build/gcc16-coverage
+      - name: Upload shard evidence
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-shard-${{ matrix.shard }}
+          path: coverage-shard/
+          if-no-files-found: error
+
+  report:
+    name: Coverage (gcc16-coverage)
+    needs: coverage
+    runs-on: ubuntu-24.04
+    container: gcc:16.2
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install gcovr
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends python3-venv
+          python3 -m venv /opt/gcovr
+          /opt/gcovr/bin/pip install -q gcovr
+          echo "/opt/gcovr/bin" >> "$GITHUB_PATH"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: coverage-shard-*
+          path: coverage-shards
+      - name: Verify complete, disjoint test execution
+        run: |
+          python3 - <<'PY'
+          import collections
+          import json
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          dirs = sorted(Path("coverage-shards").glob("coverage-shard-*"))
+          expected_dirs = {f"coverage-shard-{i}" for i in range(12)}
+          if {d.name for d in dirs} != expected_dirs:
+              raise SystemExit("Missing or unexpected coverage shard")
+          inventory = json.loads((dirs[0] / "inventory.json").read_text())
+          seen = collections.Counter()
+          for d in dirs:
+              if json.loads((d / "inventory.json").read_text()) != inventory:
+                  raise SystemExit(f"Inventory differs: {d}")
+              selected = json.loads((d / "selected.json").read_text())
+              cases = list(ET.parse(d / "junit.xml").iter("testcase"))
+              executed = [case.attrib["name"] for case in cases]
+              if collections.Counter(executed) != collections.Counter(selected):
+                  raise SystemExit(f"CTest execution differs from assignment: {d}")
+              if any(case.find("failure") is not None or case.find("error") is not None
+                     for case in cases):
+                  raise SystemExit(f"Failed CTest execution: {d}")
+              if not (d / "coverage.json").is_file():
+                  raise SystemExit(f"Missing tracefile: {d}")
+              seen.update(selected)
+          if seen != collections.Counter(inventory):
+              raise SystemExit("Missing or duplicate test assignments")
+          print(f"Verified {len(inventory)} tests across {len(dirs)} shards")
+          PY
+      - name: Merge coverage
         run: |
           gcovr --version | head -1
-          gcovr --root . --filter 'src/' --gcov-suspicious-hits-threshold 1099511627776 --gcov-executable gcov             --exclude-unreachable-branches --exclude-throw-branches             --cobertura coverage.xml --print-summary             build/gcc16-coverage
+          gcovr --root . --filter 'src/' --add-tracefile 'coverage-shards/*/coverage.json' \
+            --cobertura coverage.xml --print-summary
       - name: Upload to Codecov
         uses: codecov/codecov-action@v7
         with:
