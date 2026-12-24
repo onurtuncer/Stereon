@@ -231,13 +231,26 @@ for _pair in ("cylinder-cylinder", "cylinder-plane", "cylinder-sphere", "plane-p
               "sphere-sphere"):
     B2_ROWS[f"B2.3/AnalyticSSI/{_pair}"] = f"Analytic SSI, analytic-ssi Tier A {_pair}"
 for _key, _label in B2_ROWS.items():
-    ROWS[_key] = (f"{_label}, per case", "≥ 0.1 where OCCT is correct")
+    ROWS[_key] = (f"{_label}, per case", "report" if _key.startswith("B2.3/")
+                  else "≥ 0.1 where OCCT is correct")
     _checks = {"B2.1": ("missed",), "B2.2": ("missed", "spurious"), "B2.3": ("inexact",)}[_key[:4]]
     for _name in ("missed", "spurious", "inexact", "unresolved", "max_deviation"):
         _gate = _name in _checks
         COUNTER_ROWS.append((_key, _name, f"{_label}: {_name.replace('_', ' ')}", "0" if _gate else "report",
                              ("below", 0.5) if _gate else None))
+# ADR-0060 (owner decision 2026-12-21): only qualified modelling-ready
+# timings gate B2.3; keep the original raw rows' exactness counters.
+M_ROWS = {key.replace("B2.3/AnalyticSSI/", "B2.M/SSI/"): key
+          for key in B2_ROWS if key.startswith("B2.3/")}
+M_EVIDENCE = ("m_schema", "m_manifest_cases", "m_qualified_cases",
+              "m_missing_pcurves", "m_range_failures", "m_correspondence_failures",
+              "m_domain_failures", "m_contact_failures", "m_coverage_failures",
+              "m_conversion_failures")
+for _key in M_ROWS:
+    B2_ROWS[_key] = f"Modelling-ready SSI, {_key.rsplit('/', 1)[1]}"
+    ROWS[_key] = (B2_ROWS[_key], "≥ 0.1 where OCCT is correct")
 REPORTED_COUNTERS |= {"cases", "expected", "missed", "spurious", "unresolved", "inexact", "max_deviation"}
+REPORTED_COUNTERS |= set(M_EVIDENCE)
 
 # Rows quoted per iteration (one fit, one batch of insertions) rather than per
 # counted item, as docs/performance.rst and the earlier reports quote them. The
@@ -426,7 +439,13 @@ def verdict(row: Row) -> tuple[str, str]:
     text = format_ratio(ratio)
     if row.key in NOT_LIKE_FOR_LIKE:
         return text, "see note (not like for like)"
+    if row.key in M_ROWS:
+        # The release checker additionally checks the full evidence and raw
+        # manifest counts; this report never declares M qualification.
+        return text, "see M qualification gate"
     if row.key in B2_ROWS:
+        if informational:
+            return text, "— (raw geometry diagnostic)"
         wrong = occt_incorrect(row)
         if wrong is None:
             return text, "no OCCT score"
