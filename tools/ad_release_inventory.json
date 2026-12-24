@@ -1,0 +1,123 @@
+{
+  "schema": 1,
+  "scope": "ADR-0063 automated cumulative intersection regression baseline; not complete family qualification",
+  "families": [
+    {
+      "id": "curve_surface",
+      "source": "tests/intersect/LinearizationTests.cpp",
+      "tests": [
+        "intersect: the crossing of a plane moves as its closed form says",
+        "intersect: the crossings of a sphere and a cylinder move as their closed forms say",
+        "intersect: the crossings of an ellipsoid move as their closed form says",
+        "intersect: the crossings of a cone and a torus move as their closed forms say",
+        "intersect: the Taylor residual of a crossing decays with the square of the step",
+        "intersect: ellipsoid crossings: second-order Taylor decay and the transpose",
+        "intersect: the reverse product is the forward one's transpose",
+        "intersect: a point without a derivative says so and carries none",
+        "intersect: a quadric's touch and a sphere's poles carry no derivative",
+        "intersect: Linearize exposes the residual, the system and the regularity",
+        "intersect: invalid sensitivity input is refused, and other surfaces are NotSupported",
+        "intersect: the crossing of a B-spline surface moves with its poles as its closed form says",
+        "intersect: B-spline surface crossings: second-order Taylor decay and the transpose",
+        "intersect: JVP and VJP reject intersection results from stale geometry",
+        "intersect: a straight B-spline moves as the line it draws",
+        "intersect: B-spline crossings: second-order Taylor decay and the transpose",
+        "intersect: B-spline crossings of cones and tori: Taylor decay and the transpose",
+        "intersect: a B-spline's touch and bad pole bindings",
+        "intersect: Intersect declares its forward and reverse products",
+        "intersect: radius products are independent of world translation",
+        "intersect: a circle's and an ellipse's crossings of a plane move as their closed forms say",
+        "intersect: circle and ellipse crossings: second-order Taylor decay and the transpose",
+        "intersect: a conic's bindings are refused where it has no such radius",
+        "intersect: conic derivative fixtures: a seam crossing is decided, a near tangency fails closed",
+        "intersect: a turning frame moves crossings as their closed forms say",
+        "intersect: turning frames: second-order Taylor decay and the transpose",
+        "intersect: a turn is refused where there is no frame or as a length"
+      ]
+    },
+    {
+      "id": "surface_surface",
+      "source": "tests/intersect/BranchLinearizationTests.cpp",
+      "tests": [
+        "intersect: a plane's circle on a sphere moves as its closed form says",
+        "intersect: a plane turning across a sphere moves its circle as its closed form says",
+        "intersect: Linearize exposes a branch point's system",
+        "intersect: branch points: second-order Taylor decay and the transpose",
+        "intersect: a branch point without a derivative says so and carries none",
+        "intersect: branch products refuse bad input and other surfaces",
+        "intersect: two B-spline patches' branch moves with a pole as its closed form says"
+      ]
+    },
+    {
+      "id": "planar_and_space_curve",
+      "source": "tests/intersect/PlanarLinearizationTests.cpp",
+      "tests": [
+        "intersect: plane crossings move as their closed forms say",
+        "intersect: plane crossings: second-order Taylor decay and the transpose",
+        "intersect: two cubic Beziers' proved crossings lie on both curves to rounding",
+        "intersect: a plane tangency, an overlap and unbound curves carry no derivative",
+        "intersect: plane crossings of a parabola move as their closed forms say",
+        "intersect: plane crossings of a hyperbola move as their closed forms say",
+        "intersect: a hyperbola's and a parabola's statuses come from what the solver proved",
+        "intersect: plane curve bindings are refused where the curve has no such value",
+        "intersect: hyperbola and parabola bindings are refused where the curve has no such value",
+        "intersect: a meeting of two space curves is an event, a separation keeps",
+        "intersect: plane conics turning about their centres move as their closed forms say",
+        "intersect: a plane turn is refused where there is no frame or as a length"
+      ]
+    },
+    {
+      "id": "open_conic",
+      "source": "tests/intersect/OpenConicLinearizationTests.cpp",
+      "tests": [
+        "intersect: a hyperbola's crossing of a plane moves as its closed form says",
+        "intersect: a parabola's crossing of a plane moves as its closed form says",
+        "intersect: hyperbola and parabola crossings: second-order Taylor decay and the transpose",
+        "intersect: Linearize exposes an open conic's residual, system and regularity",
+        "intersect: an open conic's point without a derivative says so and carries none",
+        "intersect: an open conic's bindings are refused where it has no such value"
+      ]
+    },
+    {
+      "id": "closest_approach",
+      "source": "tests/intersect/ClosestApproachTests.cpp",
+      "tests": [
+        "intersect: the closest approach of two skew lines is its closed form",
+        "intersect: the closest approach of a line and a circle is its closed form",
+        "intersect: a closest approach at a domain end holds that parameter",
+        "intersect: a closest approach's status comes from what the primal proved",
+        "intersect: closest approach input is refused where it is wrong",
+        "intersect: the closest approach agrees with an independent long double oracle",
+        "intersect: the closest approach obeys exchange, rigid motion, reversal and scaling",
+        "intersect: closest approach products: second-order Taylor decay and the transpose",
+        "intersect: closest approach: a step that hands the minimum to another branch is no derivative",
+        "intersect: closest approach: a step across a meeting is no derivative's remainder",
+        "intersect: closest approach places the free parameter to rounding when the other rests on an end",
+        "intersect: closest approach moves the other parameter on once one lands on an end"
+      ]
+    },
+    {
+      "id": "spline_joint_events",
+      "source": "tests/intersect/SplineJointLinearizationTests.cpp",
+      "tests": [
+        "intersect: plane B-splines crossing at a spline's own end have no derivative",
+        "intersect: a plane B-spline crossed at its corner has no derivative",
+        "intersect: a plane B-spline crossed at a smooth joint keeps its derivative",
+        "intersect: a space B-spline's end or corner on a surface has no derivative",
+        "intersect: a point on a B-spline surface's boundary or knot line keeps no derivative"
+      ]
+    },
+    {
+      "id": "spline_closest_approach",
+      "source": "tests/intersect/SplineClosestApproachTests.cpp",
+      "tests": [
+        "intersect: a B-spline's closest approach to a line, in closed form",
+        "intersect: two B-splines' closest approach, in closed form",
+        "intersect: a B-spline against a circle: an end minimum, and a tie left undecided",
+        "intersect: a B-spline's corner nearest: the right distance, never a false proof",
+        "intersect: B-spline closest approach input outside what is proved",
+        "intersect: a B-spline's closest approach agrees with an independent oracle"
+      ]
+    }
+  ]
+}
