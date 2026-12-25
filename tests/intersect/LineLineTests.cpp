@@ -232,11 +232,17 @@ TEST_CASE("3D line validation and numerical failures are explicit", "[intersect]
     const auto infinityOnly = Meet(x, x, Interval{inf});
     REQUIRE_FALSE(infinityOnly.has_value());
     REQUIRE(infinityOnly.error().GetCode() == ErrorCode::InvalidInput);
+    // Far from the origin, where a unit in the last place is a quarter of
+    // a millimetre, a meeting point that is no double cannot be certified.
     const Line a{Point3{0x1p50, 0.0, 0.0}, Vec3{1.0, 0.0, 0.0}};
-    const Line b{Point3{0x1p50, 1.0, 0.0}, Vec3{0.0, -1.0, 0.0}};
+    const Line b{Point3{0x1p50, 1.0, 0.0}, Vec3{0.1, -1.0, 0.0}};
     const auto uncertified = Meet(a, b);
     REQUIRE_FALSE(uncertified.has_value());
     REQUIRE(uncertified.error().GetCode() == ErrorCode::CertificationFailed);
+    // With every operand a zero or the meeting point itself, nothing
+    // rounds, and the same far point is certified.
+    const auto exact = Meet(a, Line{Point3{0x1p50, 1.0, 0.0}, Vec3{0.0, -1.0, 0.0}});
+    REQUIRE(exact.has_value());
 }
 
 TEST_CASE("3D line intersections obey generated exact constructions",

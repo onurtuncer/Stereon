@@ -290,6 +290,21 @@ Expected CylinderCrossing(const std::function<bool(const Point3&)>& keep)
 
 /// The result is the closed form, moved: one certified branch per end, from
 /// the node, every sample on the curve, every pcurve sample in its request.
+/// The box a cubic pcurve with its poles in `box` evaluates into: the poles
+/// are clamped into the box, but Eval's basis functions sum to 1 only up to
+/// rounding (docs/nurbs.rst, the convex hull), so an evaluated point, an end
+/// included, can lie units in the last place outside it. The margin is the
+/// one BoundingBox allows a cubic, 8 (p + 1)^2 2^-53 of the largest
+/// coordinate.
+[[nodiscard]] Box2 WithEvalRounding(const Box2& box)
+{
+    const double magnitude = std::max({std::abs(box.X.GetLower()), std::abs(box.X.GetUpper()),
+                                       std::abs(box.Y.GetLower()), std::abs(box.Y.GetUpper())});
+    const double margin = 8.0 * 16.0 * 0x1p-53 * magnitude;
+    return {Interval{box.X.GetLower() - margin, box.X.GetUpper() + margin},
+            Interval{box.Y.GetLower() - margin, box.Y.GetUpper() + margin}};
+}
+
 void CheckCut(const Stereon::SurfaceSurfaceIntersection& r, const Surface& a, const Box2& boxA,
               const Surface& b, const Box2& boxB, const Expected& e, const Motion& motion,
               const double resolution)
@@ -327,8 +342,8 @@ void CheckCut(const Stereon::SurfaceSurfaceIntersection& r, const Surface& a, co
         REQUIRE(found);
         for (const double t : IntersectTest::SamplesOf(branch.Range, 64)) {
             REQUIRE(e.OffCurve(motion.Back(Eval(branch.Curve3d, t))) <= reach);
-            REQUIRE(Contains(boxA, Eval(branch.OnA, t)));
-            REQUIRE(Contains(boxB, Eval(branch.OnB, t)));
+            REQUIRE(Contains(WithEvalRounding(boxA), Eval(branch.OnA, t)));
+            REQUIRE(Contains(WithEvalRounding(boxB), Eval(branch.OnB, t)));
         }
     }
 }
