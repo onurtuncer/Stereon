@@ -40,7 +40,7 @@ jobs:
           apt-get update -qq
           apt-get install -y -qq --no-install-recommends cmake ninja-build python3-venv
           python3 -m venv /opt/gcovr
-          /opt/gcovr/bin/pip install -q gcovr
+          /opt/gcovr/bin/pip install -q gcovr==8.9
           echo "/opt/gcovr/bin" >> "$GITHUB_PATH"
       - uses: actions/checkout@v7
       - name: Trust the workspace for git
@@ -112,7 +112,7 @@ jobs:
           apt-get update -qq
           apt-get install -y -qq --no-install-recommends python3-venv
           python3 -m venv /opt/gcovr
-          /opt/gcovr/bin/pip install -q gcovr
+          /opt/gcovr/bin/pip install -q gcovr==8.9
           echo "/opt/gcovr/bin" >> "$GITHUB_PATH"
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - uses: actions/download-artifact@v7
@@ -151,11 +151,19 @@ jobs:
               raise SystemExit("Missing or duplicate test assignments")
           print(f"Verified {len(inventory)} tests across {len(dirs)} shards")
           PY
+      # gcovr expands a wildcard in a tracefile's name only, not in its
+      # directory (8.9: 'coverage-shards/*/coverage.json' names no file),
+      # so every shard's tracefile is passed by its own path. The shards
+      # and this job install the same pinned gcovr: a tracefile is read
+      # only by the format version that wrote it.
       - name: Merge coverage
         run: |
           gcovr --version | head -1
-          gcovr --root . --filter 'src/' --add-tracefile 'coverage-shards/*/coverage.json' \
-            --cobertura coverage.xml --print-summary
+          set --
+          for tracefile in coverage-shards/coverage-shard-*/coverage.json; do
+            set -- "$@" --add-tracefile "$tracefile"
+          done
+          gcovr --root . --filter 'src/' "$@" --cobertura coverage.xml --print-summary
       - name: Upload to Codecov
         uses: codecov/codecov-action@v7
         with:
