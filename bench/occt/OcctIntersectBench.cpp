@@ -726,13 +726,31 @@ B2::Found ShapeOf(const B2::SsiCase& c, const NativeAnswer& answer)
     return ScoreNativeAnswer(c, answer, unused);
 }
 
+/// A pair's inputs converted, OCCT's M evidence over the whole manifest,
+/// the cases it qualifies, and its shape score over those.
 struct ModellingRow {
-    std::vector<SurfacePair> Pairs;
+    std::vector<SurfacePair> Timed;
     B2::Score Shape;
     B2::M::Score Evidence;
+    B2::M::Subset Compared;
 };
 
+/// One case's record scored; an evaluator of the record that throws is
+/// output that did not convert.
+bool QualifiedCase(const B2::SsiCase& c, const NativeAnswer& answer, B2::M::Score& evidence)
+{
+    try {
+        return B2::M::ScoreCase(c, ModellingAnswer(c, answer), evidence);
+    } catch (const std::exception&) {
+        evidence.Manifest += 1.0;
+        evidence.ConversionFailures += 1.0;
+        return false;
+    }
+}
+
 /// Convert the inputs once and score the whole manifest outside the timer.
+/// The cases OCCT qualifies are the comparable subset: they are what both
+/// libraries time, and what OCCT's shape counters are scored on.
 const ModellingRow& ModellingRowOf(const std::string& pair)
 {
     static std::map<std::string, ModellingRow> rows;
@@ -741,39 +759,39 @@ const ModellingRow& ModellingRowOf(const std::string& pair)
     }
     const auto cases = B2::PairCases(pair);
     ModellingRow row;
+    std::vector<B2::SsiCase> compared;
     std::vector<B2::Found> answers;
     for (const auto& c : cases) {
-        row.Pairs.push_back({SurfaceOf(c.A, c.BoxA), SurfaceOf(c.B, c.BoxB), c.Tolerance});
-        const NativeAnswer answer = SolveModelling(row.Pairs.back());
-        B2::M::Answer record = ModellingAnswer(c, answer);
-        try {
-            B2::M::ScoreCase(c, record, row.Evidence);
-        } catch (const std::exception&) {
-            // An evaluator of the record threw: its output did not convert.
-            row.Evidence.Manifest += 1.0;
-            row.Evidence.ConversionFailures += 1.0;
+        const SurfacePair input{SurfaceOf(c.A, c.BoxA), SurfaceOf(c.B, c.BoxB), c.Tolerance};
+        const NativeAnswer answer = SolveModelling(input);
+        const bool qualified = QualifiedCase(c, answer, row.Evidence);
+        row.Compared.push_back(qualified ? 1 : 0);
+        if (qualified) {
+            row.Timed.push_back(input);
+            compared.push_back(c);
+            answers.push_back(ShapeOf(c, answer));
         }
-        answers.push_back(ShapeOf(c, answer));
     }
-    row.Shape = B2::ScoreSsi(cases, answers);
+    row.Shape = B2::ScoreSsi(compared, answers);
     return rows.emplace(pair, std::move(row)).first->second;
 }
 
-/// B2.M on OCCT's side: GeomInt_IntSS with both approximations requested,
-/// the extraction of its curves, BuildPCurves and the projection of what is
-/// still missing, and the destruction of the result.
+/// B2.M on OCCT's side, on the cases it qualifies: GeomInt_IntSS with both
+/// approximations requested, the extraction of its curves, BuildPCurves and
+/// the projection of what is still missing, and the destruction of the
+/// result.
 void OcctModelling(benchmark::State& state, const std::string& pair)
 {
     const auto& row = ModellingRowOf(pair);
     for (auto _ : state) {
-        for (const auto& input : row.Pairs) {
+        for (const auto& input : row.Timed) {
             auto result = SolveModelling(input);
             benchmark::DoNotOptimize(result);
         }
     }
-    state.SetItemsProcessed(state.iterations() * static_cast<std::int64_t>(row.Pairs.size()));
+    state.SetItemsProcessed(state.iterations() * static_cast<std::int64_t>(row.Timed.size()));
     B2::Report(state, row.Shape);
-    B2::M::Report(state, row.Evidence);
+    B2::M::Report(state, row.Evidence, row.Compared);
 }
 
 // --- B2.3: IntAna_QuadQuadGeo ---------------------------------------------------
@@ -932,6 +950,10 @@ void Register(const std::string& name, void (*row)(benchmark::State&, const std:
     for (const std::string& pair : B2::NativePcurvePairs) {
         Register("M0/NativePcurves/" + pair + "/OCCT", OcctNativePcurves, pair);
     }
+    // Stereon's B2.M rows time the cases this library qualifies.
+    B2::M::ComparatorSubset() = [](const std::string& pair) -> const B2::M::Subset& {
+        return ModellingRowOf(pair).Compared;
+    };
     for (const std::string& pair : B2::AnalyticPairs) {
         Register("B2.M/SSI/" + pair + "/OCCT", OcctModelling, pair);
     }

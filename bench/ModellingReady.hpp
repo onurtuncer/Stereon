@@ -30,7 +30,7 @@
 namespace StereonBench::B2::M {
 
 /// The schema of the counters below; a change of their meaning changes it.
-inline constexpr double Schema = 1.0;
+inline constexpr double Schema = 2.0;
 
 /// A branch on one common parameter. An absent pcurve is an empty function.
 struct Branch {
@@ -217,9 +217,9 @@ inline void ScoreBranch(const SsiCase& c, const Branch& branch, Score& score)
     return static_cast<double>(answer.Unrepresented) + (overlapUncovered ? 1.0 : 0.0);
 }
 
-/// One case's answer against every obligation; the case is qualified when
-/// it fails none.
-inline void ScoreCase(const SsiCase& c, const Answer& answer, Score& score)
+/// One case's answer against every obligation; the case is qualified, and
+/// true is returned, when it fails none.
+inline bool ScoreCase(const SsiCase& c, const Answer& answer, Score& score)
 {
     const double before = score.Failures();
     score.Manifest += 1.0;
@@ -234,16 +234,58 @@ inline void ScoreCase(const SsiCase& c, const Answer& answer, Score& score)
         Observe(c, false, contact.Position, contact.OnB, fails);
         score.ContactFailures += fails.Correspondence || fails.Domain ? 1.0 : 0.0;
     }
-    score.Qualified += score.Failures() == before ? 1.0 : 0.0;
+    const bool qualified = score.Failures() == before;
+    score.Qualified += qualified ? 1.0 : 0.0;
+    return qualified;
 }
 
-/// The row's M counters, beside the shape counters of B2::Report.
-template <typename State>
-void Report(State& state, const Score& score)
+// --- The comparable subset -------------------------------------------------------
+//
+// A family's speed is compared on the cases both libraries qualify (ADR-0060,
+// the owner's decision of 2026-12-25). Stereon must qualify its whole
+// manifest, so the subset is the cases the comparator qualifies: the
+// comparator's rows decide it, once and outside every timed loop, and both
+// libraries then time exactly those cases.
+
+/// Which cases of a pair's manifest are comparable, one flag a case, in the
+/// manifest's order.
+using Subset = std::vector<char>;
+
+/// The comparator's answer to "which cases of this pair do you qualify":
+/// set by the comparator's benchmarks where they are linked in, empty in a
+/// binary without them.
+[[nodiscard]] inline std::function<const Subset&(const std::string&)>& ComparatorSubset()
 {
+    static std::function<const Subset&(const std::string&)> subset;
+    return subset;
+}
+
+/// The comparable cases of a pair of `count` cases: the comparator's, or
+/// every case where no comparator is linked in. A row without its twin is
+/// MISSING for the release checker whatever it times.
+[[nodiscard]] inline Subset ComparableCases(const std::string& pair, const std::size_t count)
+{
+    return ComparatorSubset() ? ComparatorSubset()(pair) : Subset(count, 1);
+}
+
+/// How many cases a subset holds.
+[[nodiscard]] inline double CountOf(const Subset& subset)
+{
+    return static_cast<double>(std::ranges::count(subset, 1));
+}
+
+/// The row's M counters, beside the shape counters of B2::Report: the
+/// library's own evidence over the whole manifest, and how many of its
+/// cases the timed loop ran. `cases` is the manifest's count, whatever
+/// subset the shape counters were scored on.
+template <typename State>
+void Report(State& state, const Score& score, const Subset& compared)
+{
+    state.counters["cases"] = score.Manifest;
     state.counters["m_schema"] = Schema;
     state.counters["m_manifest_cases"] = score.Manifest;
     state.counters["m_qualified_cases"] = score.Qualified;
+    state.counters["m_comparable_cases"] = CountOf(compared);
     state.counters["m_missing_pcurves"] = score.MissingPcurves;
     state.counters["m_range_failures"] = score.RangeFailures;
     state.counters["m_correspondence_failures"] = score.CorrespondenceFailures;

@@ -58,9 +58,9 @@ Stereon is measured against OpenCASCADE (OCCT) on **speed, memory and robustness
 
 [ADR-0060](adr/0060-equivalent-intersection-benchmarks.md), accepted on 2026-12-21, adds separately labelled geometry-only (G), modelling-ready (M: both pcurves and domain clipping) and common-assurance (C) comparison profiles. By the owner's decision of the same day, B2.3's speed gate is judged on the qualified B2.M rows of its six families, with the same 10x correctness-qualified ceiling. The raw `IntAna_QuadQuadGeo` timing stays reported as a G diagnostic. B2.1, B2.2 and B2.3's exactness gate are unchanged. Until a qualified M row exists for a family, that family's speed gate is MISSING, not PASS. No equivalent-output timings are claimed yet.
 
-**B2.M, modelling-ready output.** The six rows `B2.M/SSI/<family>` run the
-whole B2.3 Tier A manifest of each analytic family and carry the evidence
-the release checker requires of a qualified M row
+**B2.M, modelling-ready output.** The six rows `B2.M/SSI/<family>` score the
+whole B2.3 Tier A manifest of each analytic family, time its comparable
+cases, and carry the evidence the release checker requires of an M row
 (`tools/check_release_benchmarks.py`, `m_evidence`).
 
 - *Timed, Stereon:* the unchanged public `Intersect` with its certificate.
@@ -89,10 +89,27 @@ A case is qualified for a library when its record fails none of these:
 | `m_conversion_failures` | a library's output that did not convert or evaluate |
 
 The reach is the tolerance both libraries were asked for, and no less than
-the model resolution. `m_schema` is 1, `m_manifest_cases` the cases scored
-and `m_qualified_cases` those that fail nothing. The shape counters of B2.3
-(`missed`, `spurious`, `inexact`, `unresolved`) are reported beside them
-from the same answers.
+the model resolution. `m_schema` is 2, `m_manifest_cases` the cases scored
+and `m_qualified_cases` those that fail nothing, each for the row's own
+library over the whole manifest.
+
+*The comparable subset* (ADR-0060, the owner's decision of 2026-12-25).
+Stereon must qualify every case. The cases OCCT's record also qualifies are
+the comparable subset, `m_comparable_cases`: it is fixed before any timing,
+and both libraries' timed loops run exactly those cases. The release checker
+then decides the row:
+
+| Verdict | When |
+| --- | --- |
+| MISSING | a library's row is absent, does not report the whole manifest under schema 2, or reports another subset than its twin; Stereon does not qualify every case; OCCT's subset is not the cases it qualifies, or a case left it with no failure counted |
+| FAIL | Stereon's answer is incorrect or unresolved on a case; or Stereon is more than 10 times slower on the subset where OCCT is correct |
+| REPORTED | the subset is less than half the manifest; or OCCT's answer is incorrect on a case of the subset |
+| PASS | otherwise: Stereon at most 10 times slower on the subset |
+
+The shape counters (`missed`, `spurious`, `inexact`, `unresolved`) are
+Stereon's over the whole manifest and OCCT's over the subset; `cases` is the
+manifest's count on both. Stereon's time on the whole manifest is the raw
+B2.3 row of the same family, which times the same call.
 
 The checks are sampled: they diagnose the form of the output and are not a
 proof of it. The uniform bound and the completeness witness belong to

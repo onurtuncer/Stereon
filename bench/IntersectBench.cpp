@@ -280,49 +280,60 @@ B2::M::Answer ModellingAnswer(const B2::SsiCase& c,
     return answer;
 }
 
-/// A B2.M row's cases with their shape score and their M evidence, made on
-/// first use, outside the timed loop.
+/// A B2.M row's cases with their shape score and their M evidence over the
+/// whole manifest, and the cases the timed loop runs, made on first use,
+/// outside the timed loop.
 struct ModellingRow {
     std::vector<B2::SsiCase> Items;
     B2::Score Shape;
     B2::M::Score Evidence;
+    B2::M::Subset Compared;
+    std::vector<const B2::SsiCase*> Timed;
 };
 
 /// The row of a pair: every case of its manifest intersected, reduced to a
-/// record and scored, once.
+/// record and scored, once; then the comparable subset fixed.
 const ModellingRow& ModellingRowOf(const std::string& pair)
 {
     static std::map<std::string, ModellingRow> rows;
     if (const auto found = rows.find(pair); found != rows.end()) {
         return found->second;
     }
-    ModellingRow row{B2::PairCases(pair), {}, {}};
+    ModellingRow& row = rows[pair];
+    row.Items = B2::PairCases(pair);
     std::vector<B2::Found> answers;
     for (const B2::SsiCase& c : row.Items) {
         const auto result = Intersect(c.A, c.BoxA, c.B, c.BoxB, c.Tolerance, B2::Ctx());
         // The record's evaluators refer to the result: score it while it lives.
-        B2::M::ScoreCase(c, ModellingAnswer(c, result), row.Evidence);
+        static_cast<void>(B2::M::ScoreCase(c, ModellingAnswer(c, result), row.Evidence));
         answers.push_back(B2::FoundOf(result, c.Anchor, c.Scale));
     }
     row.Shape = B2::ScoreSsi(row.Items, answers);
-    return rows.emplace(pair, std::move(row)).first->second;
+    row.Compared = B2::M::ComparableCases(pair, row.Items.size());
+    for (std::size_t i = 0; i < row.Items.size(); ++i) {
+        if (row.Compared[i] != 0) {
+            row.Timed.push_back(&row.Items[i]);
+        }
+    }
+    return row;
 }
 
-/// B2.M: the unchanged public operation with its certificate, on the whole
-/// B2.3 manifest of the pair. The result is the modelling-ready output
-/// itself, so nothing is added to the timed call.
+/// B2.M: the unchanged public operation with its certificate, on the
+/// comparable cases of the pair's B2.3 manifest. The result is the
+/// modelling-ready output itself, so nothing is added to the timed call.
+/// The shape and M counters are Stereon's over the whole manifest.
 void ModellingSurface(benchmark::State& state, const std::string& pair)
 {
     const ModellingRow& row = ModellingRowOf(pair);
     for (auto _ : state) {
-        for (const B2::SsiCase& c : row.Items) {
-            auto result = Intersect(c.A, c.BoxA, c.B, c.BoxB, c.Tolerance, B2::Ctx());
+        for (const B2::SsiCase* c : row.Timed) {
+            auto result = Intersect(c->A, c->BoxA, c->B, c->BoxB, c->Tolerance, B2::Ctx());
             benchmark::DoNotOptimize(result);
         }
     }
-    state.SetItemsProcessed(state.iterations() * static_cast<std::int64_t>(row.Items.size()));
+    state.SetItemsProcessed(state.iterations() * static_cast<std::int64_t>(row.Timed.size()));
     B2::Report(state, row.Shape);
-    B2::M::Report(state, row.Evidence);
+    B2::M::Report(state, row.Evidence, row.Compared);
 }
 
 /// Benchmark one analytic SSI fixture; score correctness before the timed loop.
