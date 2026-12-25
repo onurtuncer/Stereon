@@ -29,6 +29,7 @@
 #include <limits>
 #include <numbers>
 #include <string>
+#include <utility>
 #include <vector>
 
 import Stereon.Intersect;
@@ -1100,4 +1101,59 @@ TEST_CASE("a mixed repeated-factor node has two tangent and two crossing half-br
     const auto graph = HigherGraph(HigherKind::Mixed);
     CheckHigherGraph(HigherKind::Mixed, graph, Wide(0.0));
     CheckHigherGraph(HigherKind::Mixed, Transposed(ReversedU(graph)), Wide(0.0));
+}
+
+/// The actual certified triple node, cusp and mixed node must not expose
+/// a smooth derivative at the common singular endpoint (ADR-0063).
+TEST_CASE("higher-order SSI singular endpoints carry no usable derivative",
+          "[intersect][generic][node][higher-order][linearization]")
+{
+    using Stereon::DerivativeStatus;
+    for (const HigherKind kind : {HigherKind::Triple, HigherKind::Cusp, HigherKind::Mixed}) {
+        const Surface a{HigherGraph(kind)};
+        const Surface b{Wide(0.0)};
+        for (const bool swapped : {false, true}) {
+            const Surface& first = swapped ? b : a;
+            const Surface& second = swapped ? a : b;
+            const auto all = Box2::Everything();
+            const auto result = Intersect(first, all, second, all, tolerance, ctx);
+            REQUIRE(result.has_value());
+            REQUIRE(result->Branches.size() == HigherEnds(kind).size());
+
+            Stereon::ParameterSet parameters;
+            const auto p = *parameters.Add("pole", Stereon::ParameterQuantity::Length, 1.0);
+            Stereon::SensitivityContext sensitivity(std::move(parameters));
+            REQUIRE(sensitivity.SetSeed(std::vector<double>{1.0}).has_value());
+            const std::vector<double> adjoint(Stereon::BranchPointValues, 1.0);
+            REQUIRE(sensitivity.SetAdjoint(adjoint).has_value());
+            const std::vector<Stereon::SurfaceBinding> bindings{
+                {p, Stereon::SurfaceComponent::PoleZ, 0}};
+            for (std::size_t i = 0; i < result->Branches.size(); ++i) {
+                const auto& branch = result->Branches[i];
+                const double lo = branch.Range.GetLower();
+                const double hi = branch.Range.GetUpper();
+                const double t = Distance(Eval(branch.Curve3d, lo), BowlBottom) <
+                                         Distance(Eval(branch.Curve3d, hi), BowlBottom)
+                                     ? lo
+                                     : hi;
+                REQUIRE(Distance(Eval(branch.Curve3d, t), BowlBottom) <= branch.Bound);
+                const std::array<Stereon::BranchSample, 1> samples{{{i, t}}};
+                const auto jvp = Stereon::IntersectJvp(first, bindings, second, {}, *result,
+                                                       samples, sensitivity);
+                const auto vjp = Stereon::IntersectVjp(first, bindings, second, {}, *result,
+                                                       samples, sensitivity);
+                INFO("kind " << static_cast<int>(kind) << " swapped " << swapped << " branch "
+                             << i);
+                INFO(IntersectTest::ErrorText(jvp));
+                INFO(IntersectTest::ErrorText(vjp));
+                REQUIRE(jvp.has_value());
+                REQUIRE(vjp.has_value());
+                for (const auto* product : {&*jvp, &*vjp}) {
+                    CHECK((product->GetStatus() == DerivativeStatus::Nondifferentiable ||
+                           product->GetStatus() == DerivativeStatus::Indeterminate));
+                    CHECK_FALSE(product->GetValues().has_value());
+                }
+            }
+        }
+    }
 }
