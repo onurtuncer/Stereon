@@ -3483,6 +3483,99 @@ namespace {
 
 namespace {
 
+/// A sphere-like surface's chart about its X axis and the surface that
+/// chart follows; nothing for any other surface.
+[[nodiscard]] std::optional<AboutX> AboutXOf(const AnalyticSurface& analytic, const int rotated)
+{
+    if (const Sphere* sphere = std::get_if<Sphere>(&analytic)) {
+        return AboutXOf(*sphere, rotated);
+    }
+    if (const Ellipsoid* ellipsoid = std::get_if<Ellipsoid>(&analytic)) {
+        return AboutXOf(*ellipsoid, rotated);
+    }
+    return std::nullopt;
+}
+
+/// A sphere-like surface's own parameters of a point near it.
+[[nodiscard]] Point2 OwnParameters(const AnalyticSurface& analytic, const Point3& p)
+{
+    if (const Sphere* sphere = std::get_if<Sphere>(&analytic)) {
+        return OwnParameters(*sphere, p);
+    }
+    return OwnParameters(std::get<Ellipsoid>(analytic), p);
+}
+
+/// A touch found on the chart about X, in the surface's own parameters:
+/// those of its point's radial projection. The bound grows by the distance
+/// from the point to the surface's point at those parameters, as evaluated
+/// and with the evaluation's rounding, so that it still bounds how far the
+/// reported point lies from the reported parameters' point.
+[[nodiscard]] IntersectionPoint InOwnParameters(IntersectionPoint touch,
+                                                const AnalyticSurface& analytic)
+{
+    touch.OnB = OwnParameters(analytic, touch.Position);
+    const Point3 there = Eval(SurfaceOf(analytic), touch.OnB);
+    const double largest = std::max({std::abs(there.X), std::abs(there.Y), std::abs(there.Z),
+                                     std::abs(touch.Position.X), std::abs(touch.Position.Y),
+                                     std::abs(touch.Position.Z)});
+    const Interval off = Interval{Distance(there, touch.Position)} +
+                         Interval{64.0 * std::numeric_limits<double>::epsilon() * largest};
+    touch.Bound = (Interval{touch.Bound} + off).GetUpper();
+    return touch;
+}
+
+/// The generic search of a B-spline against the whole of a sphere-like
+/// surface charted about its X axis (AnalyticChart.hpp), for an isolated
+/// contact at a pole of the surface's own parametrisation. Only touches
+/// are taken from it: any arc found fails closed, since this chart's
+/// parameters are not the surface's and its pcurves would not be either.
+[[nodiscard]] SSIResult SplineAgainstChartAboutX(const BSplineSurface& s, const Box2& splineDomain,
+                                                 const AnalyticSurface& analytic,
+                                                 const double tolerance, const Context& ctx,
+                                                 const int rotated)
+{
+    const Vec3 shift = ShiftWith(s, PlaceOf(analytic));
+    const BSplineSurface local = Moved(s, shift);
+    const AnalyticSurface localAnalytic = MovedBy(analytic, shift);
+    const std::optional<AboutX> about = AboutXOf(localAnalytic, rotated);
+    if (!about) {
+        return Fail(ErrorCode::IntersectionFailed,
+                    "BSpline x analytic: no chart about another axis for this surface");
+    }
+    STEREON_TRY(const AnalyticChart chart, ChartOf(about->Plan));
+    if (!Consistent(chart, about->Follows)) {
+        return Fail(ErrorCode::IntersectionFailed,
+                    "BSpline x analytic: the chart about another axis does not hold its points");
+    }
+    STEREON_TRY(Atlas onSpline, AtlasOf(local, splineDomain));
+    STEREON_TRY(std::vector<PatchPair> pairs, AllPairs(onSpline.Patches, chart.Patches.Patches));
+    const SearchSettings settings{tolerance, 0x1p-7 * ctx.GetResolution(), &onSpline,
+                                  &chart.Patches};
+    STEREON_TRY(const Findings found, SearchPairs(std::move(pairs), settings, ctx.GetWorkerPool()));
+    if (!found.Arcs.empty()) {
+        return Fail(ErrorCode::IntersectionFailed,
+                    "BSpline x analytic: a branch on the chart about another axis, whose "
+                    "parameters are not the surface's");
+    }
+    SurfaceSurfaceIntersection result;
+    for (const IntersectionPoint& touch : found.Touches) {
+        IntersectionPoint own = InOwnParameters(touch, localAnalytic);
+        own.Position = own.Position + shift;
+        result.Points.push_back(own);
+    }
+    return result;
+}
+
+/// Whether the request is the whole of a sphere-like surface.
+[[nodiscard]] bool WholeSphereLike(const AnalyticSurface& analytic, const Box2& requested)
+{
+    if (!std::holds_alternative<Sphere>(analytic) && !std::holds_alternative<Ellipsoid>(analytic)) {
+        return false;
+    }
+    const Box2 whole = Domain(SurfaceOf(analytic));
+    return Contains(requested.X, whole.X) && Contains(requested.Y, whole.Y);
+}
+
 /// The search against the chart, and, failing closed, again with the
 /// chart's turns started an eighth of a turn further on, five eighths
 /// (the seam opposite) and then one (beside): a contact on the closed
@@ -3500,6 +3593,15 @@ namespace {
             return result;
         }
         why += std::string(why.empty() ? "" : "; ") + std::string(result.error().GetMessage());
+    }
+    if (WholeSphereLike(analytic, analyticDomain)) {
+        // A contact at a pole of the surface's own chart: regular on the
+        // chart about its X axis.
+        SSIResult result = SplineAgainstChartAboutX(s, splineDomain, analytic, tolerance, ctx, 0);
+        if (result || result.error().GetCode() != ErrorCode::IntersectionFailed) {
+            return result;
+        }
+        why += "; " + std::string(result.error().GetMessage());
     }
     return Fail(ErrorCode::IntersectionFailed, why);
 }
