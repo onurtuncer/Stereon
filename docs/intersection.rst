@@ -2412,7 +2412,14 @@ box is not proved and doubled where it is; all of them or none are kept.
 Each box reaches across as far as the step is long, and at least as far as
 the *band* where the surfaces part by eight tolerances
 (:math:`\sqrt{16 \tau / |h_{aa}|}` by the relative curvature at the valley),
-so that the pairs of patches left outside the region are proved apart; the
+so that the pairs of patches left outside the region are proved apart. Where
+the curvature leaves room the band is wider, up to where they part by
+thirty-two tolerances, but no wider than a sixteenth of the radius
+:math:`1 / |h_{aa}|`: the flanks just outside a band of eight tolerances are
+so close that proving them apart takes many small pairs, while a band that is
+a large part of the radius is not proved convex in one box. A step not
+proved over the wider band is tried over the band of eight tolerances before
+it is halved. The width is a choice of box, not part of what is proved. The
 wide boxes' sides are widened outward to a dyadic grid of each searched
 domain, so that consecutive regions share most of their sides. The boxes
 become arcs, recorded where the search has found nothing yet, and settled
@@ -2498,7 +2505,8 @@ curve outside the cases above, a branch point not proved a transverse node (a
 degenerate Hessian, as where three branches cross; a node on a knot line or
 seam with a crease or a gap beyond the tolerance; a node whose gap the
 tolerance does not admit), an overlap, and a search past its budget of
-:math:`2^{14}` pairs return ``IntersectionFailed``, naming the patches, never
+:math:`2^{14}` pairs, and :math:`2^{8}` more for each region a trace has
+settled, return ``IntersectionFailed``, naming the patches, never
 a partial or an unproved empty result (``src/intersect/GenericSSI.cpp``;
 nodes in ``tests/intersect/GenericSSINodeTests.cpp``, tangencies along a
 curve in ``tests/intersect/GenericSSITangentTests.cpp``, touches in
@@ -2581,10 +2589,29 @@ Both are guesses or tighter enclosures of the same quantity: what is
 proved is unchanged. A tube along a torus's inner equator answers with
 them too.
 
-Not answered yet, and failing closed: a tube tangent to a torus along a
-quarter of its outer equator, which is proved along its whole valley but
-whose flanks then take more pairs to prove apart than the search's budget
-of :math:`2^{14}` (``tests/intersect/SplineAnalyticTangencyTests.cpp``).
+A tube tangent to a torus along a quarter of its outer equator was proved
+along its whole valley, but its flanks then took more pairs to prove apart
+than the search's budget. It answers since the band may be wider and the
+budget grows with the regions a trace settles (below); all twenty fixtures
+of ``tests/intersect/SplineAnalyticTangencyTests.cpp`` now answer.
+
+**The budget after a trace.** Carving a trace's regions out of the pairs
+around them cuts those pairs into many small ones, each of which is visited:
+a valley of some two hundred and fifty regions took about a hundred thousand
+visits at a band of eight tolerances, and thirty thousand at thirty-two,
+against a budget of :math:`2^{14}`. The budget is therefore
+:math:`2^{14} + 2^{8} R` visits, :math:`R` the number of regions settled so
+far. It bounds work only; what a visit proves is unchanged, and the search
+still ends, a trace settling finitely many regions.
+
+Two rational surfaces tangent along a curve answer with this: a full-turn
+rational cylinder and a patch of a sphere touching along an arc of the
+equator inside one quarter of the cylinder
+(``tests/intersect/GenericSSITangentSeamTests.cpp``). Not answered yet, and
+failing closed: the same arc across one of the cylinder's knot lines or its
+seam. The cylinder's middle weights are :math:`\sqrt{1/2}` rounded, so it is
+:math:`C^1` there only up to rounding, no box of the trace may reach across
+the line, and a trace cannot yet end on a line of the covering surface.
 
 .. todo::
 
