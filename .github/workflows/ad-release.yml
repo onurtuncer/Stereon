@@ -9,6 +9,7 @@ on:
     paths:
       - '.github/workflows/ad-release.yml'
       - 'tools/check_ad_release.py'
+      - 'tools/ad_release_inventory.json'
       - 'tools/check_capabilities.py'
       - 'tools/check_dependencies.py'
       - 'src/**'
@@ -17,7 +18,19 @@ on:
       - 'CMakeLists.txt'
       - 'CMakePresets.json'
   push:
+    branches: [main]
     tags: ['v*']
+    paths:
+      - '.github/workflows/ad-release.yml'
+      - 'tools/check_ad_release.py'
+      - 'tools/ad_release_inventory.json'
+      - 'tools/check_capabilities.py'
+      - 'tools/check_dependencies.py'
+      - 'src/**'
+      - 'tests/**'
+      - 'cmake/**'
+      - 'CMakeLists.txt'
+      - 'CMakePresets.json'
   workflow_dispatch:
 
 permissions:
@@ -30,6 +43,7 @@ concurrency:
 env:
   CMAKE_BUILD_PARALLEL_LEVEL: "4"
   CTEST_OUTPUT_ON_FAILURE: "1"
+  CTEST_PARALLEL_LEVEL: "4"
 
 jobs:
   ad-evidence:
@@ -65,11 +79,16 @@ jobs:
           cmake --preset gcc16-release -DSTEREON_WARNINGS_AS_ERRORS=ON -DSTEREON_WITH_CPPAD=ON
           grep -Fx 'STEREON_WITH_CPPAD:BOOL=ON' build/gcc16-release/CMakeCache.txt
           cmake --build --preset gcc16-release
+      - name: Record discovered test inventory
+        run: ctest --preset gcc16-release --show-only=json-v1 > build/ad-release/discovery.json
       - name: Run all native tests and CppAD integration
         run: |
           ctest --preset gcc16-release --no-tests=error --output-junit "$PWD/build/ad-release/results.xml"
       - name: Reject missing or skipped mandatory AD evidence
-        run: python3 tools/check_ad_release.py build/ad-release/results.xml
+        run: |
+          python3 tools/check_ad_release.py build/ad-release/results.xml \
+            --inventory tools/ad_release_inventory.json --discovery build/ad-release/discovery.json
+          cp tools/ad_release_inventory.json build/ad-release/inventory.json
       - name: Upload revision-bound evidence
         if: always()
         uses: actions/upload-artifact@v7

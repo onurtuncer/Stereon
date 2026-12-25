@@ -1246,12 +1246,19 @@ struct BranchPoint {
     std::string_view Reason;
 };
 
+/// Whether t is a parameter of the branch: in its Range and in the domain
+/// of each of its three curves. A periodic curve, a circle or an ellipse,
+/// is defined at every parameter (Eval takes it modulo the period), and a
+/// branch that crosses its seam has a Range past the curve's base turn,
+/// while the pcurve fitted over that Range has it as its domain.
 [[nodiscard]] bool OnBranch(const IntersectionBranch& branch, const double t)
 {
+    const auto defined = [t](const auto& curve) {
+        return Contains(Domain(curve), t) || Period(curve) > 0.0;
+    };
     return std::isfinite(t) && !branch.Curve3d.IsEmpty() && !branch.OnA.IsEmpty() &&
-           !branch.OnB.IsEmpty() && Contains(branch.Range, t) &&
-           Contains(Domain(branch.Curve3d), t) && Contains(Domain(branch.OnA), t) &&
-           Contains(Domain(branch.OnB), t);
+           !branch.OnB.IsEmpty() && Contains(branch.Range, t) && defined(branch.Curve3d) &&
+           defined(branch.OnA) && defined(branch.OnB);
 }
 
 /// An end of a certified branch of a bounded range: where it is, and the
@@ -1322,6 +1329,87 @@ struct BranchEnd {
     });
 }
 
+/// A certified range endpoint whose current pcurve witnesses still agree
+/// with the branch's spatial point within its recorded bound and rounding.
+/// A failed refinement there can be a singular endpoint, not stale input.
+/// In particular, a cusp has only two incident branch ends, not three.
+[[nodiscard]] bool EndpointWitnesses(const Surface& a, const Surface& b,
+                                     const IntersectionBranch& branch, const double t,
+                                     const Point3& x0)
+{
+    if (!branch.IsCertified() || !branch.Range.IsBounded() ||
+        (t > branch.Range.GetLower() && t < branch.Range.GetUpper())) {
+        return false;
+    }
+    const Point3 pa = Eval(a, Within(a, Eval(branch.OnA, t)));
+    const Point3 pb = Eval(b, Within(b, Eval(branch.OnB, t)));
+    return Coincide(x0, branch.Bound, pa, 0.0) && Coincide(x0, branch.Bound, pb, 0.0);
+}
+
+/// A sample where the branch's curve has no tangent: at a witnessed
+/// certified endpoint the point is filled from the pcurves and has no
+/// ordinary derivative (Nondifferentiable at a node or on a branch that is
+/// not a crossing, Indeterminate otherwise); anywhere else InvalidInput.
+[[nodiscard]] Result<BranchPoint> PointWithoutTangent(const Surface& a, const Surface& b,
+                                                      const IntersectionBranch& branch,
+                                                      const double t, const bool atNode,
+                                                      const bool witnessed,
+                                                      const std::string_view where)
+{
+    if (!witnessed) {
+        return Fail(ErrorCode::InvalidInput,
+                    std::string(where) + ": the branch has no tangent at the sample");
+    }
+    BranchPoint p;
+    p.System.Tangent = Vec3{};
+    Fill(a, b, Eval(branch.OnA, t), Eval(branch.OnB, t), p.System);
+    p.Status = atNode || branch.Contact != ContactType::Crossing
+                   ? DerivativeStatus::Nondifferentiable
+                   : DerivativeStatus::Indeterminate;
+    p.Reason = "a certified endpoint has no regular tracking tangent";
+    return p;
+}
+
+/// A point with a derivative refined onto both surfaces from x0, and
+/// classified again there. A grazing certified endpoint is not refined
+/// into a nearby regular crossing; a point Newton's method cannot bring
+/// onto both surfaces is Indeterminate when it grazes or is a witnessed
+/// endpoint, and a stale branch (InvalidInput) otherwise.
+[[nodiscard]] Result<BranchPoint> RefinedPoint(const Surface& a, const Surface& b,
+                                               const IntersectionBranch& branch, const Point3& x0,
+                                               const bool endpoint, BranchPoint p,
+                                               const std::string_view where)
+{
+    // At a cusp the fitted endpoint may have a small nonzero conditioning
+    // even though the exact intersection is singular. Do not refine it
+    // into a nearby regular crossing and report a derivative of that point.
+    if (endpoint && p.Status == DerivativeStatus::NearEvent) {
+        p.Status = DerivativeStatus::Indeterminate;
+        p.Reason = "a certified grazing endpoint has no established regular continuation";
+        return p;
+    }
+    Refine(a, b, x0, p.System);
+    if (OnBoth(p.System, x0, branch.Bound)) {
+        std::tie(p.Status, p.Reason) = ClassifyBranch(branch, p.System);
+        return p;
+    }
+    if (p.System.Conditioning < NearEventSine) {
+        p.Status = DerivativeStatus::Indeterminate;
+        p.Reason = "a grazing crossing Newton's method could not bring onto both surfaces";
+        return p;
+    }
+    if (endpoint) {
+        p.Status = DerivativeStatus::Indeterminate;
+        p.Reason = "a certified endpoint still lies within its bound, but its tracking "
+                   "system could not be refined";
+        return p;
+    }
+    return Fail(ErrorCode::InvalidInput,
+                std::string(where) +
+                    ": stale branch: its point does not lie on both current surfaces within "
+                    "its bound");
+}
+
 /// The branch's point at t, refined onto both surfaces when it has a
 /// derivative. A point at a node of the result has none: the surfaces are
 /// tangent there and the intersection is not a curve but a crossing of
@@ -1337,12 +1425,13 @@ struct BranchEnd {
     }
     const Point3 x0 = Eval(branch.Curve3d, t);
     const Vec3 direction = Deriv(branch.Curve3d, t, 1);
-    if (!(Length(direction) > 0.0) || !std::isfinite(Length(direction))) {
-        return Fail(ErrorCode::InvalidInput,
-                    std::string(where) + ": the branch has no tangent at the sample");
+    const double length = Length(direction);
+    if (!(length > 0.0) || !std::isfinite(length)) {
+        const bool witnessed = std::isfinite(length) && EndpointWitnesses(a, b, branch, t, x0);
+        return PointWithoutTangent(a, b, branch, t, atNode, witnessed, where);
     }
     BranchPoint p;
-    p.System.Tangent = direction / Length(direction);
+    p.System.Tangent = direction / length;
     Fill(a, b, Eval(branch.OnA, t), Eval(branch.OnB, t), p.System);
     std::tie(p.Status, p.Reason) = ClassifyBranch(branch, p.System);
     if (atNode && p.Status != DerivativeStatus::Nondifferentiable) {
@@ -1354,20 +1443,8 @@ struct BranchEnd {
     if (!HasDerivative(p.Status)) {
         return p;
     }
-    Refine(a, b, x0, p.System);
-    if (OnBoth(p.System, x0, branch.Bound)) {
-        std::tie(p.Status, p.Reason) = ClassifyBranch(branch, p.System);
-        return p;
-    }
-    if (p.System.Conditioning < NearEventSine) {
-        p.Status = DerivativeStatus::Indeterminate;
-        p.Reason = "a grazing crossing Newton's method could not bring onto both surfaces";
-        return p;
-    }
-    return Fail(ErrorCode::InvalidInput,
-                std::string(where) +
-                    ": stale branch: its point does not lie on both current surfaces within "
-                    "its bound");
+    return RefinedPoint(a, b, branch, x0, EndpointWitnesses(a, b, branch, t, x0), std::move(p),
+                        where);
 }
 
 /// The samples' systems, the result's status and its diagnostics.
