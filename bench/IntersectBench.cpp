@@ -28,11 +28,13 @@
 #include <benchmark/benchmark.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <functional>
 #include <limits>
 #include <map>
 #include <numbers>
@@ -45,6 +47,7 @@
 import Stereon.Intersect;
 
 #include "IntersectCases.hpp"
+#include "ModellingReady.hpp"
 
 namespace {
 
@@ -237,6 +240,91 @@ void NativePcurveSurface(benchmark::State& state, const std::string& pair)
     B2::ReportNativePcurves(state, score);
 }
 
+// --- ADR-0060 M: modelling-ready output -----------------------------------------
+
+/// A branch of Stereon's result as a neutral record: its own curve and
+/// pcurves, which share the branch's range, on the branch's parameter. An
+/// unbounded branch is sampled over the window B2's shape scoring uses.
+B2::M::Branch ModellingBranch(const B2::SsiCase& c, const Stereon::IntersectionBranch& branch)
+{
+    const std::vector<double> window = B2::BranchParameters(branch, c.Anchor, c.Scale);
+    const bool empty = branch.Range.IsEmpty();
+    return {[&branch](const double t) { return Eval(branch.Curve3d, t); },
+            [&branch](const double t) { return Eval(branch.OnA, t); },
+            [&branch](const double t) { return Eval(branch.OnB, t); },
+            branch.Range.GetLower(),
+            branch.Range.GetUpper(),
+            !empty,
+            !empty,
+            window.front(),
+            window.back()};
+}
+
+/// Stereon's result as a neutral record. A refusal is no answer; an overlap
+/// carries its regions on both surfaces (OverlapRegion).
+B2::M::Answer ModellingAnswer(const B2::SsiCase& c,
+                              const Stereon::Result<Stereon::SurfaceSurfaceIntersection>& result)
+{
+    B2::M::Answer answer;
+    if (!result) {
+        return answer;
+    }
+    answer.Done = true;
+    answer.OverlapWithDomains = !result->Overlaps.empty();
+    for (const Stereon::IntersectionBranch& branch : result->Branches) {
+        answer.Branches.push_back(ModellingBranch(c, branch));
+    }
+    for (const Stereon::IntersectionPoint& point : result->Points) {
+        answer.Contacts.push_back({point.Position, point.OnA, point.OnB});
+    }
+    return answer;
+}
+
+/// A B2.M row's cases with their shape score and their M evidence, made on
+/// first use, outside the timed loop.
+struct ModellingRow {
+    std::vector<B2::SsiCase> Items;
+    B2::Score Shape;
+    B2::M::Score Evidence;
+};
+
+/// The row of a pair: every case of its manifest intersected, reduced to a
+/// record and scored, once.
+const ModellingRow& ModellingRowOf(const std::string& pair)
+{
+    static std::map<std::string, ModellingRow> rows;
+    if (const auto found = rows.find(pair); found != rows.end()) {
+        return found->second;
+    }
+    ModellingRow row{B2::PairCases(pair), {}, {}};
+    std::vector<B2::Found> answers;
+    for (const B2::SsiCase& c : row.Items) {
+        const auto result = Intersect(c.A, c.BoxA, c.B, c.BoxB, c.Tolerance, B2::Ctx());
+        // The record's evaluators refer to the result: score it while it lives.
+        B2::M::ScoreCase(c, ModellingAnswer(c, result), row.Evidence);
+        answers.push_back(B2::FoundOf(result, c.Anchor, c.Scale));
+    }
+    row.Shape = B2::ScoreSsi(row.Items, answers);
+    return rows.emplace(pair, std::move(row)).first->second;
+}
+
+/// B2.M: the unchanged public operation with its certificate, on the whole
+/// B2.3 manifest of the pair. The result is the modelling-ready output
+/// itself, so nothing is added to the timed call.
+void ModellingSurface(benchmark::State& state, const std::string& pair)
+{
+    const ModellingRow& row = ModellingRowOf(pair);
+    for (auto _ : state) {
+        for (const B2::SsiCase& c : row.Items) {
+            auto result = Intersect(c.A, c.BoxA, c.B, c.BoxB, c.Tolerance, B2::Ctx());
+            benchmark::DoNotOptimize(result);
+        }
+    }
+    state.SetItemsProcessed(state.iterations() * static_cast<std::int64_t>(row.Items.size()));
+    B2::Report(state, row.Shape);
+    B2::M::Report(state, row.Evidence);
+}
+
 /// Benchmark one analytic SSI fixture; score correctness before the timed loop.
 /// Time the full Intersect call and result destruction, including certification.
 void SurfaceFixture(benchmark::State& state, const B2::SsiCase& item)
@@ -300,6 +388,10 @@ void Register(const std::string& name, const std::string& cases)
     for (const std::string& pair : B2::NativePcurvePairs) {
         benchmark::RegisterBenchmark(("M0/NativePcurves/" + pair + "/Stereon").c_str(),
                                      NativePcurveSurface, pair);
+    }
+    for (const std::string& pair : B2::AnalyticPairs) {
+        benchmark::RegisterBenchmark(("B2.M/SSI/" + pair + "/Stereon").c_str(), ModellingSurface,
+                                     pair);
     }
     RegisterAttribution();
     return true;

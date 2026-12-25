@@ -8,7 +8,7 @@
 Benchmark pairing and reproducibility
 =====================================
 
-Pair measurements by operation, variant and implementation. bench_report.py uses median CPU time over repetitions and reports the largest relative deviation from the median alongside ratios. An unmatched pair cannot support a comparative speed claim. bench_trend.py orders stored runs and compares consecutive results against the configured threshold. Cross-platform geometry comparison checks topology and coordinate tolerances; bit identity is recorded separately. The benchmark manual defines the local workloads, thresholds and release criteria.
+Pair measurements by operation, variant and implementation. bench_report.py uses median CPU time over repetitions and reports the largest relative deviation from the median alongside ratios. An unmatched pair cannot support a comparative speed claim. The modelling-ready rows (B2.M, ADR-0060) reduce both libraries' answers to one neutral record and count, case by case, the obligations a record fails; a family's speed is gated only when every case of its manifest is qualified for both libraries (:doc:`/benchmarks`). bench_trend.py orders stored runs and compares consecutive results against the configured threshold. Cross-platform geometry comparison checks topology and coordinate tolerances; bit identity is recorded separately. The benchmark manual defines the local workloads, thresholds and release criteria.
 
 For experimental design and variability, see :cite:p:`kalibera2013benchmark`.
 
@@ -28,6 +28,7 @@ Implementation notes
    bench/IntersectCases.hpp
    bench/Memory.cpp
    bench/Memory.hpp
+   bench/ModellingReady.hpp
    bench/RobustBench.cpp
    bench/SimdBench.cpp
    bench/SurfaceDerivativeBench.cpp
@@ -38,5 +39,6 @@ Implementation notes
    bench/occt/OcctTopoBench.cpp
    tools/bench_report.py
    tools/bench_trend.py
+   tests/intersect/ModellingReadyTests.cpp
    tools/check_release_benchmarks.py
    tools/compare_g2.py
