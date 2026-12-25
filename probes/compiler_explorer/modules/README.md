@@ -27,7 +27,7 @@ archives the checkout revision, toolchain metadata, configure/build/test
 logs and compile commands. This provides native evidence independently of
 the public CE service and any failures in the full kernel build.
 
-## Subsequent public CE experiment (not enabled here)
+## Public CE build experiment
 
 The [official API documentation](https://github.com/compiler-explorer/compiler-explorer/blob/main/docs/API.md)
 describes a CMake project endpoint, `POST /api/compiler/g162/build/cmake`
@@ -38,8 +38,16 @@ CMake modules. Use the documented build-system arguments, select Ninja if
 necessary, and request the main executable. Keep the full response and
 distinguish configure, compile, link and execution failures.
 
-Do not send the CMake project to public CE until the first language-probe
-results and the native fixture are reviewed. No external request is made
-by this project or its native CI job. Partitions, transitive imports,
-imported contracts, real Stereon consumers and SDK installation remain
-separate follow-up slices.
+The public job in the native feasibility workflow requires the native
+compile/link/run job to pass, runs offline tests and the two live reference
+language probes on the same revision, then makes one CMake build request.
+It is enabled only for manual dispatch and this repository's own
+`ce/public-module-build-spike` branch. No external fork triggers it.
+
+The response, exact request, committed source hashes and revision are
+archived. A refusal, timeout or missing build/disassembly evidence is
+not a pass. Even a reported build success does not verify remote execution;
+that is a distinct next experiment after reviewing actual output.
+
+Partitions, transitive imports, imported contracts, real Stereon consumers
+and SDK installation remain follow-up slices.

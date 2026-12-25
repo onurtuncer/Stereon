@@ -21,6 +21,8 @@ The standalone contract and reflection fixtures compile only on the reference co
 
 Routine inventory: ``Double``, ``Increment``, ``main``, ``increment``, ``identity``, ``request_json``, ``compilers``, ``select_compiler``, ``compile_probe``, ``revision``, ``probe_record``, ``write_record``, ``test_discovery_and_exact_selection``, ``test_malformed_inventory``, ``test_compile_assembly_only``, ``test_missing_assembly_is_not_success``, ``test_timeout_is_not_compiler_refusal``, ``test_unapproved_probe_never_reads_or_uploads``, ``test_refusal_with_provenance`` and ``test_unavailable_not_success``.
 
+The public module probe reads only the committed fixture files, checks language evidence against the revision, requests a CMake build without execution and classifies build/disassembly evidence. Its unit tests cover the bounded payload, missing evidence and failed stages. Routines: ``committed_files``, ``request_body``, ``check_language_evidence``, ``classify``, ``main``, ``test_payload_is_bounded_and_no_execution``, ``test_only_committed_fixture_files``, ``test_prior_language_results_required``, ``test_failed_stage_cannot_pass``, ``test_incomplete_evidence_cannot_pass`` and ``test_build_success_is_not_execution_evidence``.
+
 Implementation notes
 --------------------
 
@@ -36,6 +38,8 @@ is only the automated minimum; it does not establish full family coverage,
 platform qualification, derivative performance or owner sign-off.
 
 .. algorithm-sources::
+   tools/compiler_explorer/test_run_module_probe.py
+   tools/compiler_explorer/run_module_probe.py
    tools/compiler_explorer/test_run_probes.py
    tools/compiler_explorer/run_probes.py
    probes/compiler_explorer/modules/main.cpp
@@ -162,6 +166,7 @@ platform qualification, derivative performance or owner sign-off.
    tests/intersect/SplineClosestApproachTests.cpp
    tests/intersect/SplineCurvePairTests.cpp
    tests/intersect/SplineJointLinearizationTests.cpp
+   tests/intersect/SplineSplitPointTests.cpp
    tests/intersect/SplineSurfaceTests.cpp
    tests/intersect/SsiCorpusGateTests.cpp
    tests/intersect/SurfaceCorpusTests.cpp
