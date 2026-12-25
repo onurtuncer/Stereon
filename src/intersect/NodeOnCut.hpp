@@ -45,10 +45,21 @@
 // the searched domain, recorded as a settled region where nothing was found
 // yet, and carved from the search.
 //
+// A node on cuts of both surfaces. C's cell is continued past its cut as
+// S's is, and the node proved on the pair of continued cells. Fact 5 for
+// C's cut lines, which are straight in C's parameters only, comes from the
+// same proof with the surfaces exchanged (CoverCutsKeepClear): the common
+// points with their foot on a cut line of C lie within the window of the
+// node. A half-branch of the first proof, whose feet lie in C's centred
+// box, therefore leaves C's searched domain only within that window, and
+// past it lies on the side of its end's foot. The half-branches reported
+// are those whose end lies in S's searched domain and whose end's foot
+// lies in C's; the settled region is cut back to both.
+//
 // Not settled, and failing closed: a cut along a direction the Hessian's
-// form does not keep of one sign (a branch along the cut), a node on cuts of
-// both surfaces at once, and a window wider than the resolution allows. A
-// node on a knot line or seam as well as a cut is CutSeamNode.hpp's.
+// form does not keep of one sign (a branch along the cut), and a window
+// wider than the resolution allows. A node on a knot line or seam as well
+// as a cut is CutSeamNode.hpp's, for a cut of one surface.
 
 namespace Stereon::Detail {
 namespace {
@@ -247,12 +258,100 @@ struct CutNode {
     Box2 OnC;
 };
 
+/// The cover's side of a node on cuts of both surfaces: C's searched
+/// domain and the cut sides its cell lies on, and S's continued cell with
+/// the candidate's place on it, from which a patch of S is taken wide
+/// enough to cover C's centred box when the surfaces exchange their parts.
+struct CoverCut {
+    Box2 Searched;
+    CutSides Sides;
+    const Patch* WideS;
+    Point2 OnS;
+    std::array<double, 2> MarginS;
+};
+
+/// Fact 5 on C's cut lines. They are straight in C's parameters, not in
+/// S's, so the node is proved once more with the surfaces exchanged: C's
+/// centred box the small patch, a patch of S about the candidate its cover,
+/// narrowed until facts 1 to 4 hold. That proof's height and Hessian are
+/// over C's box, and CutsKeepClear on them is fact 5 for C's cuts: the
+/// surfaces' common points with their foot on a cut line of C through that
+/// box and their point of S in that cover lie within the window of the
+/// node. The half-branches of the first proof have their feet in C's box
+/// and their points in S's small box `small`, which the cover must hold, so
+/// each crosses C's cut only there.
+[[nodiscard]] bool CoverCutsKeepClear(const Patch& cover, const Box2& small, const CoverCut& cut,
+                                      const SearchSettings& s)
+{
+    for (int k = 0; k < SmallNarrowings; ++k) {
+        const double f = std::ldexp(0.5, -k);
+        const std::optional<Centred> wide =
+            CentredOn(*cut.WideS, Around(cut.OnS, f * cut.MarginS[0], f * cut.MarginS[1]));
+        if (!wide) {
+            continue;
+        }
+        if (!Contains(wide->Centre.Parameters, small)) {
+            return false;
+        }
+        const Vec3 normal =
+            NormalAt(wide->Centre, SecondNetsOf(wide->Centre), cut.OnS.X, cut.OnS.Y);
+        const PatchPair exchanged{cover, wide->Centre};
+        std::optional<NodeProof> proof = ProvedNodeAt(exchanged, normal, s);
+        const std::optional<NodeFrame> frame = FrameAbout(normal);
+        if (!proof || !frame) {
+            continue;
+        }
+        proof->At.Height = CentredHeight(exchanged, *frame, proof->At);
+        if (CutsKeepClear(proof->At, cover, cut.Searched, cut.Sides, s)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// The ends of the proved half-branches that lie in the searched domain of
+/// S and, where C is cut too, have their foot in C's.
+[[nodiscard]] std::vector<Seed> EndsInside(const std::vector<Seed>& all, const Box2& searched,
+                                           const CoverCut* const cover)
+{
+    std::vector<Seed> ends;
+    for (const Seed& end : all) {
+        if (Contains(searched, end.OnA) &&
+            (cover == nullptr || Contains(cover->Searched, end.OnB))) {
+            ends.push_back(end);
+        }
+    }
+    return ends;
+}
+
+/// The region a cut node settles and its node, both cut back to the
+/// searched domains: S's centred box in S's, and C's in C's where C is cut
+/// too. Nothing when either is empty.
+[[nodiscard]] std::optional<CutNode> CutBack(const PatchPair& centred, Seed node,
+                                             std::vector<Seed> ends, const Box2& searched,
+                                             const CoverCut* const cover)
+{
+    const Box2& onC = centred.B.Parameters;
+    const Box2 withinC = cover == nullptr ? onC : cover->Searched;
+    const Box2 s{Intersection(centred.A.Parameters.X, searched.X),
+                 Intersection(centred.A.Parameters.Y, searched.Y)};
+    const Box2 c{Intersection(onC.X, withinC.X), Intersection(onC.Y, withinC.Y)};
+    if (s.X.IsEmpty() || s.Y.IsEmpty() || c.X.IsEmpty() || c.Y.IsEmpty()) {
+        return std::nullopt;
+    }
+    node = ClampedNode(node, centred.A, searched);
+    node.OnB = ClampedInto(node.OnB, withinC);
+    return CutNode{node, std::move(ends), s, c};
+}
+
 /// The node proved on the centred pair (the small patch continued past the
-/// cut), its cuts kept clear, and its ends in the searched domain; nothing
-/// unless at least one end is.
+/// cut, and the cover past its own where `cover` is given), its cuts kept
+/// clear, and its ends in the searched domains; nothing unless at least one
+/// end is, and at least one is not.
 [[nodiscard]] std::optional<CutNode> ProvedCutNode(const PatchPair& centred, const Vec3& normal,
                                                    const Box2& searched, const CutSides& sides,
-                                                   const SearchSettings& s)
+                                                   const SearchSettings& s,
+                                                   const CoverCut* const cover = nullptr)
 {
     std::optional<NodeProof> proof = ProvedNodeAt(centred, normal, s);
     const std::optional<NodeFrame> frame = FrameAbout(normal);
@@ -260,22 +359,15 @@ struct CutNode {
         return std::nullopt;
     }
     proof->At.Height = CentredHeight(centred, *frame, proof->At);
-    if (!CutsKeepClear(proof->At, centred.A, searched, sides, s)) {
+    if (!CutsKeepClear(proof->At, centred.A, searched, sides, s) ||
+        (cover != nullptr && !CoverCutsKeepClear(centred.B, centred.A.Parameters, *cover, s))) {
         return std::nullopt;
     }
-    std::vector<Seed> ends;
-    for (const Seed& end : proof->Ends.Ends) {
-        if (Contains(searched, end.OnA)) {
-            ends.push_back(end);
-        }
-    }
-    const Interval u = Intersection(centred.A.Parameters.X, searched.X);
-    const Interval v = Intersection(centred.A.Parameters.Y, searched.Y);
-    if (ends.empty() || ends.size() == proof->Ends.Ends.size() || u.IsEmpty() || v.IsEmpty()) {
+    std::vector<Seed> ends = EndsInside(proof->Ends.Ends, searched, cover);
+    if (ends.empty() || ends.size() == proof->Ends.Ends.size()) {
         return std::nullopt;
     }
-    return CutNode{ClampedNode(proof->Ends.Node, centred.A, searched), std::move(ends), Box2{u, v},
-                   centred.B.Parameters};
+    return CutBack(centred, proof->Ends.Node, std::move(ends), searched, cover);
 }
 
 /// The node, its branches and its region into the findings, in the order
@@ -299,7 +391,8 @@ void RecordCutNode(const CutNode& n, const bool smallIsA, Findings& found)
 /// continued cell narrowed until the node is proved, or nothing.
 [[nodiscard]] std::optional<CutNode> CutNodeAround(const PatchPair& continued, const Placed& at,
                                                    const Box2& searched, const CutSides& sides,
-                                                   const SearchSettings& s)
+                                                   const SearchSettings& s,
+                                                   const CoverCut* const cut = nullptr)
 {
     for (int j = 0; j < CoverNarrowings; ++j) {
         const double fc = std::ldexp(0.5, -j);
@@ -314,9 +407,9 @@ void RecordCutNode(const CutNode& n, const bool smallIsA, Findings& found)
             const double fs = std::ldexp(0.5, -k);
             const std::optional<Centred> small =
                 CentredOn(continued.A, Around(at.OnS, fs * at.MarginS[0], fs * at.MarginS[1]));
-            std::optional<CutNode> node =
-                small ? ProvedCutNode({small->Centre, cover->Centre}, normal, searched, sides, s)
-                      : std::nullopt;
+            std::optional<CutNode> node = small ? ProvedCutNode({small->Centre, cover->Centre},
+                                                                normal, searched, sides, s, cut)
+                                                : std::nullopt;
             if (node) {
                 return node;
             }
@@ -347,6 +440,39 @@ void RecordCutNode(const CutNode& n, const bool smallIsA, Findings& found)
     return at;
 }
 
+/// The node on cut sides of both cells, where the node on S's cut alone
+/// was not proved: C's cell is continued past its own cut sides as S's was,
+/// the candidate placed on that pair, and the proof made with fact 5 on the
+/// cuts of both (CoverCutsKeepClear). Nothing where C's cell lies on no cut
+/// side, or the candidate is not in C's cell to within a 2^-30th of it.
+[[nodiscard]] std::optional<CutNode> CutNodeOnBothCuts(const PatchPair& wideS,
+                                                       const PatchPair& oriented,
+                                                       const SearchSettings& s, const bool smallIsA)
+{
+    const Atlas& atlas = smallIsA ? *s.OnA : *s.OnB;
+    const Atlas& other = smallIsA ? *s.OnB : *s.OnA;
+    const CutSides sidesC = CutSidesOf(other, oriented.B.Parameters);
+    if (std::ranges::none_of(sidesC, [](const bool b) { return b; })) {
+        return std::nullopt;
+    }
+    std::optional<Patch> continued = ContinuedPast(oriented.B, sidesC);
+    if (!continued) {
+        return std::nullopt;
+    }
+    const PatchPair wide{wideS.A, std::move(*continued)};
+    const std::optional<Placed> at =
+        CutCandidate(wide, oriented.A.Parameters, wide.B.Parameters, s);
+    const Box2& cellC = oriented.B.Parameters;
+    const Box2 slack{Inflated(cellC.X, 0x1p-30 * Width(cellC.X)),
+                     Inflated(cellC.Y, 0x1p-30 * Width(cellC.Y))};
+    if (!at || !Contains(slack, at->OnC)) {
+        return std::nullopt;
+    }
+    const CoverCut cut{other.Searched, sidesC, &wide.A, at->OnS, at->MarginS};
+    const CutSides sides = CutSidesOf(atlas, oriented.A.Parameters);
+    return CutNodeAround(wide, *at, atlas.Searched, sides, s, &cut);
+}
+
 /// The node on a cut side of S's cell, S the surface of A when smallIsA, or
 /// nothing.
 [[nodiscard]] std::optional<CutNode> CutNodeOf(const PatchPair& pair, const SearchSettings& s,
@@ -365,7 +491,9 @@ void RecordCutNode(const CutNode& n, const bool smallIsA, Findings& found)
     const PatchPair wide{std::move(*continued), oriented.B};
     const std::optional<Placed> at =
         CutCandidate(wide, oriented.A.Parameters, oriented.B.Parameters, s);
-    return at ? CutNodeAround(wide, *at, atlas.Searched, sides, s) : std::nullopt;
+    std::optional<CutNode> node =
+        at ? CutNodeAround(wide, *at, atlas.Searched, sides, s) : std::nullopt;
+    return node ? node : CutNodeOnBothCuts(wide, oriented, s, smallIsA);
 }
 
 /// A pair whose cell of S lies on a cut side of the searched domain that may

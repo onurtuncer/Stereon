@@ -2278,10 +2278,33 @@ the window's largest :math:`Q` never returns: its far part lies on the side
 of its end. The half-branches whose ends lie in the searched domain are the
 intersection there; each is reported from the node, clamped onto the cut, to
 its end, and the node, on the domain's boundary, may join fewer than four.
+
+*Cuts of both surfaces through the node.* Where the proof above finds
+nothing and :math:`C`'s cell lies on a cut side too, :math:`C`'s cell is
+continued past its cut as :math:`S`'s is, and the node is proved on the
+pair of continued cells. Fact 5 is needed for :math:`C`'s cut lines as
+well, and they are straight in :math:`C`'s parameters, not in :math:`S`'s.
+The node is therefore proved once more with the surfaces exchanged:
+:math:`C`'s centred box as the small patch, and as its cover a patch of
+:math:`S` about the node that holds :math:`S`'s small box. That proof's
+height and Hessian are over :math:`C`'s box, and fact 5 on them says that
+the common points with their foot on a cut line of :math:`C` lie within the
+window of the node. Each half-branch of the first proof has its feet in
+:math:`C`'s box and its points in :math:`S`'s small box, so it leaves
+:math:`C`'s searched domain only within that window, and past it lies on
+the side of its end's foot. The half-branches reported are those whose end
+lies in :math:`S`'s searched domain and whose end's foot lies in
+:math:`C`'s; the settled region is cut back to both domains, and the node
+is clamped onto both cuts. A cut that is also a knot line changes nothing
+here: inside a request that ends on the knot line only the Bézier piece on
+its side is searched, and its continuation is the same polynomial
+(``GenericSSICutNodeTests.cpp``, ``[both]``).
+
 Not covered, and failing closed: a cut along a direction on which the
 Hessian's form is not of one sign (a branch along the cut, as the saddle's
-line :math:`x = 1/2` on the cut :math:`u = 1/2`), a node on cuts of both
-surfaces at once, and a window wider than the resolution allows.
+line :math:`x = 1/2` on the cut :math:`u = 1/2`), cuts of both surfaces
+that leave no half-branch in both requests (the node alone, a contact on a
+cut), and a window wider than the resolution allows.
 
 A node on a cut that is also on a knot line or seam of either surface
 (``src/intersect/CutSeamNode.hpp``) is settled on the charts of a node on a
@@ -2292,7 +2315,9 @@ within the tolerance of each other. The cut through the corner is then proved
 to keep the height off zero outside D, by the charts' model integrated along
 the line from the corner, so no arc crosses the cut outside D. The arcs whose
 ends lie in the searched domain are reported from the node, which lies on the
-cut. C's chart is never continued: cuts of both surfaces still fail closed.
+cut. On these charts C's is never continued: a node on cuts of both
+surfaces is settled only by the proof above, where each cut is a requested
+cut or a knot line that the request ends on.
 
 The node is proved within the pair tolerance of both surfaces, not on them: a
 gap within the tolerance (ADR-0050) is not told apart from a crossing, so two

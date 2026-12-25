@@ -464,10 +464,74 @@ TEST_CASE("nodes on cuts the proof does not settle fail closed",
     {
         failsClosed(Surface{Saddle()}, LeftHalf, Surface{Flat()}, Everything);
     }
-    SECTION("a node on cuts of both surfaces at once")
+    SECTION("cuts of both surfaces through the node that leave no half-branch in both")
     {
-        const Box2 bowlLeft{Interval{-0.5, 0.5}, Interval{-0.5, 1.5}};
-        failsClosed(Surface{Crossing()}, LeftHalf, Surface{Bowl()}, bowlLeft);
+        // The crossing quadric keeps x <= 1/2 and the bowl x >= 1/2: only
+        // the node is in both requests, a contact on a cut.
+        failsClosed(Surface{Crossing()}, LeftHalf, Surface{Bowl()}, RightHalf);
+    }
+}
+
+/// Cuts of both surfaces through the node. The bowl's parameters are
+/// (x + 1/2) / 2 and (y + 1/2) / 2, so its halves at 1/2 are cut on x = 1/2
+/// and y = 1/2, through the node, as the crossing quadric's are. Each case
+/// answers the half-branches whose ends are in both requests, by the closed
+/// form. Before the proof continued both surfaces past their cuts, these
+/// failed closed.
+TEST_CASE("a node on cuts of both surfaces answers the half-branches inside both requests",
+          "[intersect][generic][node][cut][both]")
+{
+    const auto left = [](const Point3& p) { return p.X < 0.5; };
+    const auto lowerLeft = [](const Point3& p) { return p.X < 0.5 && p.Y < 0.5; };
+    SECTION("the same cut on both: two half-branches")
+    {
+        CheckMoved(Crossing(), LeftHalf, Bowl(), LeftHalf, QuadricCrossing(left), {});
+    }
+    SECTION("cuts across each other: one half-branch")
+    {
+        CheckMoved(Crossing(), LeftHalf, Bowl(), LowerHalf, QuadricCrossing(lowerLeft), {});
+        CheckMoved(Crossing(), LowerHalf, Bowl(), LeftHalf, QuadricCrossing(lowerLeft), {});
+    }
+    SECTION("a corner of one request on a cut of the other")
+    {
+        CheckMoved(Crossing(), LowerLeft, Bowl(), LeftHalf, QuadricCrossing(lowerLeft), {});
+        CheckMoved(Crossing(), LeftHalf, Bowl(), LowerLeft, QuadricCrossing(lowerLeft), {});
+    }
+    SECTION("corners of both requests")
+    {
+        CheckMoved(Crossing(), LowerLeft, Bowl(), LowerLeft, QuadricCrossing(lowerLeft), {});
+    }
+}
+
+/// MR-01, MR-03 and MR-04 on a node on cuts of both surfaces; MR-02, the
+/// exchange of the surfaces, is in every CheckMoved.
+TEST_CASE("answers at nodes on cuts of both surfaces move with the surfaces",
+          "[intersect][generic][node][cut][both][metamorphic]")
+{
+    const auto left = [](const Point3& p) { return p.X < 0.5; };
+    const auto lowerLeft = [](const Point3& p) { return p.X < 0.5 && p.Y < 0.5; };
+    SECTION("MR-01: translations, exact in binary")
+    {
+        for (const Point3 shift : {Point3{16.0, -32.0, 8.0}, Point3{1024.0, -2048.0, 512.0}}) {
+            CheckMoved(Crossing(), LeftHalf, Bowl(), LowerHalf, QuadricCrossing(lowerLeft),
+                       {1.0, shift});
+        }
+    }
+    SECTION("MR-03: scaling by powers of two, with the tolerance and resolution")
+    {
+        for (const int k : {-6, 3, 10}) {
+            CheckMoved(Crossing(), LeftHalf, Bowl(), LeftHalf, QuadricCrossing(left),
+                       {std::ldexp(1.0, k), Point3{}});
+        }
+    }
+    SECTION("MR-04: reversed and transposed parameters, the requests with them")
+    {
+        CheckMoved(ReversedU(Crossing()), RightHalf, ReversedU(Bowl()), RightHalf,
+                   QuadricCrossing(left), {});
+        CheckMoved(Transposed(Crossing()), LowerHalf, Transposed(Bowl()), LowerHalf,
+                   QuadricCrossing(left), {});
+        CheckMoved(ReversedU(Crossing()), RightHalf, Transposed(Bowl()), LeftHalf,
+                   QuadricCrossing(lowerLeft), {});
     }
 }
 
@@ -626,19 +690,19 @@ TEST_CASE("answers at nodes on cuts that are knot lines or seams move with the s
     }
 }
 
-/// Cuts of both surfaces through the node stay out of scope, a knot line on
-/// one of them or not: the proof continues only one surface past its cut.
-TEST_CASE("a node on cuts of both surfaces, one of them a knot line, fails closed",
-          "[intersect][generic][node][cut][knot][special]")
+/// Cuts of both surfaces through the node, each cut a knot line of its
+/// surface as well. Inside a request that ends on the knot line only the
+/// Bezier piece on its side is searched, and the proof continues that piece
+/// past the cut as the same polynomial, so the knot line changes nothing:
+/// the answer is the closed form's, as without the knots. Before the proof
+/// continued both surfaces, this failed closed.
+TEST_CASE("a node on cuts of both surfaces that are knot lines answers the half-branches inside",
+          "[intersect][generic][node][cut][both][knot]")
 {
-    const Box2 bowlLeft{Interval{-0.5, 0.5}, Interval{-0.5, 1.5}};
-    const Surface s{WithKnot(Crossing(), ParameterDirection::U, 0.5)};
-    const Surface b{WithKnot(Bowl(), ParameterDirection::U, 0.5)};
-    for (const bool swapped : {false, true}) {
-        const auto result = swapped ? Intersect(b, bowlLeft, s, LeftHalf, tolerance, ctx)
-                                    : Intersect(s, LeftHalf, b, bowlLeft, tolerance, ctx);
-        INFO(IntersectTest::ErrorText(result));
-        REQUIRE_FALSE(result.has_value());
-        REQUIRE(result.error().GetCode() == ErrorCode::IntersectionFailed);
-    }
+    const BSplineSurface s = WithKnot(Crossing(), ParameterDirection::U, 0.5);
+    const BSplineSurface b = WithKnot(Bowl(), ParameterDirection::U, 0.5);
+    CheckMoved(s, LeftHalf, b, LeftHalf, QuadricCrossing([](const Point3& p) { return p.X < 0.5; }),
+               {});
+    CheckMoved(s, LeftHalf, WithKnot(Bowl(), ParameterDirection::V, 0.5), LowerHalf,
+               QuadricCrossing([](const Point3& p) { return p.X < 0.5 && p.Y < 0.5; }), {});
 }
