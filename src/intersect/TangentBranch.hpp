@@ -501,8 +501,28 @@ constexpr double BandTolerances = 8.0;
     return wide ? Snapped(hull, stretch) : hull;
 }
 
+/// How far, along each vector of the plane, C's second partials at the
+/// middle carry its point over a parameter reach (du, dv): the quadratic
+/// term of its projection, each part in absolute value. A guess, as the
+/// box it sizes is: the proof checks the box.
+[[nodiscard]] std::array<double, 2> CoverBend(const std::array<Vec3, 2>& e, const ValleyJets& at,
+                                              const std::array<double, 2>& reach)
+{
+    const Vec3 uu = MiddleVec(at.C.Puu);
+    const Vec3 uv = MiddleVec(at.C.Puv);
+    const Vec3 vv = MiddleVec(at.C.Pvv);
+    std::array<double, 2> bend{};
+    for (std::size_t k = 0; k < bend.size(); ++k) {
+        bend[k] = 0.5 * std::abs(Dot(e[k], uu)) * reach[0] * reach[0] +
+                  std::abs(Dot(e[k], uv)) * reach[0] * reach[1] +
+                  0.5 * std::abs(Dot(e[k], vv)) * reach[1] * reach[1];
+    }
+    return bend;
+}
+
 /// C's box: the guessed feet and, either side, how far S's box reaches over
-/// C by the projections' Jacobians at the middle.
+/// C by the projections' Jacobians at the middle, and across the band by
+/// the bend of C's parameter lines too (CoverBend).
 [[nodiscard]] std::optional<Box2> CoverOver(const ValleyTrace& t, const std::array<Vec3, 2>& e,
                                             const ValleyJets& at, const ValleyGuesses& g,
                                             const Box2& onS, const bool wide)
@@ -524,11 +544,21 @@ constexpr double BandTolerances = 8.0;
     };
     const std::array<double, 2> ru = onC(m(at.S.Pu), Width(onS.X));
     const std::array<double, 2> rv = onC(m(at.S.Pv), Width(onS.Y));
+    std::array<double, 2> reach{ru[0] + rv[0], ru[1] + rv[1]};
+    if (wide) {
+        // Over the band C's parameter lines bend in the plane (a cone's
+        // circles away along its generator), so the image of a parameter
+        // box is not the parallelogram of the Jacobian: as much farther as
+        // C's second partials carry it over the first-order reach.
+        const std::array<double, 2> bend = CoverBend(e, at, reach);
+        reach[0] += (std::abs(q11) * bend[0] + std::abs(q01) * bend[1]) / std::abs(det);
+        reach[1] += (std::abs(q00) * bend[1] + std::abs(q10) * bend[0]) / std::abs(det);
+    }
     const Box2& domain = CoverDomain(t);
     const Interval cu =
-        Intersection(Around3(g.First.OnC.X, g.Middle.OnC.X, g.Last.OnC.X, ru[0] + rv[0]), domain.X);
+        Intersection(Around3(g.First.OnC.X, g.Middle.OnC.X, g.Last.OnC.X, reach[0]), domain.X);
     const Interval cv =
-        Intersection(Around3(g.First.OnC.Y, g.Middle.OnC.Y, g.Last.OnC.Y, ru[1] + rv[1]), domain.Y);
+        Intersection(Around3(g.First.OnC.Y, g.Middle.OnC.Y, g.Last.OnC.Y, reach[1]), domain.Y);
     if (cu.IsEmpty() || cv.IsEmpty()) {
         return std::nullopt;
     }
@@ -565,6 +595,43 @@ constexpr double BandTolerances = 8.0;
         PiecesCovered(pp, frame) ? PiecesHessian(pp, frame) : std::nullopt;
     const std::size_t a = t.AcrossU ? 0 : 1;
     return hessian && ExcludesZero((*hessian)[a][a]);
+}
+
+/// A box of an atlas tiled n by n and each tile by the atlas's pieces: the
+/// same box as PiecesOver's in smaller pieces, each with a tighter jet.
+[[nodiscard]] std::optional<TiledBox> PiecesOverGrid(const Atlas& atlas, const Box2& box,
+                                                     const int n)
+{
+    TiledBox out{box, {}, {}};
+    const auto cut = [n](const Interval& x, const int k) {
+        return k == n ? x.GetUpper() : x.GetLower() + Width(x) * k / n;
+    };
+    for (int i = 0; i < n; ++i) {
+        for (int j = 0; j < n; ++j) {
+            std::optional<TiledBox> tile =
+                PiecesOver(atlas, Box2{Interval{cut(box.X, i), cut(box.X, i + 1)},
+                                       Interval{cut(box.Y, j), cut(box.Y, j + 1)}});
+            if (!tile) {
+                return std::nullopt;
+            }
+            out.Over = out.Each.empty() ? tile->Over : HullOf(out.Over, tile->Over);
+            std::ranges::move(tile->Each, std::back_inserter(out.Each));
+        }
+    }
+    return out;
+}
+
+/// ConvexAcross over the same boxes with C's in a grid of smaller pieces.
+/// Where C's box spans a large angle of a tightly curved surface (a cone
+/// near its apex), the Hessian's enclosure over the box as one piece holds
+/// zero though h_aa has one sign; the hull over the pieces of a grid
+/// encloses the same Hessian over the same box, more tightly.
+[[nodiscard]] bool ConvexAcrossRefined(const ValleyTrace& t, const PiecePair& wide,
+                                       const NodeFrame& frame)
+{
+    constexpr int Grid = 4;
+    std::optional<TiledBox> cover = PiecesOverGrid(t.C.Of, wide.C.Box, Grid);
+    return cover && ConvexAcross(t, PiecePair{wide.S, std::move(*cover)}, frame);
 }
 
 /// Fact 3 at both ends of the step: each root isolated, strictly inside the
@@ -627,6 +694,14 @@ struct StepBoxes {
     return StepBoxes{*narrow, *wide};
 }
 
+/// ConvexAcross over the wide pair, as one piece each or, failing that,
+/// with C's box in a grid.
+[[nodiscard]] bool ConvexOverBand(const ValleyTrace& t, const PiecePair& wide,
+                                  const NodeFrame& frame)
+{
+    return ConvexAcross(t, wide, frame) || ConvexAcrossRefined(t, wide, frame);
+}
+
 /// A step's boxes tiled by the atlases' pieces.
 [[nodiscard]] std::optional<PiecePair> PiecesOfBoxes(const ValleyTrace& t, const ValleyBoxes& boxes)
 {
@@ -653,7 +728,7 @@ struct StepBoxes {
         guesses ? StepBoxesOver(t, e, *guesses, along) : std::nullopt;
     const std::optional<PiecePair> wide = boxes ? PiecesOfBoxes(t, boxes->Wide) : std::nullopt;
     const std::optional<PiecePair> pp =
-        wide && ConvexAcross(t, *wide, *frame) ? PiecesOfBoxes(t, boxes->Narrow) : std::nullopt;
+        wide && ConvexOverBand(t, *wide, *frame) ? PiecesOfBoxes(t, boxes->Narrow) : std::nullopt;
     const std::optional<std::array<IntervalsN<3>, 2>> roots =
         pp ? ProvedValley(t, *pp, *frame, along) : std::nullopt;
     if (!roots) {

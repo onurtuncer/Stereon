@@ -524,6 +524,11 @@ void Check(const Case& c, const Motion& m, const bool swapped, const bool mayRef
         const Stereon::IntersectionPoint& p = r->Points.front();
         REQUIRE(p.Bound <= std::max(resolution, tolerance * m.Scale));
         REQUIRE(Distance(m.Back(p.Position), c.Touch) <= 4.0 * resolution / m.Scale);
+        // The parameters reported on the analytic surface are the point's,
+        // also where they come from the point and not from the chart (a
+        // touch at a pole): its own evaluation there is within the bound.
+        const Point3 onAnalytic = Eval(c.Analytic(m), swapped ? p.OnA : p.OnB);
+        REQUIRE(Distance(onAnalytic, p.Position) <= p.Bound + 1e-12 * m.Scale);
         return;
     }
     REQUIRE(r->Points.empty());
@@ -569,15 +574,9 @@ Motion Turned(const Vec3& shift)
 /// The fixtures not answered yet: they fail closed.
 bool Refused(const Case& c)
 {
-    for (const char* name :
-         {"plane on a sphere's pole", "plane on an ellipsoid's pole",
-          "plane on a cone along a generator", "rational tube about a torus's outer equator",
-          "rational tube in a torus's hole along its inner equator"}) {
-        if (c.Name == name) {
-            return true;
-        }
-    }
-    return false;
+    // The quarter of the outer equator is 2 pi long: proving the flanks of
+    // its valley apart takes more pairs than the search's budget.
+    return c.Name == "rational tube about a torus's outer equator";
 }
 
 } // namespace
