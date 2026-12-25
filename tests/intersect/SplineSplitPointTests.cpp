@@ -11,7 +11,7 @@
 // a steep angle, the point at a dyadic parameter of its one segment (1/2,
 // 1/4, 3/4, 3/8), where a halving lands on the root exactly. The crossing
 // must be found, decided, at that parameter and point; and the same curve
-// reversed, or with the point at a parameter that is not dyadic, must give
+// reversed, or with the point away from shallow dyadic splits, must give
 // the same point.
 
 #include <catch2/catch_test_macros.hpp>
@@ -67,16 +67,16 @@ BSplineCurve CubicThrough(const Point3& point, const Vec3& d, const double at, c
     std::vector<Point3> poles{Point3{} - 0.5 * d, Point3{} - 0.125 * d + 0.125 * side,
                               Point3{} + 0.25 * d - 0.0625 * side, Point3{} + 0.5 * d};
     std::vector<double> weights{1.0, 1.25, 0.75, 1.0};
-    if (reversed) {
-        std::ranges::reverse(poles);
-        std::ranges::reverse(weights);
-    }
     auto made =
         Stereon::MakeBSplineCurve(3, {0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0}, poles, weights);
     REQUIRE(made.has_value());
     const Vec3 shift = point - Eval(*made, at);
     for (Point3& pole : made->Poles) {
         pole = pole + shift;
+    }
+    if (reversed) {
+        std::ranges::reverse(made->Poles);
+        std::ranges::reverse(made->Weights);
     }
     return *made;
 }
@@ -104,7 +104,7 @@ void RequireCrossing(const S& surface, const BSplineCurve& curve, const double a
 }
 
 /// The crossing at each dyadic parameter, forwards and reversed, and at a
-/// parameter beside it that no halving reaches.
+/// nearby binary64 parameter off every dyadic grid through depth 20.
 template <typename S>
 void CheckSurface(const std::string_view name, const S& surface, const Point2& uv)
 {
@@ -112,9 +112,17 @@ void CheckSurface(const std::string_view name, const S& surface, const Point2& u
     const auto [point, d] = Across(surface, uv);
     for (const double at : {0.5, 0.25, 0.75, 0.375}) {
         CAPTURE(at);
-        RequireCrossing(surface, CubicThrough(point, d, at, false), at, point);
-        RequireCrossing(surface, CubicThrough(point, d, at, true), at, point);
-        const double beside = at + 0.046875 * (1.0 / 3.0);
+        const auto forward = CubicThrough(point, d, at, false);
+        const auto reversed = CubicThrough(point, d, at, true);
+        for (const double t : {0.0, 0.125, 0.375, 0.5, 0.75, 1.0}) {
+            REQUIRE(Length(Eval(forward, t) - Eval(reversed, 1.0 - t)) <= 1e-12);
+        }
+        RequireCrossing(surface, forward, at, point);
+        RequireCrossing(surface, reversed, 1.0 - at, point);
+        // Every finite binary64 is dyadic; require distance from shallow grids.
+        const double beside = at + 0.01;
+        const double grid = std::ldexp(beside, 20);
+        REQUIRE(std::abs(grid - std::round(grid)) > 0.1);
         RequireCrossing(surface, CubicThrough(point, d, beside, false), beside, point);
     }
 }
