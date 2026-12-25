@@ -29,7 +29,8 @@ import :Scalar;
 /// representation, instead of changing the processor rounding mode. The
 /// arithmetic is therefore constexpr, has no global state and gives the same
 /// bits on every platform (ADR-0007). The price is that an exact result is
-/// also widened by one step.
+/// also widened by one step, except the results known to be exact because
+/// an operand or the result is zero (Detail::AddDown).
 ///
 /// Interval is double only. It bounds and decides, which stays discrete
 /// (ADR-0021).
@@ -57,11 +58,68 @@ inline constexpr double Infinity = std::numeric_limits<double>::infinity();
     return -NextUp(-x);
 }
 
-/// Multiplication with 0 * inf = 0, the interval-arithmetic convention: a zero
-/// factor is an exact zero however large the other factor.
-[[nodiscard]] constexpr double Multiply(const double a, const double b) noexcept
+/// Rounded sums, differences and products for the bounds of an interval:
+/// the floating-point result moved one unit in the last place outward,
+/// except where the result is known to be exact: x + 0, x - 0, 0 - x and
+/// 0 * x round nothing, and a sum or difference that comes out as zero is
+/// zero (two doubles that do not cancel exactly differ by at least the
+/// least subnormal, so their sum cannot round to zero). Those results are
+/// returned as they are. That keeps an exact zero exact: widening it would
+/// give a bound of the least subnormal magnitude, and arithmetic on
+/// subnormal operands is many times slower than on normal ones on common
+/// hardware, which every later operation on that component would then pay
+/// (issue #155: the zero components of a frame aligned with the axes).
+[[nodiscard]] constexpr double AddDown(const double x, const double y) noexcept
 {
-    return (a == 0.0 || b == 0.0) ? 0.0 : a * b;
+    if (x == 0.0 || y == 0.0) {
+        return x == 0.0 ? y : x;
+    }
+    const double sum = x + y;
+    return sum == 0.0 ? 0.0 : NextDown(sum);
+}
+
+/// x + y for an upper bound: as AddDown, stepped up.
+[[nodiscard]] constexpr double AddUp(const double x, const double y) noexcept
+{
+    if (x == 0.0 || y == 0.0) {
+        return x == 0.0 ? y : x;
+    }
+    const double sum = x + y;
+    return sum == 0.0 ? 0.0 : NextUp(sum);
+}
+
+/// x - y for a lower bound: exact with a zero operand or a zero result,
+/// otherwise stepped down.
+[[nodiscard]] constexpr double SubtractDown(const double x, const double y) noexcept
+{
+    if (x == 0.0 || y == 0.0) {
+        return y == 0.0 ? x : -y;
+    }
+    const double difference = x - y;
+    return difference == 0.0 ? 0.0 : NextDown(difference);
+}
+
+/// x - y for an upper bound: as SubtractDown, stepped up.
+[[nodiscard]] constexpr double SubtractUp(const double x, const double y) noexcept
+{
+    if (x == 0.0 || y == 0.0) {
+        return y == 0.0 ? x : -y;
+    }
+    const double difference = x - y;
+    return difference == 0.0 ? 0.0 : NextUp(difference);
+}
+
+/// 0 * inf = 0, the interval-arithmetic convention: a zero factor is an
+/// exact zero however large the other factor.
+[[nodiscard]] constexpr double MultiplyDown(const double x, const double y) noexcept
+{
+    return (x == 0.0 || y == 0.0) ? 0.0 : NextDown(x * y);
+}
+
+/// x * y for an upper bound: as MultiplyDown, stepped up.
+[[nodiscard]] constexpr double MultiplyUp(const double x, const double y) noexcept
+{
+    return (x == 0.0 || y == 0.0) ? 0.0 : NextUp(x * y);
 }
 
 } // namespace Stereon::Detail
@@ -108,7 +166,7 @@ public:
         if (a.IsEmpty() || b.IsEmpty()) {
             return {};
         }
-        return {Detail::NextDown(a.m_Lower + b.m_Lower), Detail::NextUp(a.m_Upper + b.m_Upper)};
+        return {Detail::AddDown(a.m_Lower, b.m_Lower), Detail::AddUp(a.m_Upper, b.m_Upper)};
     }
 
     friend constexpr Interval operator-(const Interval& a, const Interval& b)
@@ -116,7 +174,8 @@ public:
         if (a.IsEmpty() || b.IsEmpty()) {
             return {};
         }
-        return {Detail::NextDown(a.m_Lower - b.m_Upper), Detail::NextUp(a.m_Upper - b.m_Lower)};
+        return {Detail::SubtractDown(a.m_Lower, b.m_Upper),
+                Detail::SubtractUp(a.m_Upper, b.m_Lower)};
     }
 
     /// Exact: negation never rounds.
@@ -133,12 +192,26 @@ public:
         if (a.IsEmpty() || b.IsEmpty()) {
             return {};
         }
-        const double ll = Detail::Multiply(a.m_Lower, b.m_Lower);
-        const double lu = Detail::Multiply(a.m_Lower, b.m_Upper);
-        const double ul = Detail::Multiply(a.m_Upper, b.m_Lower);
-        const double uu = Detail::Multiply(a.m_Upper, b.m_Upper);
-        return {Detail::NextDown(std::min({ll, lu, ul, uu})),
-                Detail::NextUp(std::max({ll, lu, ul, uu}))};
+        // With no zero bound no end product is exact, and the extremes of
+        // the four are stepped outward: the usual case, kept short.
+        if (a.m_Lower != 0.0 && a.m_Upper != 0.0 && b.m_Lower != 0.0 && b.m_Upper != 0.0) {
+            const double ll = a.m_Lower * b.m_Lower;
+            const double lu = a.m_Lower * b.m_Upper;
+            const double ul = a.m_Upper * b.m_Lower;
+            const double uu = a.m_Upper * b.m_Upper;
+            return {Detail::NextDown(std::min({ll, lu, ul, uu})),
+                    Detail::NextUp(std::max({ll, lu, ul, uu}))};
+        }
+        // Otherwise each end product is rounded outward by itself, so that
+        // one with a zero factor, which is exact, is not widened.
+        return {std::min({Detail::MultiplyDown(a.m_Lower, b.m_Lower),
+                          Detail::MultiplyDown(a.m_Lower, b.m_Upper),
+                          Detail::MultiplyDown(a.m_Upper, b.m_Lower),
+                          Detail::MultiplyDown(a.m_Upper, b.m_Upper)}),
+                std::max({Detail::MultiplyUp(a.m_Lower, b.m_Lower),
+                          Detail::MultiplyUp(a.m_Lower, b.m_Upper),
+                          Detail::MultiplyUp(a.m_Upper, b.m_Lower),
+                          Detail::MultiplyUp(a.m_Upper, b.m_Upper)})};
     }
 
     /// Division by an interval containing zero has no finite enclosure, so it
@@ -264,13 +337,14 @@ private:
     if (i.IsEmpty()) {
         return {};
     }
-    const double ll = Detail::Multiply(i.GetLower(), i.GetLower());
-    const double uu = Detail::Multiply(i.GetUpper(), i.GetUpper());
-    const double upper = Detail::NextUp(std::max(ll, uu));
+    const double upper = std::max(Detail::MultiplyUp(i.GetLower(), i.GetLower()),
+                                  Detail::MultiplyUp(i.GetUpper(), i.GetUpper()));
     if (Contains(i, 0.0)) {
         return {0.0, upper};
     }
-    return {Detail::NextDown(std::min(ll, uu)), upper};
+    return {std::min(Detail::MultiplyDown(i.GetLower(), i.GetLower()),
+                     Detail::MultiplyDown(i.GetUpper(), i.GetUpper())),
+            upper};
 }
 
 [[nodiscard]] constexpr Interval Sqrt(const Interval& i)
@@ -279,8 +353,9 @@ private:
     if (i.IsEmpty()) {
         return {};
     }
+    // The root of zero is exact, and is kept so (Detail::AddDown).
     return {std::max(0.0, Detail::NextDown(std::sqrt(i.GetLower()))),
-            Detail::NextUp(std::sqrt(i.GetUpper()))};
+            i.GetUpper() == 0.0 ? 0.0 : Detail::NextUp(std::sqrt(i.GetUpper()))};
 }
 
 } // namespace Stereon
