@@ -158,7 +158,8 @@ TEST_CASE("an empty result is a proof: 3 2^-40 above is apart, 3 2^-40 below cro
 {
     // (2 s - 1)² + c has Bernstein coefficients 1 + c, -1 + c, 1 + c. Not
     // 2^-40, whose roots 1/2 -+ 2^-21 below are dyadic: a subdivision lands
-    // on them exactly, and a root at a piece's end is undecided.
+    // on them exactly, and a root at a piece's end was undecided before
+    // issue #478 (SplineSplitPointTests.cpp).
     constexpr double c = 3.0 * 0x1p-40;
     const BSplineCurve above =
         Bezier({{0.0, 0.0, 1.0 + c}, {1.0, 0.0, -1.0 + c}, {2.0, 0.0, 1.0 + c}});

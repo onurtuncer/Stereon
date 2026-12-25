@@ -265,6 +265,13 @@ struct LocalRoot {
     ContactType Contact;
     bool Decided;
     bool Isolated = true;
+    /// For an undecided root at one end of a strictly monotone piece (see
+    /// EndRoot): the strict sign of g at the piece's other end, the strict
+    /// sign of its slope, and the point nearest the undecided end where g
+    /// still has that sign. Unknown signs: no such evidence.
+    Strict Far = Strict::Unknown;
+    Strict Slope = Strict::Unknown;
+    double Near = 0.0;
 };
 
 /// One segment's search: its stretch of the curve's parameter, for
@@ -318,12 +325,55 @@ template <typename Split = DeCasteljau>
     return {MidOf(piece), piece.S0, piece.S1, ContactType::Crossing, true};
 }
 
-/// A piece on which g is strictly monotone: no root, one proved crossing,
-/// or, when an end value straddles zero, a crossing at or within rounding
-/// of that end, which may lie in the neighbouring piece: undecided, with
-/// the whole piece as its stretch so that it merges with the neighbour's.
+/// The root of a strictly monotone piece whose value has the strict sign
+/// `far` at one end and straddles zero at the other, the upper one when
+/// `upper`. The piece is halved towards the undecided end while its
+/// midpoint keeps the sign `far`. A midpoint of the opposite strict sign
+/// brackets the root between two strict signs: a proved crossing, bisected.
+/// Otherwise the root is at or within rounding of the undecided end and may
+/// lie in the neighbouring piece: undecided, with the whole piece as its
+/// stretch so that it merges with the neighbour's, and with the evidence
+/// PairedAcrossSplits needs: `far`, the slope's sign and the last point
+/// proved to have the sign `far`.
+template <typename Split>
+[[nodiscard]] LocalRoot EndRoot(const Piece& whole, const bool upper, const Strict far,
+                                const Strict slope, const Split& split)
+{
+    Piece piece = whole;
+    for (;;) {
+        const double mid = MidOf(piece);
+        if (!(piece.S0 < mid && mid < piece.S1)) {
+            break;
+        }
+        std::pair<Piece, Piece> halves = split(piece);
+        const Strict atMid = StrictSign(halves.first.G.back());
+        if (atMid == Strict::Unknown) {
+            break;
+        }
+        if (atMid != far) {
+            return upper ? Bisected(std::move(halves.first), far, split)
+                         : Bisected(std::move(halves.second), atMid, split);
+        }
+        piece = upper ? std::move(halves.second) : std::move(halves.first);
+    }
+    return {upper ? whole.S1 : whole.S0,
+            whole.S0,
+            whole.S1,
+            ContactType::Crossing,
+            false,
+            true,
+            far,
+            slope,
+            upper ? piece.S0 : piece.S1};
+}
+
+/// A piece on which g is strictly monotone, its slope of the strict sign
+/// `slope` where the caller proved one: no root, one proved crossing, or,
+/// when an end value straddles zero, a crossing at or within rounding of
+/// that end (EndRoot), or of either end when both straddle: undecided.
 template <typename Split = DeCasteljau>
-void Monotone(const Piece& piece, Search& search, const Split& split = {})
+void Monotone(const Piece& piece, Search& search, const Split& split = {},
+              const Strict slope = Strict::Unknown)
 {
     const Strict start = StrictSign(piece.G.front());
     const Strict end = StrictSign(piece.G.back());
@@ -333,13 +383,61 @@ void Monotone(const Piece& piece, Search& search, const Split& split = {})
         }
         return;
     }
-    double s = MidOf(piece);
-    if (start == Strict::Unknown && end != Strict::Unknown) {
-        s = piece.S0;
-    } else if (start != Strict::Unknown) {
-        s = piece.S1;
+    if (start == Strict::Unknown && end == Strict::Unknown) {
+        search.Roots.push_back({MidOf(piece), piece.S0, piece.S1, ContactType::Crossing, false});
+        return;
     }
-    search.Roots.push_back({s, piece.S0, piece.S1, ContactType::Crossing, false});
+    const bool upper = start != Strict::Unknown;
+    search.Roots.push_back(EndRoot(piece, upper, upper ? start : end, slope, split));
+}
+
+/// An undecided crossing at one end of a strictly monotone piece, with
+/// EndRoot's evidence: the far end's strict sign and the slope's.
+[[maybe_unused]] [[nodiscard]] inline bool HasEndEvidence(const LocalRoot& r)
+{
+    return !r.Decided && r.Isolated && r.Contact == ContactType::Crossing &&
+           r.Far != Strict::Unknown && r.Slope != Strict::Unknown;
+}
+
+/// Whether two consecutive undecided roots of one segment are one proved
+/// crossing. They are at the shared end m of two strictly monotone pieces
+/// [a, m] and [m, b] of the segment's polynomial, the first undecided at
+/// its upper end and the second at its lower. When both slopes have the
+/// same strict sign, g is strictly monotone on [a, b]; when g(a) and g(b)
+/// also have strict, opposite signs that agree with that slope (g rises
+/// from a negative g(a) to a positive g(b), or falls the other way), g has
+/// exactly one root there, a simple one.
+[[maybe_unused]] [[nodiscard]] inline bool OneCrossing(const LocalRoot& first,
+                                                       const LocalRoot& second)
+{
+    if (!HasEndEvidence(first) || !HasEndEvidence(second)) {
+        return false;
+    }
+    if (first.S != first.Upper || second.S != second.Lower || first.Upper != second.Lower) {
+        return false;
+    }
+    if (first.Slope != second.Slope || first.Far == second.Far) {
+        return false;
+    }
+    return (first.Slope == Strict::Positive) == (first.Far == Strict::Negative);
+}
+
+/// The roots of one segment with each such pair replaced by its crossing,
+/// Decided, between the last points proved to have the outer signs. Where
+/// the subdivision happens to cut then no longer decides whether a simple
+/// crossing is found (issue #478).
+[[maybe_unused]] inline void PairedAcrossSplits(std::vector<LocalRoot>& roots)
+{
+    std::vector<LocalRoot> kept;
+    for (const LocalRoot& r : roots) {
+        if (!kept.empty() && OneCrossing(kept.back(), r)) {
+            const LocalRoot& first = kept.back();
+            kept.back() = {first.Upper, first.Near, r.Near, ContactType::Crossing, true};
+            continue;
+        }
+        kept.push_back(r);
+    }
+    roots = std::move(kept);
 }
 
 /// A piece of a piece proved strictly convex or concave, which its
@@ -365,7 +463,7 @@ template <typename Split = DeCasteljau>
     const Strict start = StrictSign(slope.front());
     const Strict end = StrictSign(slope.back());
     if (start != Strict::Unknown && start == end) {
-        Monotone(piece, search, split);
+        Monotone(piece, search, split, start);
         return {};
     }
     // Both end slopes within rounding of zero: the slope, monotone, is too
@@ -394,8 +492,8 @@ template <typename Split = DeCasteljau>
         return {}; // Proved apart: g lies in the hull of its coefficients.
     }
     const Coefficients slope = Differences(piece.G);
-    if (SignOfAll(slope) != Strict::Unknown) {
-        Monotone(piece, search, split);
+    if (const Strict rising = SignOfAll(slope); rising != Strict::Unknown) {
+        Monotone(piece, search, split, rising);
         return {};
     }
     if (SignOfAll(Differences(slope)) != Strict::Unknown) {
@@ -450,6 +548,7 @@ template <typename Split = DeCasteljau>
 {
     Search search{handler, segment.T0, segment.T1, {}, 0};
     STEREON_TRY_VOID(Isolate(Piece{0.0, 1.0, std::move(g)}, 0, search, split));
+    PairedAcrossSplits(search.Roots);
     for (const LocalRoot& root : search.Roots) {
         found.push_back({ParameterAt(search, root.S), BracketOf(search, root.Lower, root.Upper),
                          root.Contact, root.Decided, root.Isolated});
