@@ -19,6 +19,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <numbers>
 #include <string>
 #include <utility>
@@ -450,12 +451,21 @@ TEST_CASE("a circle a set distance off a parallel certifies in one step",
                 INFO("centre x " << centre.X << ", tolerance " << d << ", across " << across);
                 const Curve circle{Circle{centre, radius + across, x, y}};
                 const Curve2d equator{Line2d{Point2{}, Vec2{1.0, 0.0}}};
+                // The bound is on the curves as real geometry. A sample is
+                // two points evaluated in doubles, each coordinate within a
+                // unit in the last place of its magnitude, so far from the
+                // origin a sampled distance can exceed the true one by a
+                // few such units; the bound owes the samples no more.
+                const double magnitude =
+                    std::max({std::abs(centre.X), std::abs(centre.Y), std::abs(centre.Z)}) + radius;
+                const double rounding = 4.0 * std::numeric_limits<double>::epsilon() * magnitude;
                 for (const Interval& range : {turn, piece}) {
                     const double sampled = SampledDeviation(circle, sphere, equator, range);
                     const auto proved = CertifyDeviation(circle, sphere, equator, range, d);
                     REQUIRE(proved.has_value());
                     CHECK(proved->Spans == 1);
-                    CHECK(proved->Bound >= sampled);
+                    CHECK(proved->Bound >= sampled - rounding);
+                    CHECK(proved->Bound >= std::abs(across) * (1.0 - 1e-9));
                     CHECK(proved->Bound <= d);
                 }
                 const auto below =

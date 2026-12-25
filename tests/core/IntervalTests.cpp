@@ -185,6 +185,56 @@ TEST_CASE("arithmetic encloses the real result", "[core][interval][adr-0002]")
     STATIC_REQUIRE(tail.IsBounded());
 }
 
+/// An operation with a zero operand rounds nothing, so its result is not
+/// widened: an exact zero stays exact, and no bound of subnormal magnitude,
+/// on which later arithmetic is many times slower, is made from it (issue
+/// #155). Every other result is still stepped outward.
+TEST_CASE("an exact zero operand leaves the result exact", "[core][interval][adr-0002]")
+{
+    constexpr Interval zero{0.0};
+    constexpr Interval x{-1.5, 2.25};
+    STATIC_REQUIRE(zero * x == zero);
+    STATIC_REQUIRE(x * zero == zero);
+    STATIC_REQUIRE(zero * Interval::Everything() == zero);
+    STATIC_REQUIRE(zero + zero == zero);
+    STATIC_REQUIRE(zero - zero == zero);
+    STATIC_REQUIRE(x + zero == x);
+    STATIC_REQUIRE(zero + x == x);
+    STATIC_REQUIRE(x - zero == x);
+    STATIC_REQUIRE(zero - x == -x);
+    STATIC_REQUIRE(Squared(zero) == zero);
+    REQUIRE(Sqrt(zero) == zero);
+
+    // A sum or a difference that comes out as zero is zero: two doubles
+    // that do not cancel exactly differ by at least the least subnormal.
+    STATIC_REQUIRE(Interval{1.5} - Interval{1.5} == zero);
+    STATIC_REQUIRE(Interval{-0.1} + Interval{0.1} == zero);
+    constexpr double least = std::numeric_limits<double>::denorm_min();
+    STATIC_REQUIRE((Interval{2.0 * least} - Interval{least}).GetLower() == 0.0);
+    STATIC_REQUIRE((Interval{2.0 * least} - Interval{least}).GetUpper() == 2.0 * least);
+
+    // A bound that is zero is exact by itself; the other is still widened.
+    constexpr Interval half = Interval{0.0, 1.0} + Interval{0.0, 2.0};
+    STATIC_REQUIRE(half.GetLower() == 0.0);
+    REQUIRE(half.GetUpper() == std::nextafter(3.0, Inf));
+    constexpr Interval scaled = Interval{0.0, 3.0} * Interval{2.0, 5.0};
+    STATIC_REQUIRE(scaled.GetLower() == 0.0);
+    REQUIRE(scaled.GetUpper() == std::nextafter(15.0, Inf));
+
+    // A product of nonzero factors that underflows to zero is not exact,
+    // and is widened as before.
+    constexpr double tiny = 1e-200;
+    constexpr Interval under = Interval{tiny} * Interval{-tiny};
+    STATIC_REQUIRE(under.GetLower() < 0.0);
+    STATIC_REQUIRE(under.GetUpper() > 0.0);
+    STATIC_REQUIRE(Contains(under, 0.0));
+
+    // The chain a frame aligned with the axes produces: a zero component
+    // scaled and summed stays zero, with no subnormal bound.
+    constexpr Interval component = (zero * Interval{3.0, 4.0} + zero * x) * x - zero;
+    STATIC_REQUIRE(component == zero);
+}
+
 TEST_CASE("squaring and square roots", "[core][interval][adr-0002]")
 {
     // Squared knows both factors are the same value; i * i does not.

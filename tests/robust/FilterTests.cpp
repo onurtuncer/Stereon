@@ -56,6 +56,10 @@ TEST_CASE("an interval decides the sign when it excludes zero", "[robust][filter
     REQUIRE(exactCalls == 0);
     REQUIRE(FilteredSign(Interval{-1.0, 1.0} * Interval{1.0, 2.0}, exact) == Sign::Negative);
     REQUIRE(exactCalls == 1);
-    REQUIRE(FilteredSign(Interval{1.0, 1.0} - Interval{1.0, 1.0}, exact) == Sign::Negative);
+    // A rounded sum that the doubles cannot tell from zero straddles it.
+    REQUIRE(FilteredSign(Interval{0.1} + Interval{0.2} - Interval{0.3}, exact) == Sign::Negative);
+    REQUIRE(exactCalls == 2);
+    // An exact cancellation is an exact zero, and the filter decides it.
+    REQUIRE(FilteredSign(Interval{1.0, 1.0} - Interval{1.0, 1.0}, exact) == Sign::Zero);
     REQUIRE(exactCalls == 2);
 }
