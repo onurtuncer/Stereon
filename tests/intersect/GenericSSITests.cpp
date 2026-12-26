@@ -276,6 +276,7 @@ TEST_CASE("subdivision proves apart surfaces whose whole nets overlap",
     }
 }
 
+/// Independently known positive normal gap despite overlapping world-axis boxes.
 TEST_CASE("oblique parallel NURBS sheets with overlapping boxes are proved apart",
           "[intersect][generic][subdivision][regression]")
 {
