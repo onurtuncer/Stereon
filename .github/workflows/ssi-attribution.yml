@@ -26,10 +26,10 @@ jobs:
     container: gcc:16.2
     timeout-minutes: 60
     steps:
-      - name: Install build and profiling tools
+      - name: Install build tools
         run: |
           apt-get update -qq
-          apt-get install -y -qq --no-install-recommends cmake ninja-build python3 valgrind
+          apt-get install -y -qq --no-install-recommends cmake ninja-build python3
       - uses: actions/checkout@v7
       - name: Configure
         run: cmake --preset bench -DSTEREON_WARNINGS_AS_ERRORS=ON
@@ -89,13 +89,6 @@ jobs:
               lines.append(f"| {name} | {cpu:.3f} | {wall:.3f} | {unresolved:g} | {label} |")
           report = "\n".join(lines) + "\n"
           (root / "summary.md").write_text(report)
-          # Profile the slowest refusal and success separately, when present.
-          for kind, predicate in (("refused", lambda r: r[3] > 0),
-                                  ("answered", lambda r: r[3] == 0)):
-              selected = next((r[2] for r in ranked if predicate(r)), None)
-              if selected is not None:
-                  import re
-                  (root / f"{kind}.regex").write_text("^" + re.escape(selected) + "$")
           print(report)
           PY
           cat build/ssi-attribution/summary.md >> "$GITHUB_STEP_SUMMARY"
@@ -105,27 +98,3 @@ jobs:
           name: bump-plane-attribution-${{ github.sha }}
           path: build/ssi-attribution/
           if-no-files-found: error
-      # Instruction counts include benchmark setup and untimed scoring, not
-      # just the timed call. They are diagnostic, never a speed gate.
-      - name: Profile slowest answered and refused cases
-        continue-on-error: true
-        timeout-minutes: 20
-        run: |
-          for kind in refused answered; do
-            pattern="build/ssi-attribution/$kind.regex"
-            if [ ! -f "$pattern" ]; then continue; fi
-            valgrind --tool=callgrind --callgrind-out-file="build/ssi-attribution/$kind.callgrind" \
-              ./build/bench/bench/stereon_bench --benchmark_filter="$(cat "$pattern")" \
-              --benchmark_min_time=0.001s --benchmark_repetitions=1
-            callgrind_annotate --inclusive=yes --tree=both "build/ssi-attribution/$kind.callgrind" \
-              > "build/ssi-attribution/$kind.profile.txt"
-          done
-      - name: Upload profiles
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: bump-plane-profiles-${{ github.sha }}
-          path: |
-            build/ssi-attribution/*.callgrind
-            build/ssi-attribution/*.profile.txt
-          if-no-files-found: warn
