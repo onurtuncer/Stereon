@@ -297,6 +297,7 @@ TEST_CASE("the basis functions give the same values at run time and at compile t
     REQUIRE(HighDegreeDerivatives(t) == high);
 }
 
+/// Regression #482: exact endpoint interpolation, including batch and derivative paths.
 TEST_CASE("clamped polynomial pcurve endpoints interpolate exactly on nonbinary spans",
           "[curve][bspline][basis][regression]")
 {
@@ -304,13 +305,13 @@ TEST_CASE("clamped polynomial pcurve endpoints interpolate exactly on nonbinary 
     // therefore loses the exact partition of unity at a clamped endpoint.
     const std::array<double, 8> knots{0.0, 0.0, 0.0, 0.0, 49.0, 49.0, 49.0, 49.0};
     const std::vector<Point2> poles{{0.75, 0.0}, {0.7, 0.25}, {0.6, 0.75}, {0.5, 1.0}};
-    const auto curve = Stereon::MakeBSplineCurve(3, std::vector<double>(knots.begin(), knots.end()),
-                                                poles);
+    const std::vector<double> curveKnots(knots.begin(), knots.end());
+    const auto curve = Stereon::MakeBSplineCurve(3, curveKnots, poles);
     REQUIRE(curve.has_value());
     for (const double t : {0.0, 49.0}) {
         CAPTURE(t);
-        const std::array<double, 4> expected = t == 0.0 ? std::array{1.0, 0.0, 0.0, 0.0}
-                                                        : std::array{0.0, 0.0, 0.0, 1.0};
+        std::array<double, 4> expected{};
+        expected[t == 0.0 ? 0 : 3] = 1.0;
         std::array<double, 4> basis{};
         std::array<double, 16> table{};
         std::array<double, 8> derivatives{};
