@@ -541,6 +541,50 @@ TEST_CASE("collapsed rational poles resolve in every corpus placement and scale"
     REQUIRE(count == 6);
 }
 
+/// The plane one tolerance below the bicubic bump maximum has a regular
+/// closed loop, not an isolated touch. Require the actual six corpus
+/// inputs, including rounded tilted and far placements, in both orders.
+TEST_CASE("all tiny bump-plane loops resolve as one certified closed crossing",
+          "[intersect][surface-surface][nurbs][tiny-loop]")
+{
+    std::size_t count = 0;
+    for (const auto& file : CaseFiles("nurbs-ssi/bump-plane")) {
+        if (!file.stem().string().starts_with("loop-1e-5-")) {
+            continue;
+        }
+        const auto c = StereonTest::ReadJsonFile(file);
+        INFO(c["id"].AsString());
+        const auto& input = c["inputs"];
+        const auto& surfaces = input["surfaces"];
+        const double tolerance = input["tolerance"].AsNumber();
+        for (const bool swapped : {false, true}) {
+            CAPTURE(swapped);
+            const auto& first = surfaces[swapped ? 1 : 0];
+            const auto& second = surfaces[swapped ? 0 : 1];
+            const Surface a = SurfaceOf(first);
+            const Surface b = SurfaceOf(second);
+            const auto r =
+                Intersect(a, BoxOf(first), b, BoxOf(second), tolerance, IntersectTest::ctx);
+            INFO(IntersectTest::ErrorText(r));
+            REQUIRE(r.has_value());
+            REQUIRE(r->Branches.size() == 1);
+            REQUIRE(r->Points.empty());
+            REQUIRE(r->Overlaps.empty());
+            const auto& loop = r->Branches.front();
+            REQUIRE(loop.Contact == ContactType::Crossing);
+            REQUIRE(loop.IsCertified());
+            CHECK(loop.Bound <= IntersectTest::ctx.GetResolution());
+            CHECK(Distance(Eval(loop.Curve3d, loop.Range.GetLower()),
+                           Eval(loop.Curve3d, loop.Range.GetUpper())) <=
+                  IntersectTest::ctx.GetResolution());
+            IntersectTest::CheckToleranceEvidence(*r, tolerance);
+            CheckResult(*r, c["expected"], a, b, tolerance, input["scale"].AsNumber());
+        }
+        ++count;
+    }
+    REQUIRE(count == 6);
+}
+
 /// Check both operand orders against the two-ruling oracle when the plane cuts the cylinder.
 TEST_CASE("a secant of the closed rational cylinder retains both crossing rulings",
           "[intersect][surface-surface][nurbs][ruled-seam]")
