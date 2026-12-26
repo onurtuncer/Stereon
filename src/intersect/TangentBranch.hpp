@@ -485,8 +485,8 @@ constexpr double BandOfRadius = 0x1p-4;
     if (!(curvature > 0.0) || !std::isfinite(curvature)) {
         return std::nullopt;
     }
-    const auto parting = [&](const double tolerances) {
-        return std::sqrt(2.0 * tolerances * t.Tolerance / curvature);
+    const auto parting = [&](const double count) {
+        return std::sqrt(2.0 * count * t.Tolerance / curvature);
     };
     return std::max(parting(BandTolerances),
                     std::min(parting(tolerances), BandOfRadius / curvature));
