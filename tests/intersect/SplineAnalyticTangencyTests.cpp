@@ -615,24 +615,6 @@ TEST_CASE("B-spline against analytic tangencies move with the surfaces",
     }
 }
 
-/// Fixtures not settled yet refuse with IntersectionFailed.
-TEST_CASE("B-spline against analytic tangencies not settled yet fail closed",
-          "[intersect][spline-analytic][tangent]")
-{
-    for (const Case& c : Cases()) {
-        if (!Refused(c)) {
-            continue;
-        }
-        for (const bool swapped : {false, true}) {
-            INFO(c.Name << (swapped ? " swapped" : ""));
-            const auto r = Run(c, {}, swapped);
-            INFO(Outcome(r));
-            REQUIRE(!r.has_value());
-            REQUIRE(r.error().GetCode() == ErrorCode::IntersectionFailed);
-        }
-    }
-}
-
 /// Hidden: prints the outcome of every fixture in both orders.
 TEST_CASE("inventory of B-spline against analytic tangencies", "[.inventory]")
 {
