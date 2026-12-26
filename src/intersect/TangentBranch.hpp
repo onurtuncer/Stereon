@@ -1248,11 +1248,9 @@ struct StepPieces {
 
 /// One step of a trace, with the chosen band width and the certified
 /// interface to its previous step: the box proved, or nothing.
-[[nodiscard]] std::optional<ValleyBox> ProvedStepWith(const ValleyTrace& t,
-                                                      const ValleyPoint& start,
-                                                      const Interval& along,
-                                                      const ValleyBox* previous,
-                                                      const double tolerances)
+[[nodiscard]] std::optional<ValleyBox>
+ProvedStepWith(const ValleyTrace& t, const ValleyPoint& start, const Interval& along,
+               const ValleyBox* previous, const double tolerances)
 {
     const std::optional<NodeFrame> frame = FrameAbout(NormalOnC(t, start.OnC));
     if (!frame) {
@@ -1292,8 +1290,7 @@ struct StepPieces {
 /// Try the wider band first, then the original band, without dropping
 /// the endpoint or interface proof on either attempt.
 [[nodiscard]] std::optional<ValleyBox> ProvedStep(const ValleyTrace& t, const ValleyPoint& start,
-                                                  const Interval& along,
-                                                  const ValleyBox* previous)
+                                                  const Interval& along, const ValleyBox* previous)
 {
     auto box = ProvedStepWith(t, start, along, previous, WideBandTolerances);
     return box ? box : ProvedStepWith(t, start, along, previous, BandTolerances);
