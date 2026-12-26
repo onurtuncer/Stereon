@@ -1,0 +1,131 @@
+# SPDX-FileCopyrightText: 2026 Onur Tuncer and Stereon contributors
+# SPDX-License-Identifier: MPL-2.0
+name: SSI bump-plane attribution
+
+on:
+  pull_request:
+    paths:
+      - src/intersect/**
+      - bench/IntersectBench.cpp
+      - .github/workflows/ssi-attribution.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CMAKE_BUILD_PARALLEL_LEVEL: "4"
+  STEREON_ATTRIBUTE_ANALYTIC_PAIR: nurbs/bump-plane
+
+jobs:
+  attribution:
+    runs-on: ubuntu-24.04
+    container: gcc:16.2
+    timeout-minutes: 60
+    steps:
+      - name: Install build and profiling tools
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends cmake ninja-build python3 valgrind
+      - uses: actions/checkout@v7
+      - name: Configure
+        run: cmake --preset bench -DSTEREON_WARNINGS_AS_ERRORS=ON
+      - name: Build
+        run: cmake --build --preset bench --target stereon_bench
+      - name: Record exact revision and machine
+        run: |
+          mkdir -p build/ssi-attribution
+          {
+            echo "commit=$(git rev-parse HEAD)"
+            echo "cpu=$(sed -n 's/^model name[[:space:]]*: //p' /proc/cpuinfo | head -1)"
+            echo "compiler=$(g++ --version | head -1)"
+            echo "cpus=$(nproc)"
+          } > build/ssi-attribution/machine.txt
+      - name: Time each fixture separately
+        run: |
+          ./build/bench/bench/stereon_bench \
+            --benchmark_filter='^Attribution/' \
+            --benchmark_min_time=0.01s --benchmark_repetitions=3 \
+            --benchmark_enable_random_interleaving=true \
+            --benchmark_out=build/ssi-attribution/fixtures.json --benchmark_out_format=json
+      - name: Rank cases and preserve refusal reasons
+        run: |
+          python3 - <<'PY'
+          import collections
+          import json
+          import pathlib
+          import statistics
+
+          root = pathlib.Path("build/ssi-attribution")
+          data = json.loads((root / "fixtures.json").read_text())
+          groups = collections.defaultdict(list)
+          for row in data["benchmarks"]:
+              if row.get("run_type", "iteration") == "iteration":
+                  groups[row["name"]].append(row)
+          if len(groups) != 12:
+              raise SystemExit(f"Expected 12 bump-plane fixtures, got {len(groups)}")
+          factors = {"ns": 1e-6, "us": 1e-3, "ms": 1, "s": 1e3}
+          ranked = []
+          for name, rows in groups.items():
+              if len(rows) != 3 or any(r.get("error_occurred") for r in rows):
+                  raise SystemExit(f"Incomplete benchmark repetitions: {name}")
+              labels = {r.get("label", "") for r in rows}
+              unresolved = {r.get("unresolved", 0) for r in rows}
+              if len(labels) != 1 or len(unresolved) != 1 or "" in labels:
+                  raise SystemExit(f"Unstable or missing outcome: {name}")
+              wall = statistics.median(r["real_time"] * factors[r["time_unit"]] for r in rows)
+              cpu = statistics.median(r["cpu_time"] * factors[r["time_unit"]] for r in rows)
+              ranked.append((cpu, wall, name, unresolved.pop(), labels.pop()))
+          ranked.sort(reverse=True)
+          lines = ["## B2.2 NURBS bump-plane attribution", "",
+                   "| Fixture | CPU ms | Wall ms | Unresolved | Diagnostic |",
+                   "| --- | ---: | ---: | ---: | --- |"]
+          for cpu, wall, name, unresolved, label in ranked:
+              label = label.replace("|", r"\|").replace("\n", " ")
+              lines.append(f"| {name} | {cpu:.3f} | {wall:.3f} | {unresolved:g} | {label} |")
+          report = "\n".join(lines) + "\n"
+          (root / "summary.md").write_text(report)
+          # Profile the slowest refusal and success separately, when present.
+          for kind, predicate in (("refused", lambda r: r[3] > 0),
+                                  ("answered", lambda r: r[3] == 0)):
+              selected = next((r[2] for r in ranked if predicate(r)), None)
+              if selected is not None:
+                  import re
+                  (root / f"{kind}.regex").write_text("^" + re.escape(selected) + "$")
+          print(report)
+          PY
+          cat build/ssi-attribution/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish timing and refusal evidence
+        uses: actions/upload-artifact@v7
+        with:
+          name: bump-plane-attribution-${{ github.sha }}
+          path: build/ssi-attribution/
+          if-no-files-found: error
+      # Instruction counts include benchmark setup and untimed scoring, not
+      # just the timed call. They are diagnostic, never a speed gate.
+      - name: Profile slowest answered and refused cases
+        continue-on-error: true
+        timeout-minutes: 20
+        run: |
+          for kind in refused answered; do
+            pattern="build/ssi-attribution/$kind.regex"
+            if [ ! -f "$pattern" ]; then continue; fi
+            valgrind --tool=callgrind --callgrind-out-file="build/ssi-attribution/$kind.callgrind" \
+              ./build/bench/bench/stereon_bench --benchmark_filter="$(cat "$pattern")" \
+              --benchmark_min_time=0.001s --benchmark_repetitions=1
+            callgrind_annotate --inclusive=yes --tree=both "build/ssi-attribution/$kind.callgrind" \
+              > "build/ssi-attribution/$kind.profile.txt"
+          done
+      - name: Upload profiles
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: bump-plane-profiles-${{ github.sha }}
+          path: |
+            build/ssi-attribution/*.callgrind
+            build/ssi-attribution/*.profile.txt
+          if-no-files-found: warn
