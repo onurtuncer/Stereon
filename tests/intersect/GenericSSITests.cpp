@@ -276,6 +276,34 @@ TEST_CASE("subdivision proves apart surfaces whose whole nets overlap",
     }
 }
 
+TEST_CASE("oblique parallel NURBS sheets with overlapping boxes are proved apart",
+          "[intersect][generic][subdivision][regression]")
+{
+    // All control points satisfy z - x = offset exactly, so polynomial
+    // and positive-weight rational sheets lie on parallel planes. Their
+    // Euclidean gap is (1/8)/sqrt(2), far above the pair tolerance.
+    for (const bool rational : {false, true}) {
+        BSplineSurface first = Bowl(0.0, 0.5, rational);
+        BSplineSurface second = first;
+        for (Point3& p : first.Poles) {
+            p.Z = p.X;
+        }
+        for (Point3& p : second.Poles) {
+            p.Z = p.X + 0.125;
+        }
+        const Surface a{first};
+        const Surface b{second};
+        const auto forward = Intersect(a, Box2::Everything(), b, Box2::Everything(), 1e-6, ctx);
+        const auto reverse = Intersect(b, Box2::Everything(), a, Box2::Everything(), 1e-6, ctx);
+        INFO(IntersectTest::ErrorText(forward));
+        REQUIRE(forward.has_value());
+        INFO(IntersectTest::ErrorText(reverse));
+        REQUIRE(reverse.has_value());
+        REQUIRE(forward->IsEmpty());
+        REQUIRE(reverse->IsEmpty());
+    }
+}
+
 TEST_CASE("the requested domains decide what must be separated",
           "[intersect][generic][subdivision]")
 {
