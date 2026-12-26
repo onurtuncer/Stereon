@@ -63,6 +63,94 @@ trimmed charts retain the previous solver.
 
 For two spline surfaces, bound pairs of Bézier patches and prove separation or a transverse direction. If a branch advances monotonically along that direction it must reach the patch boundary. Isolate the boundary roots, connect compatible endpoints, march in three dimensions and certify the resulting space curve and pcurves. Nodes require their own local proof. An undecided patch pair can prevent publication of the whole result, because publishing only the discovered branches would lose completeness. The procedures below include the edge, node, seam and chart-specific arguments used in the implementation.
 
+Turning-valley continuation (issue #384)
+-----------------------------------------
+
+A candidate chart-transition primitive uses a common affine section in the
+source parameter plane, s(a) = s0 + a d. On the section, isolate the root of
+the same three equations in (a, u_C, v_C): the two projected position
+differences and S_d dot (C_u cross C_v). Its interval Jacobian uses
+S_d = d_u S_u + d_v S_v and S_dd = d_u^2 S_uu + 2 d_u d_v S_uv +
+d_v^2 S_vv. The section image is enclosed before evaluating a midpoint
+on incident Bezier pieces. The ordinary coordinate sections are the
+special cases d = (1,0) and d = (0,1).
+
+Before joining endpoints, certify existence in a local section box.
+Newton's candidate seeds a bounded sequence of boxes inside the original
+narrow step domains. Enclose the Jacobian on each local box, including
+incident pieces, and require strict inclusion of the unclipped Krawczyk
+image and an outward-rounded contraction strictly below one. A narrowed
+candidate from the older whole-step isolation may supply another seed,
+but cannot by itself establish existence. Once inclusion has proved a
+unique root, subsequent intersections with Krawczyk images retain that
+root and tighten its enclosure. The original covered-graph and wide-band
+convexity proofs are still required; the local root proof does not mark
+any additional search cells settled.
+
+For adjacent steps with identical graph frame and affine section, retain
+both endpoint root enclosures and intersect their original section and
+cover domains. Require both root enclosures to lie in the common box.
+Form the unclipped Krawczyk image of this box; require strict inclusion
+in its interior and an outward-rounded infinity-norm contraction bound
+strictly below one. This proves existence and uniqueness in the same
+stationary system, identifying both endpoints without a proximity
+threshold. A failed common-frame interface rejects the step and the
+existing bounded halving retries it, unless the following independent
+uniqueness proof succeeds. Both endpoint roots have already been isolated
+by their respective step certificates. For identical section equations,
+take the convex hull of their root enclosures, including cover parameters,
+and require it to lie inside the current wide tiled pair. Enclose the
+Jacobian on the entire hull using the incident pieces, and prove the
+outward-rounded infinity norm of I - Y J strictly below one. If two roots
+were distinct, the mean-value identity along their connecting segment
+would contradict that contraction. This proves identity without requiring
+another existence proof in the intersection of the original step domains.
+It does not apply to different frames or different stationary equations.
+
+For a change of graph frame along the same coordinate section, the two
+stationary equations need not have identical roots. Take the hull of
+their root enclosures in section and cover parameters, contained in both
+wide settled domains (the narrow isolation domains need not overlap). Enclose the source and cover images on that hull using
+the incident pieces. The Cartesian product of these parameter intervals
+is convex; if its entire spatial gap is at most the pair tolerance,
+every straight parameter-space connection between the endpoint
+representatives stays within tolerance. Both image diameters must also
+be at most the existing spatial join threshold before replacing an
+endpoint in the arc assembler. This is a certified tolerant connection,
+not equality of stationary roots. No additional search cells are marked
+settled by the corridor. Failure causes bounded step halving or refusal.
+The first bounded direction-switch fallback tries two full-domain legs
+on the same source surface, with opposite coordinate directions and
+an interior dyadic cut on the first leg (midpoint, then three-eighths or five-eighths). Each leg uses the existing
+step certificates. The second leg is guessed with a small dyadic overlap measured from the
+appropriate extremum of the first certified endpoint enclosure, with
+bounded alternative offsets if the first guess fails.
+Both root enclosures must lie in the other leg's settled wide region.
+Outside the innermost second-leg arc, the narrow strip or monotonicity
+and endpoint enclosures must place every arc beyond the first cut.
+On the innermost arc the interval implicit derivative bounds how far
+it may advance while still on the first side: if the outward derivative
+is at least m > 0, the advance is at most max(0, signed(cut-a0))/m.
+The spatial image of that possible overlap, together with the endpoint
+corridor, must fit within the existing join threshold. The whole
+endpoint corridor must meet the pair tolerance. This permits a
+resolution-sized connection between different stationary equations,
+not an assertion of exact equality. The graph assembler retains the
+two numerical endpoint representatives and the ordinary global search
+must settle all remaining cells. The bounded fallback refuses trimmed
+domains, multiple switches and operand changes; it is a candidate
+implementation awaiting native RED/GREEN qualification.
+
+A unique root of this system alone is not a chart-transition certificate.
+Both incident traces must use a common graph frame and cross the same
+section exactly once, with certified cover projection, transverse
+convexity, height bounds and branch identity. The search must retain every
+unsettled cell and publish no overlapping duplicate arcs. For a nonzero
+tolerance, distinct coordinate-stationarity curves cannot be declared
+identical just because their spatial samples are close. The affine-section
+primitive does not yet change the continuation direction, admit new seam
+layouts or alter the existing fail-closed exclusions.
+
 When the parametric–implicit trace of a spline against an analytic surface refuses at a tangency, the analytic surface is written as an interval rational Bézier chart and handed to the same search. Angular directions use exact rational quadratic arcs and lengths are normalised to the unit interval over the spline's box. The search marches against a nominal chart, but every published branch and touch is certified against the true analytic surface. Pcurves are mapped back to analytic parameters, and a piece that straddles the analytic seam refuses. Closed charts are retried from two other starting angles before the pair fails closed.
 
 For a quadratic Bézier strip linear along its rulings, the two spans incident

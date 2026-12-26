@@ -17,10 +17,9 @@
 // lies on, and a certificate within the pair tolerance. MR-01 to MR-04 and
 // knot insertion as a metamorphic relation (ADR-0053), and near events
 // within and beyond the tolerance. What stays out of scope fails closed: a
-// valley whose ends lie where both domains end, a valley along a knot line
-// across which the surface is only proved continuous (a rational circle's
-// double knot), and a valley that turns along a parameter line of both
-// surfaces.
+// valley whose ends lie where both domains end. Issue #384 promotes the
+// previously refused turning valley to a required positive regression;
+// a local continuation direction must be able to change along its course.
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -123,6 +122,31 @@ BSplineSurface Trough(const std::vector<double>& weightsV = {})
 BSplineSurface ParabolicValley()
 {
     return PolynomialGraph(4, 2, {{0.0, 0.0, 1.0}, {}, {0.0, -2.0}, {}, {1.0}});
+}
+
+/// z = 4(x - 1/2)^2 + (y - 1/2)^2 over the unit square.
+/// Against the wide parabolic cover, the normal varies along the valley.
+BSplineSurface CurvedTrough()
+{
+    return PolynomialGraph(2, 2, {{0.0, 0.0, 1.0}, {}, {4.0}});
+}
+
+/// z = (y - 1/2)^2 over [-1, 3]^2, bilinear in x and quadratic in y.
+/// Exact dyadic Bernstein coefficients of (-3/2 + 4v)^2.
+BSplineSurface CurvedCover()
+{
+    std::vector<Point3> poles;
+    constexpr std::array<double, 3> heights{2.25, -3.75, 6.25};
+    for (const double x : {-1.0, 3.0}) {
+        for (std::size_t j = 0; j < heights.size(); ++j) {
+            poles.push_back({x, -1.0 + 2.0 * static_cast<double>(j), heights.at(j)});
+        }
+    }
+    const std::vector<double> knotsU{0.0, 0.0, 1.0, 1.0};
+    const std::vector<double> knotsV{0.0, 0.0, 0.0, 1.0, 1.0, 1.0};
+    const auto made = Stereon::MakeBSplineSurface(1, 2, knotsU, knotsV, poles, {});
+    REQUIRE(made.has_value());
+    return *made;
 }
 
 /// z = height over [-1, 3]^2, bilinear, x = 4u - 1 and y = 4v - 1.
@@ -384,6 +408,28 @@ Expected CylinderLine()
 {
     return {{Point3{0.0, 0.0, -1.0}, Point3{1.0, 0.0, -1.0}},
             [](const Point3& p) { return std::max(std::abs(p.Y), std::abs(p.Z + 1.0)); }};
+}
+
+/// Exact common parabola of CurvedTrough and CurvedCover.
+Expected CurvedTroughLine()
+{
+    return {{Point3{0.5, 0.0, 0.25}, Point3{0.5, 1.0, 0.25}}, [](const Point3& p) {
+                const double y = p.Y - 0.5;
+                return std::max(std::abs(p.X - 0.5), std::abs(p.Z - y * y));
+            }};
+}
+
+/// Independent circle oracle for the turning valley: the radius is derived
+/// from its defining polynomial, not from any traced intersection.
+Expected QuarterCircle()
+{
+    const double radius = std::sqrt(41.0 / 64.0);
+    return {{Point3{radius, 0.0, 0.0}, Point3{0.0, radius, 0.0}},
+            [radius](const Point3& p) {
+                const double radial = std::abs(std::hypot(p.X, p.Y) - radius);
+                const double quadrant = std::max({0.0, -p.X, -p.Y});
+                return std::max({radial, quadrant, std::abs(p.Z)});
+            }};
 }
 
 /// One tangential branch between the two ends, certified within the pair
@@ -667,6 +713,18 @@ TEST_CASE("near a multi-patch tangency: within the tolerance declared, beyond it
     }
 }
 
+/// A varying cover normal changes the local projection frame along a
+/// tangential valley. The independently known parabola must remain one
+/// certified branch, including across inserted knots and operand exchange.
+TEST_CASE("a curved cover valley joins across changing graph frames",
+          "[intersect][generic][tangent][multipatch][metamorphic]")
+{
+    const auto expected = CurvedTroughLine();
+    CheckMoved(CurvedTrough(), CurvedCover(), expected);
+    CheckMoved(WithKnots(CurvedTrough(), {0.5}, {0.5}),
+               WithKnots(CurvedCover(), {WideAt(0.5)}, {WideAt(0.5)}), expected);
+}
+
 /// What stays out of scope fails closed.
 TEST_CASE("multi-patch tangencies outside the declared geometry fail closed",
           "[intersect][generic][tangent][multipatch][special]")
@@ -677,10 +735,38 @@ TEST_CASE("multi-patch tangencies outside the declared geometry fail closed",
         // past the ends.
         CheckRefused(WithKnots(Trough(), {0.5}, {0.5}), WithKnots(Flush(0.0), {0.5}, {0.5}));
     }
-    SECTION("a valley that turns along a parameter line of both surfaces")
+}
+
+/// A quarter-circle tangential valley requires switching the continuation
+/// direction: neither coordinate is a uniformly regular graph parameter
+/// on the entire arc, including its two axis endpoints. This is a positive
+/// regression promoted from the old explicit refusal (issue #384).
+TEST_CASE("a turning valley has one complete tangential quarter circle",
+          "[intersect][generic][tangent][multipatch][turning-valley]")
+{
+    CheckMoved(QuarterCircleValley(), Wide(0.0), QuarterCircle());
+}
+
+/// The same oracle must hold after refinement, chart reversal, exchange
+/// and dyadic motion. No extra branch or isolated point is permitted.
+TEST_CASE("turning valley answers survive equivalent representations",
+          "[intersect][generic][tangent][multipatch][turning-valley][metamorphic]")
+{
+    const auto valley = QuarterCircleValley();
+    const auto cover = Wide(0.0);
+    const auto expected = QuarterCircle();
+    SECTION("knots on both operands")
     {
-        // The quarter circle is a graph over neither parameter of either
-        // surface over the whole of it.
-        CheckRefused(QuarterCircleValley(), Wide(0.0));
+        CheckMoved(WithKnots(valley, {0.5}, {0.5}),
+                   WithKnots(cover, {WideAt(0.5)}, {WideAt(0.5)}), expected);
+    }
+    SECTION("reversal and transposition")
+    {
+        CheckMoved(Transposed(ReversedU(valley)), ReversedU(cover), expected);
+    }
+    SECTION("translation and positive dyadic scale")
+    {
+        CheckMoved(valley, cover, expected, {8.0, Point3{16.0, -32.0, 8.0}});
     }
 }
+
