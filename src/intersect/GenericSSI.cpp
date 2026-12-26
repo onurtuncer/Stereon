@@ -1716,17 +1716,13 @@ namespace {
     return d;
 }
 
-/// An advance direction (AdvanceDirection) in world axes, else in a frame
-/// about either patch's middle normal (WorldDirection). Boxes of the
-/// partials wrap their vectors less when the axes follow the surfaces: two
-/// patches nearly parallel, a plane a few degrees off a sphere's tangent
-/// plane near its pole, are told transverse on cells several times larger
-/// once tilted off the world axes.
-[[nodiscard]] std::optional<Vec3> Advance(const PatchPair& pair, const Hulls& a, const Hulls& b)
+/// An advance direction in a frame about either patch's middle normal
+/// (WorldDirection), after the world-axis test and the separation proof.
+/// Boxes of the partials wrap their vectors less when the axes follow the
+/// surfaces, allowing transverse cells several times larger.
+[[nodiscard]] std::optional<Vec3> AdvanceInFrame(const PatchPair& pair, const Hulls& a,
+                                                 const Hulls& b)
 {
-    if (const std::optional<Vec3> l = AdvanceDirection(a, b)) {
-        return l;
-    }
     for (const Hulls* h : {&b, &a}) {
         const std::optional<NodeFrame> f = FrameOfPatch(*h);
         if (!f) {
@@ -1781,15 +1777,22 @@ namespace {
 {
     const Hulls a = LocalHullsOf(pair.A);
     const Hulls b = LocalHullsOf(pair.B);
-    if (const std::optional<Vec3> direction = Advance(pair, a, b)) {
+    std::optional<Vec3> direction = AdvanceDirection(a, b);
+    if (!direction) {
+        // A certified separating axis is enough, even when the normal
+        // cones overlap. Avoid transforming both control nets and
+        // enclosing their partials in up to two extra frames in that case.
+        if (ApartAlongNormal(pair, a, s.Tolerance) || ApartAlongNormal(pair, b, s.Tolerance)) {
+            return Settled::Done;
+        }
+        direction = AdvanceInFrame(pair, a, b);
+    }
+    if (direction) {
         std::optional<std::vector<Seed>> seeds = SeedsOf({pair, a, b, s.Join});
         if (!seeds) {
             seeds = SeedsInFrame(pair, a, b, s.Join);
         }
         return SettleTransverse(pair, seeds, *direction, found);
-    }
-    if (ApartAlongNormal(pair, a, s.Tolerance) || ApartAlongNormal(pair, b, s.Tolerance)) {
-        return Settled::Done;
     }
     if (isolated) {
         return Settled::Deferred;
