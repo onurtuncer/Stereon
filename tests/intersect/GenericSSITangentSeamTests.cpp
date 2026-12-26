@@ -190,20 +190,74 @@ TEST_CASE("a valley across an exactly Cartesian C1 rational knot answers",
     }
 }
 
-/// A periodic seam is not an interior knot. Keep the fail-closed regression
-/// until a wrapped chart and its branch/pcurve coverage have been proved.
-TEST_CASE("a valley across a rational seam fails closed",
-          "[intersect][generic][tangent][revolved][special]")
+/// The covering cylinder's two true pcurve endpoints represent the same
+/// spatial point on its seam. A complete result has two certified arcs,
+/// one on each side, joined exactly once in space. A single pcurve spanning
+/// the discontinuity, a truncated arc, or duplicated coverage is wrong.
+TEST_CASE("a valley through a rational cover seam gives two joined certified arcs",
+          "[intersect][generic][tangent][revolved][cover-seam]")
 {
+    const double lon = Pi / 7.0;
+    const double reach = 4.0 * ctx.GetResolution();
     const Surface cylinder{FullCylinder(-0.5, 0.5)};
-    const Surface sphere{SpherePatch(-Pi / 7.0, Pi / 7.0, -Pi / 6.0, Pi / 6.0)};
+    const Surface sphere{SpherePatch(-lon, lon, -Pi / 6.0, Pi / 6.0)};
     for (const bool swapped : {false, true}) {
         CAPTURE(swapped);
-        const auto r = swapped ? Intersect(sphere, Box2::Everything(), cylinder, Box2::Everything(),
-                                           tolerance, ctx)
-                               : Intersect(cylinder, Box2::Everything(), sphere, Box2::Everything(),
-                                           tolerance, ctx);
-        REQUIRE_FALSE(r.has_value());
-        REQUIRE(r.error().GetCode() == Stereon::ErrorCode::IntersectionFailed);
+        const auto& a = swapped ? sphere : cylinder;
+        const auto& b = swapped ? cylinder : sphere;
+        const auto r = Intersect(a, Box2::Everything(), b, Box2::Everything(), tolerance, ctx);
+        INFO(IntersectTest::ErrorText(r));
+        REQUIRE(r.has_value());
+        REQUIRE(r->Points.empty());
+        REQUIRE(r->Overlaps.empty());
+        REQUIRE(r->Branches.size() == 2);
+        REQUIRE(IntersectTest::ConnectivityOf(*r, reach).Curves == 1);
+        std::array<std::size_t, 2> outer{};
+        std::array<std::size_t, 2> seam{};
+        double totalAngle = 0.0;
+        for (const auto& branch : r->Branches) {
+            REQUIRE(branch.Contact == Stereon::ContactType::Tangential);
+            REQUIRE(branch.Transition == Stereon::SideTransition::Unresolved);
+            REQUIRE(branch.IsCertified());
+            REQUIRE(branch.Bound <= std::max(ctx.GetResolution(), tolerance));
+            REQUIRE(IntersectTest::PcurveDeviation(branch, a, b, 128) <= branch.Bound + 1e-12);
+            const auto& onCylinder = swapped ? branch.OnB : branch.OnA;
+            const auto classify = [&](const double t) {
+                const Point3 p = Eval(branch.Curve3d, t);
+                const auto uv = Eval(onCylinder, t);
+                if (Distance(p, Point3{1.0, 0.0, 0.0}) <= reach) {
+                    const bool lower = std::abs(uv.X) <= reach;
+                    const bool upper = std::abs(uv.X - 1.0) <= reach;
+                    REQUIRE(lower != upper);
+                    ++seam[upper ? 1 : 0];
+                } else {
+                    const bool lower =
+                        Distance(p, Point3{std::cos(lon), -std::sin(lon), 0.0}) <= reach;
+                    const bool upper =
+                        Distance(p, Point3{std::cos(lon), std::sin(lon), 0.0}) <= reach;
+                    REQUIRE(lower != upper);
+                    ++outer[upper ? 1 : 0];
+                }
+            };
+            classify(branch.Range.GetLower());
+            classify(branch.Range.GetUpper());
+            const Point3 first = Eval(branch.Curve3d, branch.Range.GetLower());
+            const Point3 last = Eval(branch.Curve3d, branch.Range.GetUpper());
+            totalAngle += std::abs(std::atan2(last.Y, last.X) - std::atan2(first.Y, first.X));
+            for (const double t : IntersectTest::SamplesOf(branch.Range, 128)) {
+                const Point3 p = Eval(branch.Curve3d, t);
+                REQUIRE(std::abs(std::hypot(p.X, p.Y) - 1.0) <= reach);
+                REQUIRE(std::abs(p.Z) <= reach);
+                REQUIRE(std::abs(std::atan2(p.Y, p.X)) <= lon + reach);
+                const auto uv = Eval(onCylinder, t);
+                REQUIRE(uv.X >= -reach);
+                REQUIRE(uv.X <= 1.0 + reach);
+            }
+        }
+        REQUIRE(outer[0] == 1);
+        REQUIRE(outer[1] == 1);
+        REQUIRE(seam[0] == 1);
+        REQUIRE(seam[1] == 1);
+        REQUIRE(std::abs(totalAngle - 2.0 * lon) <= 8.0 * reach);
     }
 }
