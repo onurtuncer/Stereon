@@ -3508,7 +3508,8 @@ struct ShiftedSearch {
         return std::nullopt;
     }
     const auto f = FrameAbout(MiddleVec(CrossOf(c->Pu, c->Pv)));
-    if (!f || !InverseOf(ProjectedJacobian(*f, s->Pu, s->Pv))) {
+    if (!f || !InverseOf(ProjectedJacobian(*f, s->Pu, s->Pv)) ||
+        DotOf(f->N, CrossOf(f->E1, f->E2)).GetLower() <= 0.0) {
         return std::nullopt;
     }
     const Matrix2 j = ProjectedJacobian(*f, c->Pu, c->Pv);
@@ -3526,20 +3527,27 @@ struct ShiftedSearch {
     return Bounds{-f->N[0], -f->N[1], -f->N[2]};
 }
 
-/// Single-patch, curved graph against a bilinear cover. The polynomial
-/// case is sufficient for the initial tiny-loop family; other layouts
-/// stay with the generic certified solver.
+/// Layout gate for a single curved graph against a bilinear cover.
+[[nodiscard]] bool LoopLayout(const Atlas& a, const Atlas& b)
+{
+    if (a.Patches.size() != 1 || b.Patches.size() != 1) {
+        return false;
+    }
+    const Net& s = a.Patches.front().Poles;
+    const Net& c = b.Patches.front().Poles;
+    return s.CountU >= 3 && s.CountV >= 3 && c.CountU == 2 && c.CountV == 2;
+}
+
+/// A central rectangle proved to contain the whole regular closed loop.
+/// Other layouts stay with the generic certified solver.
 [[nodiscard]] std::optional<PatchPair> LoopPair(const Atlas& a, const Atlas& b,
                                                const double tolerance)
 {
-    if (a.Patches.size() != 1 || b.Patches.size() != 1) {
+    if (!LoopLayout(a, b)) {
         return std::nullopt;
     }
     const Patch& s = a.Patches.front();
     const Patch& c = b.Patches.front();
-    if (s.Poles.CountU < 3 || s.Poles.CountV < 3 || c.Poles.CountU != 2 || c.Poles.CountV != 2) {
-        return std::nullopt;
-    }
     const auto u = LoopCuts(s.Parameters.X);
     const auto v = LoopCuts(s.Parameters.Y);
     const Box2 box{Interval{u[1], u[3]}, Interval{v[1], v[3]}};
