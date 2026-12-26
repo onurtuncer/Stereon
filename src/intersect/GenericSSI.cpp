@@ -678,6 +678,8 @@ struct SearchSettings {
     /// them such a node fails closed.
     const Atlas* OnA = nullptr;
     const Atlas* OnB = nullptr;
+    // Enabled only by a global proof of a regular closed zero set.
+    bool TransverseOnly = false;
 };
 
 [[nodiscard]] std::string Describe(const Box2& b)
@@ -1790,6 +1792,9 @@ namespace {
     }
     if (ApartAlongNormal(pair, a, s.Tolerance) || ApartAlongNormal(pair, b, s.Tolerance)) {
         return Settled::Done;
+    }
+    if (s.TransverseOnly) {
+        return Settled::Cut;
     }
     if (isolated) {
         return Settled::Deferred;
@@ -3412,6 +3417,190 @@ struct ShiftedSearch {
     return ShiftedSearch{std::move(pairs), shift, std::move(onA), std::move(onB)};
 }
 
+// --- A regular closed loop near a definite extremum -------------------------
+//
+// A narrow nominal loop must not be mistaken for a tolerance-sized
+// isolated contact. On a single smooth patch S, prove a central rectangle
+// R contains the whole intersection with C. A fixed projected axis excludes
+// its complement by more than the requested tolerance. Over R, C is a
+// single-valued graph, S projects injectively, and their signed height has
+// a negative definite Hessian, a positive interior value and negative
+// boundary values. Its superlevel set is strictly convex and compact in
+// R; its boundary is exactly one regular simple closed zero curve.
+// Only under these proofs may the nominal transverse search discard
+// strictly separated cells without the ordinary tolerant contact solver.
+
+/// An interval Krawczyk image for C's projection, uniformly for every
+/// point of S. Strict inclusion in C's parameter rectangle proves existence
+/// by the fixed-point theorem; regularity of the interval Jacobian proves
+/// injectivity. No assumed exact coplanarity of the covering patch.
+[[nodiscard]] bool LoopProjection(const PatchPair& pair, const NodeFrame& f, const Matrix2& j)
+{
+    const DoubleMatrix<2> middle{MidpointsOf<2>(j[0]), MidpointsOf<2>(j[1])};
+    const auto y = Inverted<2>(middle);
+    if (!y || !InverseOf(j)) {
+        return false;
+    }
+    const auto& a = *y;
+    if (!ExcludesZero(Interval{a[0][0]} * Interval{a[1][1]} -
+                      Interval{a[0][1]} * Interval{a[1][0]})) {
+        return false;
+    }
+    const IntervalsN<2> box{pair.B.Parameters.X, pair.B.Parameters.Y};
+    const auto m = MidpointsOf<2>(box);
+    const Bounds at = XyzOver(pair.B, Interval{m[0]}, Interval{m[1]});
+    const IntervalsN<2> residual{
+        DotOf(f.E1, at) - Across(pair.A.Poles.Poles, f.E1),
+        DotOf(f.E2, at) - Across(pair.A.Poles.Poles, f.E2)};
+    const auto rest = ContractionOf<2>(a, j);
+    for (std::size_t r = 0; r < 2; ++r) {
+        Interval image{m[r]};
+        for (std::size_t k = 0; k < 2; ++k) {
+            image = image - Interval{a[r][k]} * residual[k] +
+                    rest.Matrix[r][k] * (box[k] - Interval{m[k]});
+        }
+        if (!Inside(image, box[r])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// Candidate rectangle and its complementary Bernstein cells. The cuts
+/// are guesses only; each discarded cell must pass the interval test.
+[[nodiscard]] std::array<double, 5> LoopCuts(const Interval& x)
+{
+    const double a = x.GetLower();
+    const double b = x.GetUpper();
+    return {a, std::lerp(a, b, 15.0 / 32.0), Midpoint(x), std::lerp(a, b, 17.0 / 32.0), b};
+}
+
+/// Every exterior cell, including the central rectangle's boundary,
+/// lies below all of C along the signed height axis by more than tolerance.
+[[nodiscard]] bool LoopExterior(const Patch& full, const Bounds& axis, const Interval& cover,
+                                const double tolerance)
+{
+    const auto u = LoopCuts(full.Parameters.X);
+    const auto v = LoopCuts(full.Parameters.Y);
+    const Interval gap = Interval{tolerance} * DistanceBetween(axis);
+    for (std::size_t i = 0; i < 4; ++i) {
+        for (std::size_t j = 0; j < 4; ++j) {
+            if ((i == 1 || i == 2) && (j == 1 || j == 2)) {
+                continue;
+            }
+            const Box2 box{Interval{u[i], u[i + 1]}, Interval{v[j], v[j + 1]}};
+            const auto p = ClippedTo(full, box);
+            if (!p || (cover - Across(p->Poles.Poles, axis)).GetLower() <= gap.GetUpper()) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+/// A strictly concave signed height over the central rectangle, with
+/// both projections regular and C covering the rectangle.
+[[nodiscard]] std::optional<Bounds> LoopAxis(const PatchPair& pair)
+{
+    const auto s = JetOver(pair.A, SecondNetsOf(pair.A));
+    const auto c = JetOver(pair.B, SecondNetsOf(pair.B));
+    if (!s || !c) {
+        return std::nullopt;
+    }
+    const auto f = FrameAbout(MiddleVec(CrossOf(c->Pu, c->Pv)));
+    if (!f || !InverseOf(ProjectedJacobian(*f, s->Pu, s->Pv))) {
+        return std::nullopt;
+    }
+    const Matrix2 j = ProjectedJacobian(*f, c->Pu, c->Pv);
+    const auto inverse = InverseOf(j);
+    if (!inverse || !LoopProjection(pair, *f, j)) {
+        return std::nullopt;
+    }
+    const Matrix2 h = HeightHessianOf(*f, *s, *c, *inverse);
+    if (!Definite(h)) {
+        return std::nullopt;
+    }
+    if (h[0][0].GetUpper() < 0.0) {
+        return f->N;
+    }
+    return Bounds{-f->N[0], -f->N[1], -f->N[2]};
+}
+
+/// Single-patch, curved graph against a bilinear cover. The polynomial
+/// case is sufficient for the initial tiny-loop family; other layouts
+/// stay with the generic certified solver.
+[[nodiscard]] std::optional<PatchPair> LoopPair(const Atlas& a, const Atlas& b,
+                                               const double tolerance)
+{
+    if (a.Patches.size() != 1 || b.Patches.size() != 1) {
+        return std::nullopt;
+    }
+    const Patch& s = a.Patches.front();
+    const Patch& c = b.Patches.front();
+    if (s.Poles.CountU < 3 || s.Poles.CountV < 3 || c.Poles.CountU != 2 || c.Poles.CountV != 2) {
+        return std::nullopt;
+    }
+    const auto u = LoopCuts(s.Parameters.X);
+    const auto v = LoopCuts(s.Parameters.Y);
+    const Box2 box{Interval{u[1], u[3]}, Interval{v[1], v[3]}};
+    const auto small = ClippedTo(s, box);
+    if (!small) {
+        return std::nullopt;
+    }
+    const PatchPair pair{*small, c};
+    const auto axis = LoopAxis(pair);
+    if (!axis) {
+        return std::nullopt;
+    }
+    const Interval cover = Across(c.Poles.Poles, *axis);
+    const Bounds centre = XyzOver(s, Interval{u[2]}, Interval{v[2]});
+    if ((DotOf(*axis, centre) - cover).GetLower() <= 0.0 ||
+        !LoopExterior(s, *axis, cover, tolerance)) {
+        return std::nullopt;
+    }
+    return pair;
+}
+
+/// Try the nominal transverse search only after the global loop proof.
+/// The ordinary marching, fitting, graph checks and residual certificate
+/// remain mandatory; an inconclusive proof or trace falls back unchanged.
+[[nodiscard]] std::optional<SurfaceSurfaceIntersection>
+TraceProvedLoop(const PatchPair& pair, const ShiftedSearch& search, const Marcher& marcher,
+                const Context& ctx)
+{
+    const SearchSettings settings{0.0, JoinOf(ctx), &search.OnA, &search.OnB, true};
+    const auto found = SearchPairs(std::vector<PatchPair>{pair}, settings, ctx.GetWorkerPool());
+    if (!found) {
+        return std::nullopt;
+    }
+    auto result = Assembled(*found, marcher, search.OnA.Searched, search.OnB.Searched, settings, ctx);
+    if (!result || result->Branches.size() != 1 || !result->Points.empty() ||
+        !result->Overlaps.empty()) {
+        return std::nullopt;
+    }
+    const IntersectionBranch& loop = result->Branches.front();
+    if (!loop.IsCertified() ||
+        Distance(Eval(loop.Curve3d, loop.Range.GetLower()),
+                 Eval(loop.Curve3d, loop.Range.GetUpper())) > settings.Join) {
+        return std::nullopt;
+    }
+    return std::move(*result);
+}
+
+/// The symmetric guarded path, on the original operand order and in
+/// SearchAbout's exact local translation.
+[[nodiscard]] std::optional<SurfaceSurfaceIntersection>
+ProvedLoop(const ShiftedSearch& search, const Marcher& marcher, const Context& ctx)
+{
+    if (const auto pair = LoopPair(search.OnA, search.OnB, marcher.Tolerance)) {
+        return TraceProvedLoop(*pair, search, marcher, ctx);
+    }
+    if (const auto pair = LoopPair(search.OnB, search.OnA, marcher.Tolerance)) {
+        return TraceProvedLoop({pair->B, pair->A}, search, marcher, ctx);
+    }
+    return std::nullopt;
+}
+
 /// The shift that brings the B-spline's net about the origin, along each
 /// axis where it moves every pole and the analytic surface's place exactly
 /// (ShiftOf), else nothing along that axis.
@@ -3447,12 +3636,15 @@ SSIResult NurbsHull(const Surface& a, const Box2& domainA, const Surface& b, con
         return std::move(*special);
     }
     STEREON_TRY(ShiftedSearch search, SearchAbout(*sa, domainA, *sb, domainB));
-    const SearchSettings settings{tolerance, JoinOf(ctx), &search.OnA, &search.OnB};
-    STEREON_TRY(Findings found,
-                SearchPairs(std::move(search.Pairs), settings, ctx.GetWorkerPool()));
     const Surface localA{Moved(*sa, search.Shift)};
     const Surface localB{Moved(*sb, search.Shift)};
     const Marcher marcher{localA, localB, search.Shift, 0.25 * ctx.GetResolution(), tolerance};
+    if (auto loop = ProvedLoop(search, marcher, ctx)) {
+        return std::move(*loop);
+    }
+    const SearchSettings settings{tolerance, JoinOf(ctx), &search.OnA, &search.OnB};
+    STEREON_TRY(Findings found,
+                SearchPairs(std::move(search.Pairs), settings, ctx.GetWorkerPool()));
     return Assembled(found, marcher, SearchedDomain(*sa, domainA), SearchedDomain(*sb, domainB),
                      settings, ctx);
 }
