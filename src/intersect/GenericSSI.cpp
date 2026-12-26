@@ -1797,6 +1797,23 @@ namespace {
     return SettleTouch(pair, s, found, stack);
 }
 
+/// The pairs a search may visit more for each region a proof has settled.
+/// Carving cuts every pair that overlaps a region along the region's sides,
+/// and each piece is a pair to visit: a valley traced in a couple of hundred
+/// boxes leaves that many regions, and the pairs beside them are cut into
+/// more pieces than the fixed budget holds, though each is proved apart at
+/// once. The allowance is per region, so a search that settles nothing
+/// keeps the fixed budget, and the whole stays bounded by the proofs' own
+/// limits on their boxes.
+constexpr std::size_t RegionAllowance = std::size_t{1} << 8;
+
+/// The budget of a search with what it has settled so far: PairBudget and
+/// RegionAllowance for each settled region.
+[[nodiscard]] std::size_t BudgetWith(const Findings& found)
+{
+    return PairBudget + RegionAllowance * found.Regions.size();
+}
+
 /// How a walk of the search ended: its stack emptied; it stopped with the
 /// stack at the frontier's size; or, isolated, it met a pair it may not
 /// settle (Settled::Deferred).
@@ -1804,7 +1821,7 @@ enum class Walk : std::uint8_t { Finished, Frontier, Deferred };
 
 /// One pair of the search: dropped, proved apart or settled, cut onto the
 /// stack, or, isolated, Deferred (Settled::Deferred); `visited` counts it
-/// against PairBudget.
+/// against the budget (BudgetWith).
 [[nodiscard]] Result<Settled> Stepped(const PatchPair& pair, std::vector<PatchPair>& stack,
                                       const SearchSettings& s, Findings& found,
                                       std::size_t& visited, const bool isolated)
@@ -1822,7 +1839,7 @@ enum class Walk : std::uint8_t { Finished, Frontier, Deferred };
                     "enclosed at patches " +
                         Describe(pair));
     }
-    if (++visited > PairBudget) {
+    if (++visited > BudgetWith(found)) {
         return Fail(ErrorCode::IntersectionFailed,
                     "BSpline x BSpline: the search ran out of its budget at patches " +
                         Describe(pair));
@@ -1921,7 +1938,9 @@ struct IsolatedWalk {
 [[nodiscard]] bool Committed(IsolatedWalk& walk, const PatchPair& pair, Findings& found,
                              std::size_t& visited)
 {
-    if (!walk.Clean || walk.Visited > PairBudget - visited || MeetsRegion(pair, found.Regions)) {
+    const std::size_t budget = BudgetWith(found);
+    if (!walk.Clean || visited > budget || walk.Visited > budget - visited ||
+        MeetsRegion(pair, found.Regions)) {
         return false;
     }
     STEREON_ASSERT(walk.Found.Touches.empty() && walk.Found.Nodes.empty() &&
