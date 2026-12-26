@@ -343,6 +343,30 @@ void AddSeed(std::vector<Seed>& seeds, const Seed& seed, const double join)
     return {b[0] - Interval{c.X}, b[1] - Interval{c.Y}, b[2] - Interval{c.Z}};
 }
 
+/// Same interval derivative poles as DerivativeNet, reduced directly to
+/// their hull. The min/max hull is order independent; no derivative grid,
+/// temporary lines or heap allocations are needed for this proof.
+[[nodiscard]] HPoint DerivativeHull(const Net& net, const bool alongU, const Interval& width)
+{
+    const std::size_t length = LineLength(net, alongU);
+    if (length < 2) {
+        return {Interval{0.0}, Interval{0.0}, Interval{0.0}, Interval{0.0}};
+    }
+    const Interval factor = Interval{static_cast<double>(length - 1)} / width;
+    HPoint hull;
+    for (std::size_t line = 0; line < LineCount(net, alongU); ++line) {
+        for (std::size_t at = 1; at < length; ++at) {
+            const HPoint& hi = net.Poles[PoleIndex(net, alongU, line, at)];
+            const HPoint& lo = net.Poles[PoleIndex(net, alongU, line, at - 1)];
+            hull = {Hull(hull.X, (hi.X - lo.X) * factor),
+                    Hull(hull.Y, (hi.Y - lo.Y) * factor),
+                    Hull(hull.Z, (hi.Z - lo.Z) * factor),
+                    Hull(hull.W, (hi.W - lo.W) * factor)};
+        }
+    }
+    return hull;
+}
+
 /// A partial's enclosure by the quotient rule, (D - P dW) / W from hulls of
 /// a net's derivative D and weight W and the box P of its points, taken
 /// about the middle of P. The hulls of D and dW are enclosed independently,
@@ -355,10 +379,10 @@ void AddSeed(std::vector<Seed>& seeds, const Seed& seed, const double join)
                                   const Bounds& extent, const Interval& weight)
 {
     if (!AllBounded(extent)) {
-        return QuotientOf(HullOf(DerivativeNet(net, alongU, width)), extent, weight);
+        return QuotientOf(DerivativeHull(net, alongU, width), extent, weight);
     }
     const Point3 c = Middle(extent);
-    return QuotientOf(HullOf(DerivativeNet(MovedNet(net, c), alongU, width)),
+    return QuotientOf(DerivativeHull(MovedNet(net, c), alongU, width),
                       MovedBounds(extent, c), weight);
 }
 
