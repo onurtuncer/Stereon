@@ -358,10 +358,10 @@ void AddSeed(std::vector<Seed>& seeds, const Seed& seed, const double join)
         for (std::size_t at = 1; at < length; ++at) {
             const HPoint& hi = net.Poles[PoleIndex(net, alongU, line, at)];
             const HPoint& lo = net.Poles[PoleIndex(net, alongU, line, at - 1)];
-            hull = {Hull(hull.X, (hi.X - lo.X) * factor),
-                    Hull(hull.Y, (hi.Y - lo.Y) * factor),
-                    Hull(hull.Z, (hi.Z - lo.Z) * factor),
-                    Hull(hull.W, (hi.W - lo.W) * factor)};
+            hull.X = Hull(hull.X, (hi.X - lo.X) * factor);
+            hull.Y = Hull(hull.Y, (hi.Y - lo.Y) * factor);
+            hull.Z = Hull(hull.Z, (hi.Z - lo.Z) * factor);
+            hull.W = Hull(hull.W, (hi.W - lo.W) * factor);
         }
     }
     return hull;
@@ -382,8 +382,8 @@ void AddSeed(std::vector<Seed>& seeds, const Seed& seed, const double join)
         return QuotientOf(DerivativeHull(net, alongU, width), extent, weight);
     }
     const Point3 c = Middle(extent);
-    return QuotientOf(DerivativeHull(MovedNet(net, c), alongU, width),
-                      MovedBounds(extent, c), weight);
+    const HPoint derivative = DerivativeHull(MovedNet(net, c), alongU, width);
+    return QuotientOf(derivative, MovedBounds(extent, c), weight);
 }
 
 /// HullsOf, its partials enclosed about the patch's middle (PartialAbout).
