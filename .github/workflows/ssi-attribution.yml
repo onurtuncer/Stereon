@@ -5,7 +5,6 @@ name: SSI bump-plane attribution
 on:
   pull_request:
     paths:
-      - src/intersect/**
       - bench/IntersectBench.cpp
       - .github/workflows/ssi-attribution.yml
   workflow_dispatch:
@@ -38,6 +37,7 @@ jobs:
         run: cmake --build --preset bench --target stereon_bench
       - name: Record exact revision and machine
         run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           mkdir -p build/ssi-attribution
           {
             echo "commit=$(git rev-parse HEAD)"
