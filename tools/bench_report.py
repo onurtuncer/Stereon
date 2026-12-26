@@ -242,10 +242,17 @@ for _key, _label in B2_ROWS.items():
 # timings gate B2.3; keep the original raw rows' exactness counters.
 M_ROWS = {key.replace("B2.3/AnalyticSSI/", "B2.M/SSI/"): key
           for key in B2_ROWS if key.startswith("B2.3/")}
-M_EVIDENCE = ("m_schema", "m_manifest_cases", "m_qualified_cases",
-              "m_missing_pcurves", "m_range_failures", "m_correspondence_failures",
+# The comparable subset (ADR-0060, owner decision 2026-12-25): Stereon
+# qualifies its whole manifest; the cases OCCT also qualifies are what both
+# libraries time. Below M_COMPARABLE_FLOOR of the manifest the row is
+# reported and its speed is not gated.
+M_SCHEMA = 2
+M_COMPARABLE_FLOOR = 0.5
+M_COUNTS = ("m_schema", "m_manifest_cases", "m_qualified_cases", "m_comparable_cases")
+M_FAILURES = ("m_missing_pcurves", "m_range_failures", "m_correspondence_failures",
               "m_domain_failures", "m_contact_failures", "m_coverage_failures",
               "m_conversion_failures")
+M_EVIDENCE = M_COUNTS + M_FAILURES
 for _key in M_ROWS:
     B2_ROWS[_key] = f"Modelling-ready SSI, {_key.rsplit('/', 1)[1]}"
     ROWS[_key] = (B2_ROWS[_key], "≥ 0.1 where OCCT is correct")

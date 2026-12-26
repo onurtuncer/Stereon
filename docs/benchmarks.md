@@ -58,6 +58,70 @@ Stereon is measured against OpenCASCADE (OCCT) on **speed, memory and robustness
 
 [ADR-0060](adr/0060-equivalent-intersection-benchmarks.md), accepted on 2026-12-21, adds separately labelled geometry-only (G), modelling-ready (M: both pcurves and domain clipping) and common-assurance (C) comparison profiles. By the owner's decision of the same day, B2.3's speed gate is judged on the qualified B2.M rows of its six families, with the same 10x correctness-qualified ceiling. The raw `IntAna_QuadQuadGeo` timing stays reported as a G diagnostic. B2.1, B2.2 and B2.3's exactness gate are unchanged. Until a qualified M row exists for a family, that family's speed gate is MISSING, not PASS. No equivalent-output timings are claimed yet.
 
+**B2.M, modelling-ready output.** The six rows `B2.M/SSI/<family>` score the
+whole B2.3 Tier A manifest of each analytic family, time its comparable
+cases, and carry the evidence the release checker requires of an M row
+(`tools/check_release_benchmarks.py`, `m_evidence`).
+
+- *Timed, Stereon:* the unchanged public `Intersect` with its certificate.
+  Its result is the modelling-ready output, so nothing is added.
+- *Timed, OCCT 8.0.1:* `GeomInt_IntSS` with the 3D curve and both
+  approximations requested, the extraction of its curve handles,
+  `GeomInt_IntSS::BuildPCurves` for a missing pcurve over a bounded range,
+  then `GeomProjLib::Curve2d` for one still missing (the unbounded lines of
+  the plane and cylinder families), and the result's destruction.
+- *Untimed, once per case:* both answers are reduced to one neutral record
+  (`bench/ModellingReady.hpp`) and scored against the case's own surfaces,
+  charts and requested boxes. A branch keeps the library's own 3D curve and
+  pcurves as evaluators on the library's own parameter; all three are
+  evaluated at the same parameter, 65 parameters a branch.
+
+A case is qualified for a library when its record fails none of these:
+
+| Counter | Failure |
+| --- | --- |
+| `m_missing_pcurves` | a branch without one of its pcurves |
+| `m_range_failures` | a pcurve not defined over the branch's range, or an unbounded branch where a requested box is bounded |
+| `m_correspondence_failures` | the curve's point farther than the reach from a surface's point at the pcurve's parameters, at the same parameter |
+| `m_domain_failures` | a pcurve outside the requested box (a periodic parameter may be on another lift) |
+| `m_contact_failures` | an isolated point whose parameters on a surface give another point, or lie outside its box |
+| `m_coverage_failures` | no answer; output the record cannot carry (OCCT's boundary curves); an overlap of the case without the regions it covers |
+| `m_conversion_failures` | a library's output that did not convert or evaluate |
+
+The reach is the tolerance both libraries were asked for, and no less than
+the model resolution. `m_schema` is 2, `m_manifest_cases` the cases scored
+and `m_qualified_cases` those that fail nothing, each for the row's own
+library over the whole manifest.
+
+*The comparable subset* (ADR-0060, the owner's decision of 2026-12-25).
+Stereon must qualify every case. The cases OCCT's record also qualifies are
+the comparable subset, `m_comparable_cases`: it is fixed before any timing,
+and both libraries' timed loops run exactly those cases. The release checker
+then decides the row:
+
+| Verdict | When |
+| --- | --- |
+| MISSING | a library's row is absent, does not report the whole manifest under schema 2, or reports another subset than its twin; Stereon does not qualify every case; OCCT's subset is not the cases it qualifies, or a case left it with no failure counted |
+| FAIL | Stereon's answer is incorrect or unresolved on a case; or Stereon is more than 10 times slower on the subset where OCCT is correct |
+| REPORTED | the subset is less than half the manifest; or OCCT's answer is incorrect on a case of the subset |
+| PASS | otherwise: Stereon at most 10 times slower on the subset |
+
+The shape counters (`missed`, `spurious`, `inexact`, `unresolved`) are
+Stereon's over the whole manifest and OCCT's over the subset; `cases` is the
+manifest's count on both. Stereon's time on the whole manifest is the raw
+B2.3 row of the same family, which times the same call.
+
+The checks are sampled: they diagnose the form of the output and are not a
+proof of it. The uniform bound and the completeness witness belong to
+profile C, which does not exist yet. `GeomInt_IntSS` reports no overlap
+region, so a case whose closed form is an overlap is a coverage failure on
+OCCT's side, never an empty success. The record's obligations are tested in
+`tests/intersect/ModellingReadyTests.cpp`: a closed-form record qualifies,
+and an omitted pcurve, a shifted correspondence, a curve off the surface, an
+uncovered range, a pcurve outside its box, a wrong contact, a missing
+answer, uncarried output and a failed conversion are each rejected under
+their own counter.
+
 The first ADR-0060 implementation, **M0 native pcurve materialization**, is
 deliberately diagnostic rather than a qualified M or C profile. The three
 rows (plane–sphere, sphere–sphere and cylinder–sphere) use the same complete
