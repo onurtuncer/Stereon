@@ -176,6 +176,20 @@ ScaledStep(const Along& d, const std::size_t j, const std::size_t k, const doubl
     return true;
 }
 
+/// Exact homogeneous derivative equality at every transverse pole.
+[[nodiscard]] bool HomogeneousJoin(const Along& d, const std::size_t r, const double dl,
+                                   const double dr)
+{
+    for (std::size_t k = 0; k < d.Other; ++k) {
+        const std::optional<std::array<double, 4>> left = ScaledStep(d, r - 1, k, dr);
+        const std::optional<std::array<double, 4>> right = ScaledStep(d, r, k, dl);
+        if (!left || !right || *left != *right) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /// Whether the surface is C^1 across the knot run knots[r] = ... =
 /// knots[r + p - 1] of a direction of degree p, proved on the doubles. The
 /// derivative along the direction is a B-spline of degree p - 1 whose
@@ -197,14 +211,7 @@ ScaledStep(const Along& d, const std::size_t j, const std::size_t k, const doubl
     if (!dl || !dr) {
         return false;
     }
-    for (std::size_t k = 0; k < d.Other; ++k) {
-        const std::optional<std::array<double, 4>> left = ScaledStep(d, r - 1, k, *dr);
-        const std::optional<std::array<double, 4>> right = ScaledStep(d, r, k, *dl);
-        if (!left || !right || *left != *right) {
-            return *dl == *dr && CartesianJoin(d, r);
-        }
-    }
-    return true;
+    return HomogeneousJoin(d, r, *dl, *dr) || (*dl == *dr && CartesianJoin(d, r));
 }
 
 /// One past the last index of the run of knots equal to knots[r].
