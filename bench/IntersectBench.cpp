@@ -341,7 +341,8 @@ void ModellingSurface(benchmark::State& state, const std::string& pair)
 void SurfaceFixture(benchmark::State& state, const B2::SsiCase& item)
 {
     const std::vector<B2::SsiCase> cases{item};
-    const auto baseline = Intersect(item.A, item.BoxA, item.B, item.BoxB, item.Tolerance, B2::Ctx());
+    const auto baseline =
+        Intersect(item.A, item.BoxA, item.B, item.BoxB, item.Tolerance, B2::Ctx());
     const std::vector<B2::Found> answers{B2::FoundOf(baseline, item.Anchor, item.Scale)};
     const B2::Score score = B2::ScoreSsi(cases, answers);
     // Capture the typed refusal and its diagnostic outside the timed loop.
