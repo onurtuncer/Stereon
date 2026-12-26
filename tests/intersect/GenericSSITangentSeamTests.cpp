@@ -169,28 +169,41 @@ TEST_CASE("a rational cylinder and a sphere patch touch along an arc of the equa
     }
 }
 
-/// The same valley across a knot line of the cylinder (90 degrees) and
-/// across its seam (0 degrees): not answered yet. The cylinder is C^1 there
-/// only up to the rounding of its middle weights, so no box of the trace
-/// may reach across the line (TangentPieces.hpp), and across the seam it
-/// would have to reach past the end of the chart as well. Both fail closed;
-/// neither answers wrongly.
-TEST_CASE("a valley across a rational knot line or seam fails closed",
+/// The same valley across a rational knot line: the Cartesian one-sided
+/// derivatives agree even though the homogeneous derivatives need not.
+TEST_CASE("a valley across an exactly Cartesian C1 rational knot answers",
+          "[intersect][generic][tangent][revolved][knot]")
+{
+    const double lon0 = Pi / 2.0 - Pi / 7.0;
+    const double lon1 = Pi / 2.0 + Pi / 7.0;
+    const Surface cylinder{FullCylinder(-0.5, 0.5)};
+    const Surface sphere{SpherePatch(lon0, lon1, -Pi / 6.0, Pi / 6.0)};
+    for (const bool swapped : {false, true}) {
+        CAPTURE(swapped);
+        const auto r = swapped ? Intersect(sphere, Box2::Everything(), cylinder, Box2::Everything(),
+                                           tolerance, ctx)
+                               : Intersect(cylinder, Box2::Everything(), sphere, Box2::Everything(),
+                                           tolerance, ctx);
+        INFO(IntersectTest::ErrorText(r));
+        REQUIRE(r.has_value());
+        CheckEquator(*r, swapped ? sphere : cylinder, swapped ? cylinder : sphere, lon0, lon1);
+    }
+}
+
+/// A periodic seam is not an interior knot. Keep the fail-closed regression
+/// until a wrapped chart and its branch/pcurve coverage have been proved.
+TEST_CASE("a valley across a rational seam fails closed",
           "[intersect][generic][tangent][revolved][special]")
 {
-    for (const double middle : {Pi / 2.0, 0.0}) {
-        CAPTURE(middle);
-        const Surface cylinder{FullCylinder(-0.5, 0.5)};
-        const Surface sphere{
-            SpherePatch(middle - Pi / 7.0, middle + Pi / 7.0, -Pi / 6.0, Pi / 6.0)};
-        for (const bool swapped : {false, true}) {
-            CAPTURE(swapped);
-            const auto r = swapped ? Intersect(sphere, Box2::Everything(), cylinder,
-                                               Box2::Everything(), tolerance, ctx)
-                                   : Intersect(cylinder, Box2::Everything(), sphere,
-                                               Box2::Everything(), tolerance, ctx);
-            REQUIRE_FALSE(r.has_value());
-            REQUIRE(r.error().GetCode() == Stereon::ErrorCode::IntersectionFailed);
-        }
+    const Surface cylinder{FullCylinder(-0.5, 0.5)};
+    const Surface sphere{SpherePatch(-Pi / 7.0, Pi / 7.0, -Pi / 6.0, Pi / 6.0)};
+    for (const bool swapped : {false, true}) {
+        CAPTURE(swapped);
+        const auto r = swapped ? Intersect(sphere, Box2::Everything(), cylinder, Box2::Everything(),
+                                           tolerance, ctx)
+                               : Intersect(cylinder, Box2::Everything(), sphere, Box2::Everything(),
+                                           tolerance, ctx);
+        REQUIRE_FALSE(r.has_value());
+        REQUIRE(r.error().GetCode() == Stereon::ErrorCode::IntersectionFailed);
     }
 }
