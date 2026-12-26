@@ -571,39 +571,25 @@ Motion Turned(const Vec3& shift)
     return m;
 }
 
-/// The fixtures not answered yet: they fail closed.
-bool Refused(const Case& c)
-{
-    // The quarter of the outer equator is 2 pi long: proving the flanks of
-    // its valley apart takes more pairs than the search's budget.
-    return c.Name == "rational tube about a torus's outer equator";
-}
-
 } // namespace
 
-/// Each answered fixture matches its closed form in both orders.
+/// Each fixture matches its closed form in both orders.
 TEST_CASE("B-spline against analytic tangencies answer as their closed forms say",
           "[intersect][spline-analytic][tangent]")
 {
     // Before the generic search took these, every one failed closed.
     for (const Case& c : Cases()) {
-        if (Refused(c)) {
-            continue;
-        }
         for (const bool swapped : {false, true}) {
             Check(c, {}, swapped);
         }
     }
 }
 
-/// Answered fixtures under translation, rotation and scaling (MR-01, MR-03).
+/// The fixtures under translation, rotation and scaling (MR-01, MR-03).
 TEST_CASE("B-spline against analytic tangencies move with the surfaces",
           "[intersect][spline-analytic][tangent][metamorphic]")
 {
     for (const Case& c : Cases()) {
-        if (Refused(c)) {
-            continue;
-        }
         SECTION("MR-01: a translation exact in binary, " + c.Name)
         {
             for (const bool swapped : {false, true}) {
@@ -625,24 +611,6 @@ TEST_CASE("B-spline against analytic tangencies move with the surfaces",
             for (const int k : {-4, 6}) {
                 Check(c, {std::ldexp(1.0, k), Vec3{0.0, 0.0, 0.0}}, false);
             }
-        }
-    }
-}
-
-/// Fixtures not settled yet refuse with IntersectionFailed.
-TEST_CASE("B-spline against analytic tangencies not settled yet fail closed",
-          "[intersect][spline-analytic][tangent]")
-{
-    for (const Case& c : Cases()) {
-        if (!Refused(c)) {
-            continue;
-        }
-        for (const bool swapped : {false, true}) {
-            INFO(c.Name << (swapped ? " swapped" : ""));
-            const auto r = Run(c, {}, swapped);
-            INFO(Outcome(r));
-            REQUIRE(!r.has_value());
-            REQUIRE(r.error().GetCode() == ErrorCode::IntersectionFailed);
         }
     }
 }
