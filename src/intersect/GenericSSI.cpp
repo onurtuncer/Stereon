@@ -8,7 +8,6 @@
 module;
 
 #include "Profiling.hpp"
-
 #include <Stereon/Core/Contracts.hpp>
 #include <Stereon/Core/Parallel.hpp>
 #include <Stereon/Core/Try.hpp>
