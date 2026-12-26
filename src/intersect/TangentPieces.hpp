@@ -134,8 +134,7 @@ ScaledStep(const Along& d, const std::size_t j, const std::size_t k, const doubl
 
 /// Exact Cartesian step equality for adjacent control points. No rounded
 /// products or divisions enter this sufficient test.
-[[nodiscard]] bool EqualCartesianSteps(const Point3& left, const Point3& middle,
-                                      const Point3& right)
+[[nodiscard]] bool EqualSteps(const Point3& left, const Point3& middle, const Point3& right)
 {
     const auto equal = [](const double a, const double b, const double c) {
         const auto dl = ExactMinus(b, a);
@@ -154,10 +153,9 @@ ScaledStep(const Along& d, const std::size_t j, const std::size_t k, const doubl
 /// transverse spline of the Cartesian pole differences. Equality of every
 /// difference proves exact C^1 even if homogeneous derivatives differ.
 /// This does not admit an approximate derivative jump or wrap a seam.
-[[nodiscard]] bool CartesianSmoothAcrossRun(const Along& d, const std::size_t r,
-                                           const double dl, const double dr)
+[[nodiscard]] bool CartesianJoin(const Along& d, const std::size_t r)
 {
-    if (dl != dr || d.S.Weights.empty() || d.Other == 0) {
+    if (d.S.Weights.empty() || d.Other == 0) {
         return false;
     }
     const auto w = [&](const std::size_t i, const std::size_t k) {
@@ -170,9 +168,8 @@ ScaledStep(const Along& d, const std::size_t j, const std::size_t k, const doubl
     }
     for (std::size_t k = 0; k < d.Other; ++k) {
         if (w(r - 2, k) != outer || w(r, k) != outer || w(r - 1, k) != middle ||
-            !EqualCartesianSteps(d.S.Poles[PoleAlong(d, r - 2, k)],
-                                 d.S.Poles[PoleAlong(d, r - 1, k)],
-                                 d.S.Poles[PoleAlong(d, r, k)])) {
+            !EqualSteps(d.S.Poles[PoleAlong(d, r - 2, k)], d.S.Poles[PoleAlong(d, r - 1, k)],
+                        d.S.Poles[PoleAlong(d, r, k)])) {
             return false;
         }
     }
@@ -204,7 +201,7 @@ ScaledStep(const Along& d, const std::size_t j, const std::size_t k, const doubl
         const std::optional<std::array<double, 4>> left = ScaledStep(d, r - 1, k, *dr);
         const std::optional<std::array<double, 4>> right = ScaledStep(d, r, k, *dl);
         if (!left || !right || *left != *right) {
-            return CartesianSmoothAcrossRun(d, r, *dl, *dr);
+            return *dl == *dr && CartesianJoin(d, r);
         }
     }
     return true;
