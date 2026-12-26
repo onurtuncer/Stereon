@@ -534,6 +534,114 @@ struct ChartPlan {
         }}};
 }
 
+// --- A sphere-like surface charted about another axis --------------------------
+//
+// The sphere and the ellipsoid are the image of the unit sphere under
+// q -> O + x A X + y B Y + z C Z. Any parametrisation of the unit sphere
+// gives the same surface under that map, so charting the unit sphere with
+// its poles on the x axis, (x, y, z) = (sin v, cos v cos u, cos v sin u),
+// encloses exactly the surface the own chart does, from the same enclosed
+// frame vectors taken in the order (Y, Z, X): a contact at a pole of the
+// surface's own parametrisation, where the own chart is singular, is at a
+// regular point of this one. Its parameters are not the surface's, so it
+// settles isolated contacts only, whose parameters are found from their
+// points (OwnParameters); a branch found on it is refused.
+
+/// The frame with its vectors in the order (Y, Z, X).
+[[nodiscard]] ChartFrame Cycled(const ChartFrame& f)
+{
+    return {f.O, f.Y, f.Z, f.X};
+}
+
+/// The whole of a sphere-like surface as longitude by latitude about its
+/// X axis: the local pole scaled by the semi-axes along (Y, Z, X).
+[[nodiscard]] std::optional<ChartPlan> AboutXPlan(const ChartFrame& own, const Box2& whole,
+                                                  const std::array<Interval, 3>& semi,
+                                                  const int rotated)
+{
+    const std::optional<ChartAxis> u = AngleAxis(whole.X, rotated);
+    const std::optional<ChartAxis> v = AngleAxis(LatitudeOf(whole.Y), rotated);
+    if (!u || !v) {
+        return std::nullopt;
+    }
+    return ChartPlan{Cycled(own),
+                     {*u, *v},
+                     [semi](const Components& cu, const std::size_t i, const Components& cv,
+                            const std::size_t j) {
+                         return std::array{semi[1] * cu.A[i] * cv.A[j], semi[2] * cu.B[i] * cv.A[j],
+                                           semi[0] * cu.W[i] * cv.B[j], cu.W[i] * cv.W[j]};
+                     }};
+}
+
+/// A sphere-like surface about its X axis: the plan of its chart, and the
+/// surface whose own parametrisation that chart follows, in doubles, for
+/// the check of the chart's construction (Consistent).
+struct AboutX {
+    ChartPlan Plan;
+    Surface Follows;
+};
+
+/// A sphere about its X axis: every semi-axis its radius.
+[[nodiscard]] std::optional<AboutX> AboutXOf(const Sphere& s, const int rotated)
+{
+    const Interval r{s.Radius};
+    std::optional<ChartPlan> plan = AboutXPlan(FrameOf(s.Center, s.XAxis, s.YAxis, s.RightHanded),
+                                               Domain(s), {r, r, r}, rotated);
+    if (!plan) {
+        return std::nullopt;
+    }
+    return AboutX{std::move(*plan),
+                  Surface{Sphere{s.Center, s.Radius, s.YAxis, Axis(s), s.RightHanded}}};
+}
+
+/// An ellipsoid about its X axis: the surface it follows has the
+/// semi-axes (B, C, A) along (Y, Z, X).
+[[nodiscard]] std::optional<AboutX> AboutXOf(const Ellipsoid& e, const int rotated)
+{
+    std::optional<ChartPlan> plan =
+        AboutXPlan(FrameOf(e.Center, e.XAxis, e.YAxis, e.RightHanded), Domain(e),
+                   {Interval{e.A}, Interval{e.B}, Interval{e.C}}, rotated);
+    if (!plan) {
+        return std::nullopt;
+    }
+    return AboutX{std::move(*plan),
+                  Surface{Ellipsoid{e.Center, e.B, e.C, e.A, e.YAxis, Axis(e), e.RightHanded}}};
+}
+
+/// The longitude and latitude, in a sphere-like surface's own
+/// parametrisation, of a point near it: of its radial projection, in
+/// doubles. At a pole the longitude is the domain's lower end.
+[[nodiscard]] Point2 SphereLikeParameters(const Point3& centre, const std::array<Vec3, 3>& frame,
+                                          const std::array<double, 3>& semi, const Box2& domain,
+                                          const Point3& p)
+{
+    const Vec3 d = p - centre;
+    const double x = Dot(d, frame[0]) / semi[0];
+    const double y = Dot(d, frame[1]) / semi[1];
+    const double z = Dot(d, frame[2]) / semi[2];
+    double u = std::atan2(y, x);
+    if (u < domain.X.GetLower()) {
+        u += 2.0 * std::numbers::pi;
+    }
+    const double v = std::atan2(z, std::hypot(x, y));
+    return {std::clamp(u, domain.X.GetLower(), domain.X.GetUpper()),
+            std::clamp(v, domain.Y.GetLower(), domain.Y.GetUpper())};
+}
+
+/// A sphere's own parameters of a point near it.
+[[nodiscard]] Point2 OwnParameters(const Sphere& s, const Point3& p)
+{
+    return SphereLikeParameters(s.Center, {s.XAxis, s.YAxis, Axis(s)},
+                                {s.Radius, s.Radius, s.Radius}, Domain(s), p);
+}
+
+/// An ellipsoid's own parameters of a point near it.
+[[nodiscard]] Point2 OwnParameters(const Ellipsoid& e, const Point3& p)
+{
+    return SphereLikeParameters(e.Center, {e.XAxis, e.YAxis, Axis(e)}, {e.A, e.B, e.C}, Domain(e),
+                                p);
+}
+
 // --- The chart ----------------------------------------------------------------
 
 /// The analytic surfaces, as values.

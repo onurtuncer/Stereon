@@ -41,6 +41,7 @@
 #include <GeomAPI_IntCS.hxx>
 #include <GeomConvert.hxx>
 #include <GeomInt_IntSS.hxx>
+#include <GeomProjLib.hxx>
 #include <Geom_BSplineCurve.hxx>
 #include <Geom_BSplineSurface.hxx>
 #include <Geom_ConicalSurface.hxx>
@@ -74,17 +75,20 @@
 #include <gp_Vec.hxx>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
 #include <filesystem>
+#include <functional>
 #include <limits>
 #include <map>
 #include <numbers>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -92,6 +96,7 @@ import Stereon.Intersect;
 
 #include "../../tests/occt/OcctConversion.hpp"
 #include "../IntersectCases.hpp"
+#include "../ModellingReady.hpp"
 
 namespace {
 
@@ -618,6 +623,177 @@ void OcctNativePcurves(benchmark::State& state, const std::string& pair)
     B2::ReportNativePcurves(state, row.PcurveScore);
 }
 
+// --- ADR-0060 M: modelling-ready output -----------------------------------------
+
+/// Where IntSS returned no pcurve and BuildPCurves made none (it is not
+/// asked for an unbounded range), project the 3D curve on the surface with
+/// OCCT's own projection: exact for a line or a conic on an elementary
+/// surface. A failure leaves the pcurve missing.
+void ProjectMissingPcurve(occ::handle<Geom2d_Curve>& pcurve, const occ::handle<Geom_Curve>& curve,
+                          const occ::handle<Geom_Surface>& surface)
+{
+    if (!pcurve.IsNull() || curve.IsNull()) {
+        return;
+    }
+    try {
+        pcurve = GeomProjLib::Curve2d(curve, surface);
+    } catch (const std::exception&) {
+        pcurve.Nullify();
+    }
+}
+
+/// The M operation on OCCT's side: SolveNative, then the projection above
+/// for every pcurve still missing. All of it is timed.
+NativeAnswer SolveModelling(const SurfacePair& pair)
+{
+    NativeAnswer answer = SolveNative(pair);
+    for (NativeBranch& branch : answer.Branches) {
+        ProjectMissingPcurve(branch.A, branch.Curve, pair.A);
+        ProjectMissingPcurve(branch.B, branch.Curve, pair.B);
+    }
+    return answer;
+}
+
+/// OCCT's infinite parameters as infinities.
+double Unlimited(const double t)
+{
+    return std::abs(t) >= B2::Unbounded ? std::copysign(std::numeric_limits<double>::infinity(), t)
+                                        : t;
+}
+
+/// Whether a pcurve is defined at every parameter of the 3D curve's range:
+/// its own range holds it, or it is periodic (OCCT returns a whole
+/// Geom2d_Ellipse on [0, 2 pi] beside a 3D ellipse trimmed to [pi, 3 pi];
+/// both are evaluated at the same parameter).
+bool DefinedOver(const occ::handle<Geom2d_Curve>& curve, const double first, const double last)
+{
+    return !curve.IsNull() && (curve->IsPeriodic() || NativeCovers(curve, first, last));
+}
+
+/// A native branch as a neutral record: OCCT's own curve and pcurves, all
+/// evaluated at the 3D curve's parameter.
+B2::M::Branch ModellingBranch(const B2::SsiCase& c, const NativeBranch& branch)
+{
+    B2::M::Branch made;
+    if (branch.Curve.IsNull()) {
+        return made;
+    }
+    const double first = branch.Curve->FirstParameter();
+    const double last = branch.Curve->LastParameter();
+    made.Curve = [curve = branch.Curve](const double t) { return PointOf(curve->Value(t)); };
+    const auto pcurve = [](const occ::handle<Geom2d_Curve>& on) {
+        return on.IsNull() ? std::function<Point2(double)>{} : [on](const double t) {
+            const gp_Pnt2d uv = on->Value(t);
+            return Point2{uv.X(), uv.Y()};
+        };
+    };
+    made.OnA = pcurve(branch.A);
+    made.OnB = pcurve(branch.B);
+    made.First = Unlimited(first);
+    made.Last = Unlimited(last);
+    made.CoversA = DefinedOver(branch.A, first, last);
+    made.CoversB = DefinedOver(branch.B, first, last);
+    std::tie(made.From, made.To) = SampledRange(branch.Curve, c.Anchor, c.Scale);
+    return made;
+}
+
+/// OCCT's answer as a neutral record. GeomInt_IntSS reports no overlap
+/// region, and its boundary curves have no place in the record: both stay
+/// visible as coverage failures.
+B2::M::Answer ModellingAnswer(const B2::SsiCase& c, const NativeAnswer& answer)
+{
+    B2::M::Answer made;
+    made.Done = answer.Done;
+    made.Unrepresented = answer.Boundaries;
+    for (const NativeBranch& branch : answer.Branches) {
+        try {
+            made.Branches.push_back(ModellingBranch(c, branch));
+        } catch (const std::exception&) {
+            made.ConversionFailures += 1;
+        }
+    }
+    for (const NativePoint& point : answer.Points) {
+        made.Contacts.push_back(
+            {PointOf(point.Position), {point.A.X(), point.A.Y()}, {point.B.X(), point.B.Y()}});
+    }
+    return made;
+}
+
+/// The shape oracle's reading of the same native answer.
+B2::Found ShapeOf(const B2::SsiCase& c, const NativeAnswer& answer)
+{
+    B2::NativePcurveScore unused;
+    return ScoreNativeAnswer(c, answer, unused);
+}
+
+/// A pair's inputs converted, OCCT's M evidence over the whole manifest,
+/// the cases it qualifies, and its shape score over those.
+struct ModellingRow {
+    std::vector<SurfacePair> Timed;
+    B2::Score Shape;
+    B2::M::Score Evidence;
+    B2::M::Subset Compared;
+};
+
+/// One case's record scored; an evaluator of the record that throws is
+/// output that did not convert.
+bool QualifiedCase(const B2::SsiCase& c, const NativeAnswer& answer, B2::M::Score& evidence)
+{
+    try {
+        return B2::M::ScoreCase(c, ModellingAnswer(c, answer), evidence);
+    } catch (const std::exception&) {
+        evidence.Manifest += 1.0;
+        evidence.ConversionFailures += 1.0;
+        return false;
+    }
+}
+
+/// Convert the inputs once and score the whole manifest outside the timer.
+/// The cases OCCT qualifies are the comparable subset: they are what both
+/// libraries time, and what OCCT's shape counters are scored on.
+const ModellingRow& ModellingRowOf(const std::string& pair)
+{
+    static std::map<std::string, ModellingRow> rows;
+    if (const auto found = rows.find(pair); found != rows.end()) {
+        return found->second;
+    }
+    const auto cases = B2::PairCases(pair);
+    ModellingRow row;
+    std::vector<B2::SsiCase> compared;
+    std::vector<B2::Found> answers;
+    for (const auto& c : cases) {
+        const SurfacePair input{SurfaceOf(c.A, c.BoxA), SurfaceOf(c.B, c.BoxB), c.Tolerance};
+        const NativeAnswer answer = SolveModelling(input);
+        const bool qualified = QualifiedCase(c, answer, row.Evidence);
+        row.Compared.push_back(qualified ? 1 : 0);
+        if (qualified) {
+            row.Timed.push_back(input);
+            compared.push_back(c);
+            answers.push_back(ShapeOf(c, answer));
+        }
+    }
+    row.Shape = B2::ScoreSsi(compared, answers);
+    return rows.emplace(pair, std::move(row)).first->second;
+}
+
+/// B2.M on OCCT's side, on the cases it qualifies: GeomInt_IntSS with both
+/// approximations requested, the extraction of its curves, BuildPCurves and
+/// the projection of what is still missing, and the destruction of the
+/// result.
+void OcctModelling(benchmark::State& state, const std::string& pair)
+{
+    const auto& row = ModellingRowOf(pair);
+    for (auto _ : state) {
+        for (const auto& input : row.Timed) {
+            auto result = SolveModelling(input);
+            benchmark::DoNotOptimize(result);
+        }
+    }
+    state.SetItemsProcessed(state.iterations() * static_cast<std::int64_t>(row.Timed.size()));
+    B2::Report(state, row.Shape);
+    B2::M::Report(state, row.Evidence, row.Compared);
+}
+
 // --- B2.3: IntAna_QuadQuadGeo ---------------------------------------------------
 
 /// A pair of planes, spheres and cylinders as OCCT's elementary surfaces.
@@ -773,6 +949,13 @@ void Register(const std::string& name, void (*row)(benchmark::State&, const std:
     }
     for (const std::string& pair : B2::NativePcurvePairs) {
         Register("M0/NativePcurves/" + pair + "/OCCT", OcctNativePcurves, pair);
+    }
+    // Stereon's B2.M rows time the cases this library qualifies.
+    B2::M::ComparatorSubset() = [](const std::string& pair) -> const B2::M::Subset& {
+        return ModellingRowOf(pair).Compared;
+    };
+    for (const std::string& pair : B2::AnalyticPairs) {
+        Register("B2.M/SSI/" + pair + "/OCCT", OcctModelling, pair);
     }
     for (const std::string& pair : B2::AnalyticPairs) {
         Register("B2.3/AnalyticSSI/" + pair + "/OCCT", OcctAnalyticSurfaces, pair);

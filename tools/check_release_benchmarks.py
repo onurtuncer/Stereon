@@ -218,14 +218,29 @@ def time_gate(row: br.Row | None, key: str) -> Gate:
     return gate
 
 
+def _constant(side: br.Side, name: str) -> float | None:
+    """A counter's value when it is the same whole number in every repetition, else None."""
+    values = side.counters[name]
+    value = values[0]
+    return value if value == int(value) and all(v == value for v in values) else None
+
+
 def m_evidence(row: br.Row, raw: br.Row | None) -> str:
-    """Require explicit M schema and full-manifest evidence on every repetition.
+    """Why an M row's evidence does not establish a comparison, or ''.
+
+    ADR-0060 with the owner's decision of 2026-12-25. Both libraries must
+    report the schema and the whole raw manifest on every repetition. Stereon
+    must qualify every case with no failure of any kind. OCCT may fail cases:
+    the cases it qualifies are the comparable subset, which both libraries
+    must report as the same number, equal to OCCT's qualified count, and an
+    OCCT case may leave the subset only with a counted failure behind it.
 
     M0 diagnostics are not M rows. Incomplete output remains MISSING rather
     than allowing a speed pass or a waiver due to an incorrect comparator.
     """
     if raw is None:
         return "original B2.3 manifest row missing"
+    compared: dict[str, float] = {}
     for lib in br.LIBRARIES:
         side = row.sides.get(lib)
         original = raw.sides.get(lib)
@@ -242,15 +257,34 @@ def m_evidence(row: br.Row, raw: br.Row | None) -> str:
         count = counts[0]
         if count <= 0 or count != int(count) or any(v != count for v in counts):
             return f"{lib}: invalid or inconsistent raw manifest count"
-        for name, wanted in (("m_schema", 1), ("cases", count),
-                             ("m_manifest_cases", count), ("m_qualified_cases", count)):
+        for name, wanted in (("m_schema", br.M_SCHEMA), ("cases", count), ("m_manifest_cases", count)):
             if any(v != wanted for v in side.counters[name]):
-                return f"{lib}: {name} does not establish full manifest qualification"
-        for name in br.M_EVIDENCE[3:]:
-            if any(v != 0 for v in side.counters[name]):
-                return f"{lib}: unresolved modelling obligation {name}"
+                return f"{lib}: {name} does not establish the whole manifest"
+        qualified = _constant(side, "m_qualified_cases")
+        subset = _constant(side, "m_comparable_cases")
+        if qualified is None or subset is None or not 0 <= subset <= qualified <= count:
+            return f"{lib}: invalid or inconsistent qualified or comparable count"
+        failures = sum(max(side.counters[name]) for name in br.M_FAILURES)
+        if lib == "Stereon" and (qualified != count or failures != 0):
+            return "Stereon: does not qualify its whole manifest"
+        if lib == "OCCT" and (subset != qualified or (qualified < count and failures == 0)):
+            return "OCCT: the comparable subset is not the cases it qualifies"
+        compared[lib] = subset
     if raw.sides["Stereon"].counter("cases") != raw.sides["OCCT"].counter("cases"):
         return "raw manifests differ in case count"
+    if compared["Stereon"] != compared["OCCT"]:
+        return "the libraries did not time the same comparable subset"
+    return ""
+
+
+def below_floor(row: br.Row) -> str:
+    """Why an M row with valid evidence is reported and not gated, or '': its comparable
+    subset is less than M_COMPARABLE_FLOOR of the manifest."""
+    side = row.sides["OCCT"]
+    subset, count = side.counters["m_comparable_cases"][0], side.counters["m_manifest_cases"][0]
+    if subset < br.M_COMPARABLE_FLOOR * count:
+        return (f"speed not gated: {subset:g} of {count:g} cases comparable, below "
+                f"{br.M_COMPARABLE_FLOOR:g} of the manifest")
     return ""
 
 
@@ -485,6 +519,11 @@ def check(results: dict, machine: dict[str, str], candidate: str | None,
                 gates.append(Gate(key, br.ROWS[key][0], br.ROWS[key][1], "FAIL",
                                   note="incorrect or unresolved Stereon modelling output"))
                 continue
+            reason = below_floor(row)
+            if reason:
+                gates.append(Gate(key, br.ROWS[key][0], br.ROWS[key][1], "REPORTED",
+                                  value=row.ratio, note=reason))
+                continue
         gates.append(time_gate(row, key))
     # Report-only rows that ran are listed too, so the table shows them as not gating.
     gates += [time_gate(row, row.key) for row in rows
@@ -551,7 +590,8 @@ def _speed_threshold(key: str) -> float:
 def _m_fixture() -> dict[str, float]:
     """Synthetic complete modelling evidence for checker self-tests only."""
     return {name: 0.0 for name in (*br.M_EVIDENCE, *br.OCCT_CORRECTNESS)} | {
-        "m_schema": 1.0, "cases": 10.0, "m_manifest_cases": 10.0, "m_qualified_cases": 10.0}
+        "m_schema": float(br.M_SCHEMA), "cases": 10.0, "m_manifest_cases": 10.0,
+        "m_qualified_cases": 10.0, "m_comparable_cases": 10.0}
 
 
 def _with_b2(results: dict, key: str, stereon_ns: float, occt_ns: float, **occt_scores: float) -> dict:
@@ -663,6 +703,38 @@ def self_test() -> int:
             bad = {"benchmarks": [e | {field: -1.0} if e["name"].startswith(f"{row}/OCCT")
                                   else e for e in run["benchmarks"]]}
             assert _status(check(bad, machine, "abc", evidence), row) == "MISSING", field
+        # The comparable subset (owner, 2026-12-25): OCCT may fail cases with a counted
+        # failure; both libraries time the cases it qualifies; Stereon may fail none.
+        def subset(stereon: dict[str, float], occt: dict[str, float], occt_ns: float = 2.0) -> list:
+            """The gates of the run with the row's M counters edited on each side."""
+            edited = []
+            for e in _with_b2(run, row, 10.0, occt_ns)["benchmarks"]:
+                if e["name"].startswith(f"{row}/Stereon"):
+                    e = e | stereon
+                elif e["name"].startswith(f"{row}/OCCT"):
+                    e = e | occt
+                edited.append(e)
+            return check({"benchmarks": edited}, machine, "abc", evidence)
+        lost = {"m_qualified_cases": 8.0, "m_comparable_cases": 8.0, "m_coverage_failures": 2.0}
+        gates = subset({"m_comparable_cases": 8.0}, lost)
+        assert _status(gates, row) == "PASS" and released(gates)
+        gates = subset({"m_comparable_cases": 8.0}, lost, occt_ns=0.99)  # past 10x on the subset
+        assert _status(gates, row) == "FAIL" and not released(gates)
+        # Below half the manifest: reported, never a speed pass or a failure.
+        few = {"m_qualified_cases": 4.0, "m_comparable_cases": 4.0, "m_correspondence_failures": 6.0}
+        gates = subset({"m_comparable_cases": 4.0}, few, occt_ns=0.01)
+        assert _status(gates, row) == "REPORTED" and released(gates)
+        for stereon, occt in (
+                ({"m_comparable_cases": 10.0}, lost),                       # not the same subset
+                ({"m_comparable_cases": 8.0}, lost | {"m_comparable_cases": 7.0}),
+                ({"m_comparable_cases": 8.0},                               # excluded, no failure
+                 {"m_qualified_cases": 8.0, "m_comparable_cases": 8.0}),
+                ({"m_comparable_cases": 8.0, "m_qualified_cases": 9.0}, lost),  # Stereon fails one
+                ({"m_comparable_cases": 8.0, "m_domain_failures": 1.0}, lost),
+                ({"m_comparable_cases": 8.0, "m_schema": 1.0}, lost),       # the old schema
+                ({"m_comparable_cases": 8.0}, lost | {"m_manifest_cases": 8.0})):  # partial manifest
+            gates = subset(stereon, occt)
+            assert _status(gates, row) == "MISSING" and not released(gates), (stereon, occt)
         gates = check(_with_b2(run, row, 10.0, 1.0), machine, "abc", evidence)  # exactly 10x slower
         assert _status(gates, row) == "PASS" and released(gates)
         gates = check(_with_b2(run, row, 10.0, 0.99), machine, "abc", evidence)  # just past 10x

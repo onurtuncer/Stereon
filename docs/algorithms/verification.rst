@@ -133,6 +133,7 @@ platform qualification, derivative performance or owner sign-off.
    tests/intersect/GenericSSIParallelTests.cpp
    tests/intersect/GenericSSITangentMultiPatchTests.cpp
    tests/intersect/GenericSSITangentTests.cpp
+   tests/intersect/GenericSSITangentSeamTests.cpp
    tests/intersect/GenericSSITests.cpp
    tests/intersect/GenericSSITouchTests.cpp
    tests/intersect/GenericSSITranslationTests.cpp
@@ -160,6 +161,7 @@ platform qualification, derivative performance or owner sign-off.
    tests/intersect/PlaneCylinderTests.cpp
    tests/intersect/PlaneEllipsoidTests.cpp
    tests/intersect/PlanePlaneTests.cpp
+   tests/intersect/SensitivityMatrixTests.cpp
    tests/intersect/SkewOrderTests.cpp
    tests/intersect/SplineAnalyticTangencyTests.cpp
    tests/intersect/SplineAnalyticTests.cpp
