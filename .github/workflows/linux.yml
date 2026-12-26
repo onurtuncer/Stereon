@@ -23,6 +23,9 @@ concurrency:
 env:
   CTEST_OUTPUT_ON_FAILURE: "1"
   CMAKE_BUILD_PARALLEL_LEVEL: "4"
+  # Serial ctest took the ASan job to 256-339 of GitHub's hard 360 minutes;
+  # the runner has four cores and the tests share no files.
+  CTEST_PARALLEL_LEVEL: "4"
 
 jobs:
   linux:
@@ -109,7 +112,8 @@ jobs:
       - uses: actions/checkout@v7
       - name: Configure, build and test in gcc:16.2
         run: |
-          docker run --rm -v "$PWD:/src" -w /src gcc:16.2 bash -ec '
+          docker run --rm -e CTEST_OUTPUT_ON_FAILURE -e CTEST_PARALLEL_LEVEL \
+            -v "$PWD:/src" -w /src gcc:16.2 bash -ec '
             apt-get update -qq
             apt-get install -y -qq --no-install-recommends cmake ninja-build
             git config --global --add safe.directory /src

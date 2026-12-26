@@ -1797,6 +1797,23 @@ namespace {
     return SettleTouch(pair, s, found, stack);
 }
 
+/// The pairs a search may visit more for each region a proof has settled.
+/// Carving cuts every pair that overlaps a region along the region's sides,
+/// and each piece is a pair to visit: a valley traced in a couple of hundred
+/// boxes leaves that many regions, and the pairs beside them are cut into
+/// more pieces than the fixed budget holds, though each is proved apart at
+/// once. The allowance is per region, so a search that settles nothing
+/// keeps the fixed budget, and the whole stays bounded by the proofs' own
+/// limits on their boxes.
+constexpr std::size_t RegionAllowance = std::size_t{1} << 8;
+
+/// The budget of a search with what it has settled so far: PairBudget and
+/// RegionAllowance for each settled region.
+[[nodiscard]] std::size_t BudgetWith(const Findings& found)
+{
+    return PairBudget + RegionAllowance * found.Regions.size();
+}
+
 /// How a walk of the search ended: its stack emptied; it stopped with the
 /// stack at the frontier's size; or, isolated, it met a pair it may not
 /// settle (Settled::Deferred).
@@ -1804,7 +1821,7 @@ enum class Walk : std::uint8_t { Finished, Frontier, Deferred };
 
 /// One pair of the search: dropped, proved apart or settled, cut onto the
 /// stack, or, isolated, Deferred (Settled::Deferred); `visited` counts it
-/// against PairBudget.
+/// against the budget (BudgetWith).
 [[nodiscard]] Result<Settled> Stepped(const PatchPair& pair, std::vector<PatchPair>& stack,
                                       const SearchSettings& s, Findings& found,
                                       std::size_t& visited, const bool isolated)
@@ -1822,7 +1839,7 @@ enum class Walk : std::uint8_t { Finished, Frontier, Deferred };
                     "enclosed at patches " +
                         Describe(pair));
     }
-    if (++visited > PairBudget) {
+    if (++visited > BudgetWith(found)) {
         return Fail(ErrorCode::IntersectionFailed,
                     "BSpline x BSpline: the search ran out of its budget at patches " +
                         Describe(pair));
@@ -1921,7 +1938,9 @@ struct IsolatedWalk {
 [[nodiscard]] bool Committed(IsolatedWalk& walk, const PatchPair& pair, Findings& found,
                              std::size_t& visited)
 {
-    if (!walk.Clean || walk.Visited > PairBudget - visited || MeetsRegion(pair, found.Regions)) {
+    const std::size_t budget = BudgetWith(found);
+    if (!walk.Clean || visited > budget || walk.Visited > budget - visited ||
+        MeetsRegion(pair, found.Regions)) {
         return false;
     }
     STEREON_ASSERT(walk.Found.Touches.empty() && walk.Found.Nodes.empty() &&
@@ -3483,6 +3502,99 @@ namespace {
 
 namespace {
 
+/// A sphere-like surface's chart about its X axis and the surface that
+/// chart follows; nothing for any other surface.
+[[nodiscard]] std::optional<AboutX> AboutXOf(const AnalyticSurface& analytic, const int rotated)
+{
+    if (const Sphere* sphere = std::get_if<Sphere>(&analytic)) {
+        return AboutXOf(*sphere, rotated);
+    }
+    if (const Ellipsoid* ellipsoid = std::get_if<Ellipsoid>(&analytic)) {
+        return AboutXOf(*ellipsoid, rotated);
+    }
+    return std::nullopt;
+}
+
+/// A sphere-like surface's own parameters of a point near it.
+[[nodiscard]] Point2 OwnParameters(const AnalyticSurface& analytic, const Point3& p)
+{
+    if (const Sphere* sphere = std::get_if<Sphere>(&analytic)) {
+        return OwnParameters(*sphere, p);
+    }
+    return OwnParameters(std::get<Ellipsoid>(analytic), p);
+}
+
+/// A touch found on the chart about X, in the surface's own parameters:
+/// those of its point's radial projection. The bound grows by the distance
+/// from the point to the surface's point at those parameters, as evaluated
+/// and with the evaluation's rounding, so that it still bounds how far the
+/// reported point lies from the reported parameters' point.
+[[nodiscard]] IntersectionPoint InOwnParameters(IntersectionPoint touch,
+                                                const AnalyticSurface& analytic)
+{
+    touch.OnB = OwnParameters(analytic, touch.Position);
+    const Point3 there = Eval(SurfaceOf(analytic), touch.OnB);
+    const double largest = std::max({std::abs(there.X), std::abs(there.Y), std::abs(there.Z),
+                                     std::abs(touch.Position.X), std::abs(touch.Position.Y),
+                                     std::abs(touch.Position.Z)});
+    const Interval off = Interval{Distance(there, touch.Position)} +
+                         Interval{64.0 * std::numeric_limits<double>::epsilon() * largest};
+    touch.Bound = (Interval{touch.Bound} + off).GetUpper();
+    return touch;
+}
+
+/// The generic search of a B-spline against the whole of a sphere-like
+/// surface charted about its X axis (AnalyticChart.hpp), for an isolated
+/// contact at a pole of the surface's own parametrisation. Only touches
+/// are taken from it: any arc found fails closed, since this chart's
+/// parameters are not the surface's and its pcurves would not be either.
+[[nodiscard]] SSIResult SplineAgainstChartAboutX(const BSplineSurface& s, const Box2& splineDomain,
+                                                 const AnalyticSurface& analytic,
+                                                 const double tolerance, const Context& ctx,
+                                                 const int rotated)
+{
+    const Vec3 shift = ShiftWith(s, PlaceOf(analytic));
+    const BSplineSurface local = Moved(s, shift);
+    const AnalyticSurface localAnalytic = MovedBy(analytic, shift);
+    const std::optional<AboutX> about = AboutXOf(localAnalytic, rotated);
+    if (!about) {
+        return Fail(ErrorCode::IntersectionFailed,
+                    "BSpline x analytic: no chart about another axis for this surface");
+    }
+    STEREON_TRY(const AnalyticChart chart, ChartOf(about->Plan));
+    if (!Consistent(chart, about->Follows)) {
+        return Fail(ErrorCode::IntersectionFailed,
+                    "BSpline x analytic: the chart about another axis does not hold its points");
+    }
+    STEREON_TRY(Atlas onSpline, AtlasOf(local, splineDomain));
+    STEREON_TRY(std::vector<PatchPair> pairs, AllPairs(onSpline.Patches, chart.Patches.Patches));
+    const SearchSettings settings{tolerance, 0x1p-7 * ctx.GetResolution(), &onSpline,
+                                  &chart.Patches};
+    STEREON_TRY(const Findings found, SearchPairs(std::move(pairs), settings, ctx.GetWorkerPool()));
+    if (!found.Arcs.empty()) {
+        return Fail(ErrorCode::IntersectionFailed,
+                    "BSpline x analytic: a branch on the chart about another axis, whose "
+                    "parameters are not the surface's");
+    }
+    SurfaceSurfaceIntersection result;
+    for (const IntersectionPoint& touch : found.Touches) {
+        IntersectionPoint own = InOwnParameters(touch, localAnalytic);
+        own.Position = own.Position + shift;
+        result.Points.push_back(own);
+    }
+    return result;
+}
+
+/// Whether the request is the whole of a sphere-like surface.
+[[nodiscard]] bool WholeSphereLike(const AnalyticSurface& analytic, const Box2& requested)
+{
+    if (!std::holds_alternative<Sphere>(analytic) && !std::holds_alternative<Ellipsoid>(analytic)) {
+        return false;
+    }
+    const Box2 whole = Domain(SurfaceOf(analytic));
+    return Contains(requested.X, whole.X) && Contains(requested.Y, whole.Y);
+}
+
 /// The search against the chart, and, failing closed, again with the
 /// chart's turns started an eighth of a turn further on, five eighths
 /// (the seam opposite) and then one (beside): a contact on the closed
@@ -3500,6 +3612,15 @@ namespace {
             return result;
         }
         why += std::string(why.empty() ? "" : "; ") + std::string(result.error().GetMessage());
+    }
+    if (WholeSphereLike(analytic, analyticDomain)) {
+        // A contact at a pole of the surface's own chart: regular on the
+        // chart about its X axis.
+        SSIResult result = SplineAgainstChartAboutX(s, splineDomain, analytic, tolerance, ctx, 0);
+        if (result || result.error().GetCode() != ErrorCode::IntersectionFailed) {
+            return result;
+        }
+        why += "; " + std::string(result.error().GetMessage());
     }
     return Fail(ErrorCode::IntersectionFailed, why);
 }

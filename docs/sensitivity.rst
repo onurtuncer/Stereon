@@ -645,8 +645,11 @@ within :math:`2(\text{Bound} + \text{rounding}) / \sin\theta` of
 the residual, :math:`T`, the four partials, the conditioning and the
 status. ``IntersectJvp`` and ``IntersectVjp`` take the result, a
 ``SurfaceBinding`` list for each surface and a list of ``BranchSample``
-values (a branch's index and a parameter in its range). One parameter may
-move both surfaces. Each sample gives seven values, ``BranchPointValues``:
+values (a branch's index and a parameter in its range). Any parameter of
+the branch's ``Range`` is a sample, also on a closed branch whose range
+runs past the base turn of its circle or ellipse, as a plane's ellipse on
+a cylinder cut at the cylinder's seam does: a periodic curve is defined at
+every parameter. One parameter may move both surfaces. Each sample gives seven values, ``BranchPointValues``:
 :math:`\dot x` (three), then :math:`\dot u_A`, :math:`\dot v_A`,
 :math:`\dot u_B` and :math:`\dot v_B`. The 4 × 4 system is solved by
 Gaussian elimination with partial pivoting, transposed for the VJP.
@@ -659,11 +662,21 @@ on a certified ``Crossing`` branch         ``Valid``, or ``NearEvent`` below
 on a ``Tangential`` or ``Overlap`` branch  ``Nondifferentiable``: the branch splits or
                                            vanishes as the surfaces move
 any sample of a result with an overlap     ``Nondifferentiable``
-on an uncertified branch                   ``Indeterminate``
+on an uncertified branch                   ``Indeterminate``: also the unbounded line of
+                                           two whole planes, which has no ``Bound``;
+                                           the same planes cut over boxes have both
+                                           products
 at a pole of either surface's parameters   ``Indeterminate``
 at a node of the result                    ``Nondifferentiable``: a candidate event,
                                            not a point that moves
 =========================================  ============================================
+
+Which pairs of types have both products is tested as a matrix
+(``tests/intersect/SensitivityMatrixTests.cpp``): the six curve types
+against the seven surface types, and the 49 ordered pairs of surface types
+at a branch point, each on a regular crossing and in every binding either
+operand has. The forward product is compared with the primal result on
+moved geometry, and the reverse product with the forward one's transpose.
 
 A *node* is a point where the surfaces are tangent and two branches cross.
 The handlers end four branches there: two equal cylinders whose axes meet

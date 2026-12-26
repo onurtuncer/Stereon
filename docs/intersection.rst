@@ -1104,7 +1104,14 @@ every piece ends in one of four ways:
 - **a crossing**, when the derivative's coefficients have one strict sign,
   so that there is at most one root, a simple one: ``Decided`` when
   :math:`g` has strictly opposite signs at the piece's ends, the root then
-  bisected to rounding, undecided when an end value straddles zero;
+  bisected to rounding, undecided when an end value straddles zero. Two
+  such pieces of one segment that share that end are read together: when
+  their slopes have the same strict sign and :math:`g` has strict,
+  opposite signs at their outer ends, :math:`g` is strictly monotone
+  across both and has exactly one simple root there, ``Decided``, between
+  the last points proved to have those signs (``PairedAcrossSplits``,
+  issue #478). Where the halving happens to cut then does not decide
+  whether a simple crossing is found;
 - **a touch**, ``Tangential`` and undecided, when :math:`g` is proved
   strictly convex or concave and the piece holding its extremum is within
   rounding of it: a tangency, a near miss or two crossings within rounding.
@@ -1128,8 +1135,9 @@ parameters, where the normal vanishes. Every point then lies on both
 geometries to the rounding of its coordinates.
 
 A curve 3·2⁻⁴⁰ off a
-plane is apart; a root that lands on a piece's end, a knot or a dyadic
-parameter, is seen from both sides and reported once, undecided; a root
+plane is apart; a root that lands on a knot, or on a piece's end where
+the pieces on its two sides are not both proved monotone the same way, is
+seen from both sides and reported once, undecided; a root
 whose bracket reaches past the requested domain is kept, clamped into it,
 rather than dropped on its rounded parameter. A curve whose every pole lies
 exactly in the plane is an overlap, its pcurve the spline of the projected
@@ -2270,10 +2278,33 @@ the window's largest :math:`Q` never returns: its far part lies on the side
 of its end. The half-branches whose ends lie in the searched domain are the
 intersection there; each is reported from the node, clamped onto the cut, to
 its end, and the node, on the domain's boundary, may join fewer than four.
+
+*Cuts of both surfaces through the node.* Where the proof above finds
+nothing and :math:`C`'s cell lies on a cut side too, :math:`C`'s cell is
+continued past its cut as :math:`S`'s is, and the node is proved on the
+pair of continued cells. Fact 5 is needed for :math:`C`'s cut lines as
+well, and they are straight in :math:`C`'s parameters, not in :math:`S`'s.
+The node is therefore proved once more with the surfaces exchanged:
+:math:`C`'s centred box as the small patch, and as its cover a patch of
+:math:`S` about the node that holds :math:`S`'s small box. That proof's
+height and Hessian are over :math:`C`'s box, and fact 5 on them says that
+the common points with their foot on a cut line of :math:`C` lie within the
+window of the node. Each half-branch of the first proof has its feet in
+:math:`C`'s box and its points in :math:`S`'s small box, so it leaves
+:math:`C`'s searched domain only within that window, and past it lies on
+the side of its end's foot. The half-branches reported are those whose end
+lies in :math:`S`'s searched domain and whose end's foot lies in
+:math:`C`'s; the settled region is cut back to both domains, and the node
+is clamped onto both cuts. A cut that is also a knot line changes nothing
+here: inside a request that ends on the knot line only the Bézier piece on
+its side is searched, and its continuation is the same polynomial
+(``GenericSSICutNodeTests.cpp``, ``[both]``).
+
 Not covered, and failing closed: a cut along a direction on which the
 Hessian's form is not of one sign (a branch along the cut, as the saddle's
-line :math:`x = 1/2` on the cut :math:`u = 1/2`), a node on cuts of both
-surfaces at once, and a window wider than the resolution allows.
+line :math:`x = 1/2` on the cut :math:`u = 1/2`), cuts of both surfaces
+that leave no half-branch in both requests (the node alone, a contact on a
+cut), and a window wider than the resolution allows.
 
 A node on a cut that is also on a knot line or seam of either surface
 (``src/intersect/CutSeamNode.hpp``) is settled on the charts of a node on a
@@ -2284,7 +2315,9 @@ within the tolerance of each other. The cut through the corner is then proved
 to keep the height off zero outside D, by the charts' model integrated along
 the line from the corner, so no arc crosses the cut outside D. The arcs whose
 ends lie in the searched domain are reported from the node, which lies on the
-cut. C's chart is never continued: cuts of both surfaces still fail closed.
+cut. On these charts C's is never continued: a node on cuts of both
+surfaces is settled only by the proof above, where each cut is a requested
+cut or a knot line that the request ends on.
 
 The node is proved within the pair tolerance of both surfaces, not on them: a
 gap within the tolerance (ADR-0050) is not told apart from a crossing, so two
@@ -2404,7 +2437,14 @@ box is not proved and doubled where it is; all of them or none are kept.
 Each box reaches across as far as the step is long, and at least as far as
 the *band* where the surfaces part by eight tolerances
 (:math:`\sqrt{16 \tau / |h_{aa}|}` by the relative curvature at the valley),
-so that the pairs of patches left outside the region are proved apart; the
+so that the pairs of patches left outside the region are proved apart. Where
+the curvature leaves room the band is wider, up to where they part by
+thirty-two tolerances, but no wider than a sixteenth of the radius
+:math:`1 / |h_{aa}|`: the flanks just outside a band of eight tolerances are
+so close that proving them apart takes many small pairs, while a band that is
+a large part of the radius is not proved convex in one box. A step not
+proved over the wider band is tried over the band of eight tolerances before
+it is halved. The width is a choice of box, not part of what is proved. The
 wide boxes' sides are widened outward to a dyadic grid of each searched
 domain, so that consecutive regions share most of their sides. The boxes
 become arcs, recorded where the search has found nothing yet, and settled
@@ -2490,7 +2530,8 @@ curve outside the cases above, a branch point not proved a transverse node (a
 degenerate Hessian, as where three branches cross; a node on a knot line or
 seam with a crease or a gap beyond the tolerance; a node whose gap the
 tolerance does not admit), an overlap, and a search past its budget of
-:math:`2^{14}` pairs return ``IntersectionFailed``, naming the patches, never
+:math:`2^{14}` pairs, and :math:`2^{8}` more for each region a trace has
+settled, return ``IntersectionFailed``, naming the patches, never
 a partial or an unproved empty result (``src/intersect/GenericSSI.cpp``;
 nodes in ``tests/intersect/GenericSSINodeTests.cpp``, tangencies along a
 curve in ``tests/intersect/GenericSSITangentTests.cpp``, touches in
@@ -2545,10 +2586,57 @@ along a join, is searched again with the turn started five eighths of a
 turn further on, then one eighth. A branch that then crosses the
 surface's own seam inside the chart fails closed.
 
-Not answered yet, and failing closed: a touch at a sphere's or
-ellipsoid's pole, where the chart's edge collapses; a plane tangent to a
-cone along a generator; a tube tangent to a torus along its outer or
-inner equator (``tests/intersect/SplineAnalyticTangencyTests.cpp``).
+A touch at a pole of a sphere or an ellipsoid lies on the collapsed edge
+of that chart, where no proof of the search applies. The sphere and the
+ellipsoid are the image of the unit sphere under
+:math:`q \mapsto O + xA\,X + yB\,Y + zC\,Z`, and any parametrisation of
+the unit sphere gives the same surface under that map. When the request is
+the whole surface and the searches above fail closed, the surface is
+charted once more with the unit sphere's poles on its x axis,
+:math:`(x, y, z) = (\sin v, \cos v\cos u, \cos v\sin u)`, from the same
+enclosed frame vectors taken in the order :math:`(Y, Z, X)`. Its patches
+hold exactly the surface the own chart's do, and the pole is a regular
+point of it. This chart's parameters are not the surface's, so only
+isolated touches are taken from it. A touch's parameters on the surface
+are those of its point's radial projection, in doubles, and its bound
+grows by the evaluated distance from the point to the surface's point at
+those parameters. A branch found on this chart fails closed.
+
+A plane tangent to a cone along a generator needed two changes to the
+valley's trace (``TangentBranch.hpp``). A cone's circles bend away along
+the generator in the tangent plane, so the image of a box of the cone's
+parameters is not the parallelogram of its Jacobian; the cover's wide box
+is now sized with the second partials' reach as well. Near the apex that
+box spans a large angle, and the Hessian's enclosure over it as one piece
+held zero; the convexity across the valley is then proved again over the
+same box tiled four by four, as the hull of the Hessians over the tiles.
+Both are guesses or tighter enclosures of the same quantity: what is
+proved is unchanged. A tube along a torus's inner equator answers with
+them too.
+
+A tube tangent to a torus along a quarter of its outer equator was proved
+along its whole valley, but its flanks then took more pairs to prove apart
+than the search's budget. It answers since the band may be wider and the
+budget grows with the regions a trace settles (below); all twenty fixtures
+of ``tests/intersect/SplineAnalyticTangencyTests.cpp`` now answer.
+
+**The budget after a trace.** Carving a trace's regions out of the pairs
+around them cuts those pairs into many small ones, each of which is visited:
+a valley of some two hundred and fifty regions took about a hundred thousand
+visits at a band of eight tolerances, and thirty thousand at thirty-two,
+against a budget of :math:`2^{14}`. The budget is therefore
+:math:`2^{14} + 2^{8} R` visits, :math:`R` the number of regions settled so
+far. It bounds work only; what a visit proves is unchanged, and the search
+still ends, a trace settling finitely many regions.
+
+Two rational surfaces tangent along a curve answer with this: a full-turn
+rational cylinder and a patch of a sphere touching along an arc of the
+equator inside one quarter of the cylinder
+(``tests/intersect/GenericSSITangentSeamTests.cpp``). Not answered yet, and
+failing closed: the same arc across one of the cylinder's knot lines or its
+seam. The cylinder's middle weights are :math:`\sqrt{1/2}` rounded, so it is
+:math:`C^1` there only up to rounding, no box of the trace may reach across
+the line, and a trace cannot yet end on a line of the covering surface.
 
 .. todo::
 

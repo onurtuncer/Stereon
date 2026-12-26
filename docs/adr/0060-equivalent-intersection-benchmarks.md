@@ -148,6 +148,43 @@ a separate decision, for B2.3 only:
   qualify.
 - No historical result is reinterpreted.
 
+## Owner's decision (2026-12-25): the comparable subset
+
+The first B2.M rows (#486) showed that Stereon qualifies every case of all
+six manifests, and that OCCT cannot qualify every case of three:
+`GeomInt_IntSS` reports no overlap region (43 plane–plane cases, one each
+of cylinder–cylinder and sphere–sphere), and on tolerant tangency sweeps it
+returns a curve farther from the surfaces than the tolerance it was asked
+for (24 cylinder–cylinder cases, 8 sphere–sphere). Under the decision of
+2026-12-21 those rows were MISSING with no adapter change that could make
+them otherwise, since supplying the missing output would put Stereon's
+solver on OCCT's side. The owner therefore amends that decision, for the
+B2.M rows only:
+
+1. Stereon must qualify its whole manifest. A Stereon case that fails any
+   M obligation, or an incorrect or unresolved Stereon answer, fails the
+   row as before.
+2. The comparable subset of a family is the cases OCCT's record also
+   qualifies. It is fixed once, outside every timed loop, and both
+   libraries time exactly those cases. A case leaves the subset only with
+   a counted OCCT failure behind it.
+3. The 10x ceiling applies to the subset. Where OCCT's answer is incorrect
+   on a case of the subset in the same run, the row's speed is reported and
+   not gated, as for every B2 row.
+4. Every row reports the manifest's count, each library's qualified count,
+   the subset's count and OCCT's failures under their counters. Stereon's
+   time on the whole manifest stays in the report as the raw B2.3 row,
+   which times the same call.
+5. Where the subset is less than half the manifest, the row's speed is
+   reported and not gated: a pass may not rest on a minority of the cases.
+
+The third and fourth bullets of the decision of 2026-12-21 stand. Its fourth
+is narrowed: a row is MISSING when it is absent, when a library does not
+report the whole manifest under the current schema, when Stereon does not
+qualify every case, or when the two libraries did not time the same subset.
+The diagnostic M0 rows still do not qualify. No historical result is
+reinterpreted.
+
 ## Implementation and acceptance
 
 - Add neutral output records and an OCCT M adapter; pin the exact API version.

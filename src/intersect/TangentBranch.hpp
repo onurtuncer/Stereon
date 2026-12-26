@@ -67,7 +67,10 @@
 // across a and its foot runs on C, in boxes each proved as above;
 // all of them, or none is kept. Each box reaches across at least as far as
 // the band where the surfaces part by BandTolerances tolerances, so that the
-// pairs left outside the region it settles can be proved apart. Each box
+// pairs left outside the region it settles can be proved apart, and wider
+// (WideBandTolerances, at most BandOfRadius of the radius of the relative
+// curvature) where a step is proved so: the flanks just outside the narrow
+// band take many small pairs to prove apart. Each box
 // becomes an arc, marched on the valley's own system (GenericSSI.cpp,
 // "Marching a tangency along a curve"), and a settled region the search
 // carves away. The ends lie on S's knot lines or on the boundary of the
@@ -695,8 +698,15 @@ struct ValleyBoxes {
     Box2 OnC;
 };
 
-/// How many tolerances the surfaces part by at the band's sides.
+/// How many tolerances the surfaces part by at the band's sides, at least,
+/// and at most where the band stays narrow against the curvature.
 constexpr double BandTolerances = 8.0;
+constexpr double WideBandTolerances = 32.0;
+
+/// The widest a band past BandTolerances may be, as a part of the radius
+/// 1 / h_aa of the relative curvature: over a wider one the Hessian's
+/// enclosure is too loose for the convexity proof (a cone near its apex).
+constexpr double BandOfRadius = 0x1p-4;
 
 /// The half-width across, in S's parameter a, of the band about the valley
 /// past which the surfaces part by some BandTolerances tolerances: with h_aa
@@ -705,7 +715,8 @@ constexpr double BandTolerances = 8.0;
 /// spans the band, so that the pairs of patches left outside it are proved
 /// apart; nearer, the surfaces are within the tolerance of each other, and
 /// no pair there could be. A guess: the proof checks the box it sizes.
-[[nodiscard]] std::optional<double> BandAt(const ValleyTrace& t, const ValleyJets& at)
+[[nodiscard]] std::optional<double> BandAt(const ValleyTrace& t, const ValleyJets& at,
+                                           const double tolerances)
 {
     const auto m = [](const Bounds& b) { return MiddleVec(b); };
     const Vec3 cu = m(at.C.Pu);
@@ -736,19 +747,23 @@ constexpr double BandTolerances = 8.0;
     if (!(curvature > 0.0) || !std::isfinite(curvature)) {
         return std::nullopt;
     }
-    return std::sqrt(2.0 * BandTolerances * t.Tolerance / curvature);
+    const auto parting = [&](const double count) {
+        return std::sqrt(2.0 * count * t.Tolerance / curvature);
+    };
+    return std::max(parting(BandTolerances),
+                    std::min(parting(tolerances), BandOfRadius / curvature));
 }
 
 /// S's box across: the guesses' extent and, either side, as far as the step
 /// is long in space, or as the band where the box is wide.
 [[nodiscard]] std::optional<Interval> AcrossOver(const ValleyTrace& t, const ValleyJets& at,
                                                  const ValleyGuesses& g, const Interval& along,
-                                                 const bool wide)
+                                                 const bool wide, const double tolerances)
 {
     const Vec3 sa = MiddleVec(t.AcrossU ? at.S.Pu : at.S.Pv);
     const Vec3 sb = MiddleVec(t.AcrossU ? at.S.Pv : at.S.Pu);
     const double speed = Length(sa);
-    const std::optional<double> band = speed > 0.0 ? BandAt(t, at) : std::nullopt;
+    const std::optional<double> band = speed > 0.0 ? BandAt(t, at, tolerances) : std::nullopt;
     if (!band) {
         return std::nullopt;
     }
@@ -763,8 +778,28 @@ constexpr double BandTolerances = 8.0;
     return wide ? Snapped(hull, stretch) : hull;
 }
 
+/// How far, along each vector of the plane, C's second partials at the
+/// middle carry its point over a parameter reach (du, dv): the quadratic
+/// term of its projection, each part in absolute value. A guess, as the
+/// box it sizes is: the proof checks the box.
+[[nodiscard]] std::array<double, 2> CoverBend(const std::array<Vec3, 2>& e, const ValleyJets& at,
+                                              const std::array<double, 2>& reach)
+{
+    const Vec3 uu = MiddleVec(at.C.Puu);
+    const Vec3 uv = MiddleVec(at.C.Puv);
+    const Vec3 vv = MiddleVec(at.C.Pvv);
+    std::array<double, 2> bend{};
+    for (std::size_t k = 0; k < bend.size(); ++k) {
+        bend[k] = 0.5 * std::abs(Dot(e[k], uu)) * reach[0] * reach[0] +
+                  std::abs(Dot(e[k], uv)) * reach[0] * reach[1] +
+                  0.5 * std::abs(Dot(e[k], vv)) * reach[1] * reach[1];
+    }
+    return bend;
+}
+
 /// C's box: the guessed feet and, either side, how far S's box reaches over
-/// C by the projections' Jacobians at the middle.
+/// C by the projections' Jacobians at the middle, and across the band by
+/// the bend of C's parameter lines too (CoverBend).
 [[nodiscard]] std::optional<Box2> CoverOver(const ValleyTrace& t, const std::array<Vec3, 2>& e,
                                             const ValleyJets& at, const ValleyGuesses& g,
                                             const Box2& onS, const bool wide)
@@ -786,11 +821,21 @@ constexpr double BandTolerances = 8.0;
     };
     const std::array<double, 2> ru = onC(m(at.S.Pu), Width(onS.X));
     const std::array<double, 2> rv = onC(m(at.S.Pv), Width(onS.Y));
+    std::array<double, 2> reach{ru[0] + rv[0], ru[1] + rv[1]};
+    if (wide) {
+        // Over the band C's parameter lines bend in the plane (a cone's
+        // circles away along its generator), so the image of a parameter
+        // box is not the parallelogram of the Jacobian: as much farther as
+        // C's second partials carry it over the first-order reach.
+        const std::array<double, 2> bend = CoverBend(e, at, reach);
+        reach[0] += (std::abs(q11) * bend[0] + std::abs(q01) * bend[1]) / std::abs(det);
+        reach[1] += (std::abs(q00) * bend[1] + std::abs(q10) * bend[0]) / std::abs(det);
+    }
     const Box2& domain = CoverDomain(t);
     const Interval cu =
-        Intersection(Around3(g.First.OnC.X, g.Middle.OnC.X, g.Last.OnC.X, ru[0] + rv[0]), domain.X);
+        Intersection(Around3(g.First.OnC.X, g.Middle.OnC.X, g.Last.OnC.X, reach[0]), domain.X);
     const Interval cv =
-        Intersection(Around3(g.First.OnC.Y, g.Middle.OnC.Y, g.Last.OnC.Y, ru[1] + rv[1]), domain.Y);
+        Intersection(Around3(g.First.OnC.Y, g.Middle.OnC.Y, g.Last.OnC.Y, reach[1]), domain.Y);
     if (cu.IsEmpty() || cv.IsEmpty()) {
         return std::nullopt;
     }
@@ -801,10 +846,11 @@ constexpr double BandTolerances = 8.0;
 [[nodiscard]] std::optional<ValleyBoxes> BoxesOver(const ValleyTrace& t,
                                                    const std::array<Vec3, 2>& e,
                                                    const ValleyGuesses& g, const Interval& along,
-                                                   const bool wide)
+                                                   const bool wide, const double tolerances)
 {
     const std::optional<ValleyJets> at = JetsAt(t, g.Middle);
-    const std::optional<Interval> across = at ? AcrossOver(t, *at, g, along, wide) : std::nullopt;
+    const std::optional<Interval> across =
+        at ? AcrossOver(t, *at, g, along, wide, tolerances) : std::nullopt;
     if (!across) {
         return std::nullopt;
     }
@@ -827,6 +873,43 @@ constexpr double BandTolerances = 8.0;
         PiecesCovered(pp, frame) ? PiecesHessian(pp, frame) : std::nullopt;
     const std::size_t a = t.AcrossU ? 0 : 1;
     return hessian && ExcludesZero((*hessian)[a][a]);
+}
+
+/// A box of an atlas tiled n by n and each tile by the atlas's pieces: the
+/// same box as PiecesOver's in smaller pieces, each with a tighter jet.
+[[nodiscard]] std::optional<TiledBox> PiecesOverGrid(const Atlas& atlas, const Box2& box,
+                                                     const int n)
+{
+    TiledBox out{box, {}, {}};
+    const auto cut = [n](const Interval& x, const int k) {
+        return k == n ? x.GetUpper() : x.GetLower() + Width(x) * k / n;
+    };
+    for (int i = 0; i < n; ++i) {
+        for (int j = 0; j < n; ++j) {
+            std::optional<TiledBox> tile =
+                PiecesOver(atlas, Box2{Interval{cut(box.X, i), cut(box.X, i + 1)},
+                                       Interval{cut(box.Y, j), cut(box.Y, j + 1)}});
+            if (!tile) {
+                return std::nullopt;
+            }
+            out.Over = out.Each.empty() ? tile->Over : HullOf(out.Over, tile->Over);
+            std::ranges::move(tile->Each, std::back_inserter(out.Each));
+        }
+    }
+    return out;
+}
+
+/// ConvexAcross over the same boxes with C's in a grid of smaller pieces.
+/// Where C's box spans a large angle of a tightly curved surface (a cone
+/// near its apex), the Hessian's enclosure over the box as one piece holds
+/// zero though h_aa has one sign; the hull over the pieces of a grid
+/// encloses the same Hessian over the same box, more tightly.
+[[nodiscard]] bool ConvexAcrossRefined(const ValleyTrace& t, const PiecePair& wide,
+                                       const NodeFrame& frame)
+{
+    constexpr int Grid = 4;
+    std::optional<TiledBox> cover = PiecesOverGrid(t.C.Of, wide.C.Box, Grid);
+    return cover && ConvexAcross(t, PiecePair{wide.S, std::move(*cover)}, frame);
 }
 
 /// Enclose the Jacobian only on the candidate section box, not the
@@ -991,15 +1074,24 @@ struct StepBoxes {
 /// Both pairs of boxes of a step, or nothing unless the narrow lie in the wide.
 [[nodiscard]] std::optional<StepBoxes> StepBoxesOver(const ValleyTrace& t,
                                                      const std::array<Vec3, 2>& e,
-                                                     const ValleyGuesses& g, const Interval& along)
+                                                     const ValleyGuesses& g, const Interval& along,
+                                                     const double tolerances)
 {
-    const std::optional<ValleyBoxes> narrow = BoxesOver(t, e, g, along, false);
-    const std::optional<ValleyBoxes> wide = BoxesOver(t, e, g, along, true);
+    const std::optional<ValleyBoxes> narrow = BoxesOver(t, e, g, along, false, tolerances);
+    const std::optional<ValleyBoxes> wide = BoxesOver(t, e, g, along, true, tolerances);
     if (!narrow || !wide || !Contains(wide->OnS, narrow->OnS) ||
         !Contains(wide->OnC, narrow->OnC)) {
         return std::nullopt;
     }
     return StepBoxes{*narrow, *wide};
+}
+
+/// ConvexAcross over the wide pair, as one piece each or, failing that,
+/// with C's box in a grid.
+[[nodiscard]] bool ConvexOverBand(const ValleyTrace& t, const PiecePair& wide,
+                                  const NodeFrame& frame)
+{
+    return ConvexAcross(t, wide, frame) || ConvexAcrossRefined(t, wide, frame);
 }
 
 /// A step's boxes tiled by the atlases' pieces.
@@ -1070,11 +1162,13 @@ struct StepBoxes {
            SectionCorridor(wide, last, first, t.Tolerance, t.Join);
 }
 
-/// One step of a trace, from the valley's point `start` on b = along's
-/// lower end to its upper end: the box proved, or nothing.
-[[nodiscard]] std::optional<ValleyBox> ProvedStep(const ValleyTrace& t, const ValleyPoint& start,
-                                                  const Interval& along,
-                                                  const ValleyBox* previous)
+/// One step of a trace, with the chosen band width and the certified
+/// interface to its previous step: the box proved, or nothing.
+[[nodiscard]] std::optional<ValleyBox> ProvedStepWith(const ValleyTrace& t,
+                                                      const ValleyPoint& start,
+                                                      const Interval& along,
+                                                      const ValleyBox* previous,
+                                                      const double tolerances)
 {
     const std::optional<NodeFrame> frame = FrameAbout(NormalOnC(t, start.OnC));
     if (!frame) {
@@ -1083,10 +1177,10 @@ struct StepBoxes {
     const std::array<Vec3, 2> e{MiddleVec(frame->E1), MiddleVec(frame->E2)};
     const std::optional<ValleyGuesses> guesses = GuessesOver(t, e, start, along);
     const std::optional<StepBoxes> boxes =
-        guesses ? StepBoxesOver(t, e, *guesses, along) : std::nullopt;
+        guesses ? StepBoxesOver(t, e, *guesses, along, tolerances) : std::nullopt;
     const std::optional<PiecePair> wide = boxes ? PiecesOfBoxes(t, boxes->Wide) : std::nullopt;
     const std::optional<PiecePair> pp =
-        wide && ConvexAcross(t, *wide, *frame) ? PiecesOfBoxes(t, boxes->Narrow) : std::nullopt;
+        wide && ConvexOverBand(t, *wide, *frame) ? PiecesOfBoxes(t, boxes->Narrow) : std::nullopt;
     const auto proof = pp ? ProvedValley(t, *pp, *frame, along, *guesses) : std::nullopt;
     if (!proof) {
         return std::nullopt;
@@ -1106,6 +1200,16 @@ struct StepBoxes {
                               pp->C.Box, roots[1]};
     return ValleyBox{*from, *to, boxes->Wide.OnS, boxes->Wide.OnC, e, guesses->Last,
                      first, last, pp->S.Box, proof->Slope};
+}
+
+/// Try the wider band first, then the original band, without dropping
+/// the endpoint or interface proof on either attempt.
+[[nodiscard]] std::optional<ValleyBox> ProvedStep(const ValleyTrace& t, const ValleyPoint& start,
+                                                  const Interval& along,
+                                                  const ValleyBox* previous)
+{
+    auto box = ProvedStepWith(t, start, along, previous, WideBandTolerances);
+    return box ? box : ProvedStepWith(t, start, along, previous, BandTolerances);
 }
 
 /// The valley's point on S's edge b = b0, walked back from a point of it in

@@ -524,6 +524,11 @@ void Check(const Case& c, const Motion& m, const bool swapped, const bool mayRef
         const Stereon::IntersectionPoint& p = r->Points.front();
         REQUIRE(p.Bound <= std::max(resolution, tolerance * m.Scale));
         REQUIRE(Distance(m.Back(p.Position), c.Touch) <= 4.0 * resolution / m.Scale);
+        // The parameters reported on the analytic surface are the point's,
+        // also where they come from the point and not from the chart (a
+        // touch at a pole): its own evaluation there is within the bound.
+        const Point3 onAnalytic = Eval(c.Analytic(m), swapped ? p.OnA : p.OnB);
+        REQUIRE(Distance(onAnalytic, p.Position) <= p.Bound + 1e-12 * m.Scale);
         return;
     }
     REQUIRE(r->Points.empty());
@@ -566,45 +571,25 @@ Motion Turned(const Vec3& shift)
     return m;
 }
 
-/// The fixtures not answered yet: they fail closed.
-bool Refused(const Case& c)
-{
-    for (const char* name :
-         {"plane on a sphere's pole", "plane on an ellipsoid's pole",
-          "plane on a cone along a generator", "rational tube about a torus's outer equator",
-          "rational tube in a torus's hole along its inner equator"}) {
-        if (c.Name == name) {
-            return true;
-        }
-    }
-    return false;
-}
-
 } // namespace
 
-/// Each answered fixture matches its closed form in both orders.
+/// Each fixture matches its closed form in both orders.
 TEST_CASE("B-spline against analytic tangencies answer as their closed forms say",
           "[intersect][spline-analytic][tangent]")
 {
     // Before the generic search took these, every one failed closed.
     for (const Case& c : Cases()) {
-        if (Refused(c)) {
-            continue;
-        }
         for (const bool swapped : {false, true}) {
             Check(c, {}, swapped);
         }
     }
 }
 
-/// Answered fixtures under translation, rotation and scaling (MR-01, MR-03).
+/// The fixtures under translation, rotation and scaling (MR-01, MR-03).
 TEST_CASE("B-spline against analytic tangencies move with the surfaces",
           "[intersect][spline-analytic][tangent][metamorphic]")
 {
     for (const Case& c : Cases()) {
-        if (Refused(c)) {
-            continue;
-        }
         SECTION("MR-01: a translation exact in binary, " + c.Name)
         {
             for (const bool swapped : {false, true}) {

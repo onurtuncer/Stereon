@@ -77,7 +77,15 @@ behind the predicate filters of ADR-0002. Rounding steps each bound one
 representable value outward on the bit pattern, so the arithmetic is
 ``constexpr``, carries no rounding-mode state, and gives the same bits on
 every platform (ADR-0007); the price is that an exact result is also widened
-by one step.
+by one step. The exception is an operation with a zero operand
+(:math:`x + 0`, :math:`x - 0`, :math:`0 - x`, :math:`0 \cdot x`,
+:math:`\sqrt 0`), which rounds nothing, and a sum or difference that
+comes out as zero, which is zero; these are returned as they are. An exact
+zero therefore stays exact. Widening it would give a bound of the least
+subnormal magnitude, and arithmetic on subnormal operands is many times
+slower than on normal ones; every later operation on that component would
+pay for it, as the zero components of a frame aligned with the axes did in
+the deviation certificate (issue #155).
 
 .. code-block:: cpp
 
