@@ -40,8 +40,9 @@
 // repeated fewer times than the degree (it is then C^(p - m)), or, repeated
 // exactly the degree's times, when the derivative's two one-sided poles
 // there are proved equal on the doubles, in homogeneous coordinates
-// (CreasesOf). Anywhere else, such as a rational circle's double knot whose
-// middle weights are rounded, or a seam, a box across the line is refused:
+// (CreasesOf), or by the restricted exact Cartesian test below. Anywhere
+// else, including a genuine rounded derivative jump or a seam, a box
+// across the line is refused:
 // the surface is only continuous there as far as the doubles show, and the
 // proof would need a crease's allowance (SeamNode.hpp), which a tangency
 // along the line, within the tolerance all along, leaves no room for.
@@ -131,6 +132,53 @@ ScaledStep(const Along& d, const std::size_t j, const std::size_t k, const doubl
     return w && *w > 0.0 ? w : std::nullopt;
 }
 
+/// Exact Cartesian step equality for adjacent control points. No rounded
+/// products or divisions enter this sufficient test.
+[[nodiscard]] bool EqualCartesianSteps(const Point3& left, const Point3& middle,
+                                      const Point3& right)
+{
+    const auto equal = [](const double a, const double b, const double c) {
+        const auto dl = ExactMinus(b, a);
+        const auto dr = ExactMinus(c, b);
+        return dl && dr && *dl == *dr;
+    };
+    return equal(left.X, middle.X, right.X) && equal(left.Y, middle.Y, right.Y) &&
+           equal(left.Z, middle.Z, right.Z);
+}
+
+/// A restricted rational tensor-product join: the three incident weight
+/// rows are constant in the transverse direction, the two outer weights
+/// are equal, and the two knot spans have equal width. On the join the
+/// transverse basis sums to one, so the Cartesian one-sided derivatives
+/// are the same common factor p*w_outer/(width*w_middle) times the
+/// transverse spline of the Cartesian pole differences. Equality of every
+/// difference proves exact C^1 even if homogeneous derivatives differ.
+/// This does not admit an approximate derivative jump or wrap a seam.
+[[nodiscard]] bool CartesianSmoothAcrossRun(const Along& d, const std::size_t r,
+                                           const double dl, const double dr)
+{
+    if (dl != dr || d.S.Weights.empty() || d.Other == 0) {
+        return false;
+    }
+    const auto w = [&](const std::size_t i, const std::size_t k) {
+        return d.S.Weights[PoleAlong(d, i, k)];
+    };
+    const double outer = w(r - 2, 0);
+    const double middle = w(r - 1, 0);
+    if (!(outer > 0.0 && middle > 0.0)) {
+        return false;
+    }
+    for (std::size_t k = 0; k < d.Other; ++k) {
+        if (w(r - 2, k) != outer || w(r, k) != outer || w(r - 1, k) != middle ||
+            !EqualCartesianSteps(d.S.Poles[PoleAlong(d, r - 2, k)],
+                                 d.S.Poles[PoleAlong(d, r - 1, k)],
+                                 d.S.Poles[PoleAlong(d, r, k)])) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /// Whether the surface is C^1 across the knot run knots[r] = ... =
 /// knots[r + p - 1] of a direction of degree p, proved on the doubles. The
 /// derivative along the direction is a B-spline of degree p - 1 whose
@@ -139,7 +187,8 @@ ScaledStep(const Along& d, const std::size_t j, const std::size_t k, const doubl
 /// the run are Q_(r-2) and Q_(r-1), and it is continuous there exactly when
 /// these are equal: (P_(r-1) - P_(r-2)) dR = (P_r - P_(r-1)) dL, with dL =
 /// knots[r+p-1] - knots[r-1] and dR = knots[r+p] - knots[r]. In homogeneous
-/// coordinates, which suffices for the rational surface.
+/// coordinates, which suffices for the rational surface. Otherwise try the
+/// restricted Cartesian proof (homogeneous equality is not necessary).
 [[nodiscard]] bool SmoothAcrossRun(const Along& d, const std::vector<double>& knots,
                                    const std::size_t r, const std::size_t p)
 {
@@ -155,7 +204,7 @@ ScaledStep(const Along& d, const std::size_t j, const std::size_t k, const doubl
         const std::optional<std::array<double, 4>> left = ScaledStep(d, r - 1, k, *dr);
         const std::optional<std::array<double, 4>> right = ScaledStep(d, r, k, *dl);
         if (!left || !right || *left != *right) {
-            return false;
+            return CartesianSmoothAcrossRun(d, r, *dl, *dr);
         }
     }
     return true;
