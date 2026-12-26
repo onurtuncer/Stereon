@@ -1474,16 +1474,32 @@ struct Centred {
         {Dot(n, MiddleVec(j->Puu)), Dot(n, MiddleVec(j->Puv)), Dot(n, MiddleVec(j->Pvv))}};
 }
 
+/// Immutable derivative data of one cell, shared by the two orientations
+/// of a singular-node candidate. The same interval nets and jets are used
+/// in both orientations; only the covering frame and critical system change.
+struct CandidateJets {
+    SecondNets Nets;
+    std::optional<Jet> Over;
+};
+
+[[nodiscard]] CandidateJets CandidateJetsOf(const Patch& patch)
+{
+    SecondNets nets = SecondNetsOf(patch);
+    const std::optional<Jet> over = JetOver(patch, nets);
+    return {std::move(nets), over};
+}
+
 /// Where a pair (small, cover) may hold a node: a critical point isolated,
 /// within the tolerance, its relative form indefinite. A touch or anything
 /// unsettled is not one.
-[[nodiscard]] std::optional<std::array<double, 4>> NodeCandidate(const PatchPair& pair,
-                                                                 const SearchSettings& s)
+[[nodiscard]] std::optional<std::array<double, 4>>
+NodeCandidateWith(const PatchPair& pair, const SearchSettings& s, const CandidateJets& onSmall,
+                  const CandidateJets& onCover)
 {
-    const SecondNets small = SecondNetsOf(pair.A);
-    const SecondNets cover = SecondNetsOf(pair.B);
-    const std::optional<Jet> overS = JetOver(pair.A, small);
-    const std::optional<Jet> overC = JetOver(pair.B, cover);
+    const SecondNets& small = onSmall.Nets;
+    const SecondNets& cover = onCover.Nets;
+    const std::optional<Jet>& overS = onSmall.Over;
+    const std::optional<Jet>& overC = onCover.Over;
     if (!overS || !overC) {
         return std::nullopt;
     }
@@ -1508,6 +1524,13 @@ struct Centred {
         return std::nullopt;
     }
     return m;
+}
+
+/// Single-orientation callers (continued cut patches) use the same proof.
+[[nodiscard]] std::optional<std::array<double, 4>> NodeCandidate(const PatchPair& pair,
+                                                                 const SearchSettings& s)
+{
+    return NodeCandidateWith(pair, s, CandidateJetsOf(pair.A), CandidateJetsOf(pair.B));
 }
 
 /// How often the covering and the small patch are narrowed around a node
@@ -1584,9 +1607,12 @@ struct Placed {
 [[nodiscard]] bool SettleNode(const PatchPair& pair, const SearchSettings& s, Findings& found,
                               std::vector<PatchPair>& stack)
 {
+    const CandidateJets onA = CandidateJetsOf(pair.A);
+    const CandidateJets onB = CandidateJetsOf(pair.B);
     for (const bool smallIsA : {true, false}) {
         const PatchPair oriented = smallIsA ? pair : PatchPair{pair.B, pair.A};
-        const std::optional<std::array<double, 4>> m = NodeCandidate(oriented, s);
+        const std::optional<std::array<double, 4>> m =
+            NodeCandidateWith(oriented, s, smallIsA ? onA : onB, smallIsA ? onB : onA);
         if (!m) {
             continue;
         }
