@@ -141,6 +141,36 @@ must settle all remaining cells. The bounded fallback refuses trimmed
 domains, multiple switches and operand changes; it is a candidate
 implementation awaiting native RED/GREEN qualification.
 
+The two legs' settled regions leave a corner between them. With the first
+leg along :math:`b \le b_1` and the second along :math:`a \le a_2`, the
+cells with :math:`a > a_2` and :math:`b > b_1` next to the switch lie in
+neither leg's boxes. The valley does not enter that corner beyond the
+certified overlap, but the surfaces there are within the pair tolerance of
+each other out to the width of the tolerance band, so the search can
+neither exclude those cells nor find a transverse crossing in them, and it
+refused the pair at the resolution floor. The first leg's trace is
+therefore proved on past its cut, over a further 1/32 of the source domain,
+by the same step certificate, each step passing the interface check with
+the one before it, the step across the cut included. Those steps are
+recorded as settled regions without arcs. Each such box holds exactly one
+valley curve, the graph the step certificate proves, which continues the
+first leg through the certified switch; the second leg's arcs are that
+curve, so nothing in the box is unaccounted for and nothing is reported
+twice. The 1/32 is a guess at how far the band reaches. If it is too
+short, cells beyond it stay unsettled and the search still refuses; if the
+further stretch cannot be proved, the leg is used without it, as before.
+
+The widths the corridors compare with the join threshold are bounded by
+the smaller of two quantities: the diameter of the interval enclosure of
+the points, and :math:`\sup |P_u| \, w_u + \sup |P_v| \, w_v` over the
+parameter box of widths :math:`w_u, w_v` (the mean value theorem along the
+segment joining two parameter points; the surface is continuous and smooth
+on each piece, so the bound holds across joins). The enclosure of the
+points over a small box of a large piece is as wide as the rounding of the
+piece's coordinates, which grows with the surface's distance from the
+origin, so the first bound alone made the switch depend on a translation
+of both operands (MR-03). The second does not. Neither threshold changed.
+
 A unique root of this system alone is not a chart-transition certificate.
 Both incident traces must use a common graph frame and cross the same
 section exactly once, with certified cover projection, transverse

@@ -424,8 +424,7 @@ Expected CurvedTroughLine()
 Expected QuarterCircle()
 {
     const double radius = std::sqrt(41.0 / 64.0);
-    return {{Point3{radius, 0.0, 0.0}, Point3{0.0, radius, 0.0}},
-            [radius](const Point3& p) {
+    return {{Point3{radius, 0.0, 0.0}, Point3{0.0, radius, 0.0}}, [radius](const Point3& p) {
                 const double radial = std::abs(std::hypot(p.X, p.Y) - radius);
                 const double quadrant = std::max({0.0, -p.X, -p.Y});
                 return std::max({radial, quadrant, std::abs(p.Z)});
@@ -757,8 +756,8 @@ TEST_CASE("turning valley answers survive equivalent representations",
     const auto expected = QuarterCircle();
     SECTION("knots on both operands")
     {
-        CheckMoved(WithKnots(valley, {0.5}, {0.5}),
-                   WithKnots(cover, {WideAt(0.5)}, {WideAt(0.5)}), expected);
+        CheckMoved(WithKnots(valley, {0.5}, {0.5}), WithKnots(cover, {WideAt(0.5)}, {WideAt(0.5)}),
+                   expected);
     }
     SECTION("reversal and transposition")
     {
@@ -769,4 +768,3 @@ TEST_CASE("turning valley answers survive equivalent representations",
         CheckMoved(valley, cover, expected, {8.0, Point3{16.0, -32.0, 8.0}});
     }
 }
-
