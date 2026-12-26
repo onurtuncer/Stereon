@@ -308,10 +308,14 @@ TEST_CASE("a plane made through a pole and rounded off it fails closed on the el
     CHECK(nearestPole <= ctx.GetResolution());
 }
 
-/// Windows debug CI seed 1797433043: the unnormalised plane passes through
-/// the south pole, but its stored frame is rounded. Either handler may refuse.
-TEST_CASE("equal semi-axis pole-adjacent handlers may independently refuse",
-          "[intersect][ellipsoid][plane-ellipsoid]")
+/// Windows debug CI seed 1797433043 (issue #424): the unnormalised plane
+/// passes through the south pole, but its stored frame is rounded. The
+/// sphere answers: the section is a circle through a pole of its chart,
+/// cut there and certified on both surfaces (question 5, #461), as for the
+/// PR-238 plane above. Before #461 it refused on Windows while the
+/// equal-axis ellipsoid answered. The ellipsoid may still refuse.
+TEST_CASE("a pole-adjacent plane answers on the sphere; the equal-axis ellipsoid may refuse",
+          "[intersect][ellipsoid][plane-ellipsoid][regression]")
 {
     const Point3 center{0.125, -0.25, -2.0};
     const double r = 0.75;
@@ -321,24 +325,49 @@ TEST_CASE("equal semi-axis pole-adjacent handlers may independently refuse",
     const Surface flat{plane};
     const Surface ellipsoid{Ellipsoid{center, r, r, r, X, Y}};
     const Surface sphere{Sphere{center, r, X, Y}};
-    for (const Surface& s : {ellipsoid, sphere}) {
+    const Vec3 n = Cross(plane.XAxis, plane.YAxis);
+    // The circle's radius from the plane's distance to the centre, not from
+    // any traced branch.
+    const double offCentre = std::abs(Dot(center - plane.Origin, n)) / Length(n);
+    const double circle = std::sqrt(r * r - offCentre * offCentre);
+    const Point3 pole = center - r * Cross(X, Y);
+    for (const bool onSphere : {false, true}) {
+        const Surface& s = onSphere ? sphere : ellipsoid;
+        INFO((onSphere ? "sphere" : "ellipsoid"));
         const auto result = Intersect(flat, s, ctx);
+        INFO(IntersectTest::ErrorText(result));
         if (!result) {
+            REQUIRE_FALSE(onSphere);
             REQUIRE(result.error().GetCode() == ErrorCode::IntersectionFailed);
             continue;
         }
         REQUIRE(result->Points.empty());
         REQUIRE(result->Overlaps.empty());
         REQUIRE_FALSE(result->Branches.empty());
+        double length = 0.0;
+        double nearestPole = std::numeric_limits<double>::infinity();
         for (const auto& branch : result->Branches) {
             REQUIRE(branch.IsCertified());
             REQUIRE(branch.Bound <= ctx.GetResolution());
-            for (const double t : IntersectTest::SamplesOf(branch.Range, 16)) {
+            REQUIRE(IntersectTest::PcurveDeviation(branch, flat, s, 512) <= ctx.GetResolution());
+            Point3 previous = Eval(branch.Curve3d, branch.Range.GetLower());
+            for (const double t : IntersectTest::SamplesOf(branch.Range, 256)) {
                 const Point3 p = Eval(branch.Curve3d, t);
                 REQUIRE(std::abs(Distance(p, center) - r) <= ctx.GetResolution());
-                const Vec3 n = Cross(plane.XAxis, plane.YAxis);
                 REQUIRE(std::abs(Dot(p - plane.Origin, n)) / Length(n) <= ctx.GetResolution());
+                length += Distance(previous, p);
+                previous = p;
             }
+            for (const double t : {branch.Range.GetLower(), branch.Range.GetUpper()}) {
+                nearestPole = std::min(nearestPole, Distance(Eval(branch.Curve3d, t), pole));
+            }
+        }
+        // One whole circle and no more: the sampled chords' length is the
+        // circumference to within the chords' sag.
+        CHECK(std::abs(length - 2.0 * pi * circle) <= 1e-3 * circle);
+        if (onSphere) {
+            // Cut at the pole it passes.
+            CHECK(nearestPole <= ctx.GetResolution());
         }
     }
 }
