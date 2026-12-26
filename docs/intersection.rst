@@ -2578,10 +2578,38 @@ along a join, is searched again with the turn started five eighths of a
 turn further on, then one eighth. A branch that then crosses the
 surface's own seam inside the chart fails closed.
 
-Not answered yet, and failing closed: a touch at a sphere's or
-ellipsoid's pole, where the chart's edge collapses; a plane tangent to a
-cone along a generator; a tube tangent to a torus along its outer or
-inner equator (``tests/intersect/SplineAnalyticTangencyTests.cpp``).
+A touch at a pole of a sphere or an ellipsoid lies on the collapsed edge
+of that chart, where no proof of the search applies. The sphere and the
+ellipsoid are the image of the unit sphere under
+:math:`q \mapsto O + xA\,X + yB\,Y + zC\,Z`, and any parametrisation of
+the unit sphere gives the same surface under that map. When the request is
+the whole surface and the searches above fail closed, the surface is
+charted once more with the unit sphere's poles on its x axis,
+:math:`(x, y, z) = (\sin v, \cos v\cos u, \cos v\sin u)`, from the same
+enclosed frame vectors taken in the order :math:`(Y, Z, X)`. Its patches
+hold exactly the surface the own chart's do, and the pole is a regular
+point of it. This chart's parameters are not the surface's, so only
+isolated touches are taken from it. A touch's parameters on the surface
+are those of its point's radial projection, in doubles, and its bound
+grows by the evaluated distance from the point to the surface's point at
+those parameters. A branch found on this chart fails closed.
+
+A plane tangent to a cone along a generator needed two changes to the
+valley's trace (``TangentBranch.hpp``). A cone's circles bend away along
+the generator in the tangent plane, so the image of a box of the cone's
+parameters is not the parallelogram of its Jacobian; the cover's wide box
+is now sized with the second partials' reach as well. Near the apex that
+box spans a large angle, and the Hessian's enclosure over it as one piece
+held zero; the convexity across the valley is then proved again over the
+same box tiled four by four, as the hull of the Hessians over the tiles.
+Both are guesses or tighter enclosures of the same quantity: what is
+proved is unchanged. A tube along a torus's inner equator answers with
+them too.
+
+Not answered yet, and failing closed: a tube tangent to a torus along a
+quarter of its outer equator, which is proved along its whole valley but
+whose flanks then take more pairs to prove apart than the search's budget
+of :math:`2^{14}` (``tests/intersect/SplineAnalyticTangencyTests.cpp``).
 
 .. todo::
 
