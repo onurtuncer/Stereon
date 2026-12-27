@@ -236,6 +236,19 @@ ScaledStep(const Along& d, const std::size_t j, const std::size_t k, const doubl
     return true;
 }
 
+/// Prove matching one-sided derivatives for a closed clamped chart.
+[[nodiscard]] bool SmoothSeamRows(const Along& d, const std::vector<double>& knots,
+                                  const std::size_t p)
+{
+    if (p == 0 || d.Count < 3 || knots.size() != d.Count + p + 1) {
+        return false;
+    }
+    const auto dl = SpanWidth(knots[d.Count], knots[d.Count - 1]);
+    const auto dr = SpanWidth(knots[p + 1], knots[p]);
+    return dl && dr &&
+           (HomogeneousSeam(d, *dl, *dr) || (*dl == *dr && CartesianRows(d, d.Count - 2, 0, 1)));
+}
+
 /// Prove a closed clamped chart is Cartesian C^1 at its seam. Exact
 /// duplicated boundary rows are required independently of the derivative
 /// proof. A rounded or genuine crease remains unproved.
@@ -248,13 +261,7 @@ ScaledStep(const Along& d, const std::size_t j, const std::size_t k, const doubl
     const auto& knots = alongU ? s.KnotsU : s.KnotsV;
     const Along d{s, alongU, alongU ? PoleCountU(s) : PoleCountV(s),
                   alongU ? PoleCountV(s) : PoleCountU(s)};
-    if (p == 0 || d.Count < 3 || knots.size() != d.Count + p + 1) {
-        return false;
-    }
-    const auto dl = SpanWidth(knots[d.Count], knots[d.Count - 1]);
-    const auto dr = SpanWidth(knots[p + 1], knots[p]);
-    return dl && dr &&
-           (HomogeneousSeam(d, *dl, *dr) || (*dl == *dr && CartesianRows(d, d.Count - 2, 0, 1)));
+    return SmoothSeamRows(d, knots, p);
 }
 
 /// One past the last index of the run of knots equal to knots[r].
