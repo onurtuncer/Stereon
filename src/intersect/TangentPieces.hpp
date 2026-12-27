@@ -254,8 +254,7 @@ ScaledStep(const Along& d, const std::size_t j, const std::size_t k, const doubl
     const auto dl = SpanWidth(knots[d.Count], knots[d.Count - 1]);
     const auto dr = SpanWidth(knots[p + 1], knots[p]);
     return dl && dr &&
-           (HomogeneousSeam(d, *dl, *dr) ||
-            (*dl == *dr && CartesianRows(d, d.Count - 2, 0, 1)));
+           (HomogeneousSeam(d, *dl, *dr) || (*dl == *dr && CartesianRows(d, d.Count - 2, 0, 1)));
 }
 
 /// One past the last index of the run of knots equal to knots[r].
