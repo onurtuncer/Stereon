@@ -7,6 +7,7 @@
 
 module;
 
+#include "Profiling.hpp"
 #include <Stereon/Core/Contracts.hpp>
 #include <Stereon/Core/Parallel.hpp>
 #include <Stereon/Core/Try.hpp>
@@ -1633,6 +1634,7 @@ namespace {
 [[nodiscard]] Settled SettleTouch(const PatchPair& pair, const SearchSettings& s, Findings& found,
                                   std::vector<PatchPair>& stack)
 {
+    STEREON_PROFILE_SCOPE("SSI generic: singular settlement");
     if (SettleNode(pair, s, found, stack) || SettleSeamNode(pair, s, found, stack) ||
         SettleCutNode(pair, s, found, stack) || SettleCutSeamNode(pair, s, found, stack) ||
         SettleTangent(pair, s, found, stack) || SettleTouchPoint(pair, s, found, stack)) {
@@ -1779,6 +1781,7 @@ namespace {
 [[nodiscard]] Settled Settle(const PatchPair& pair, const SearchSettings& s, Findings& found,
                              std::vector<PatchPair>& stack, const bool isolated)
 {
+    STEREON_PROFILE_SCOPE("SSI generic: interval and transverse settlement");
     const Hulls a = LocalHullsOf(pair.A);
     const Hulls b = LocalHullsOf(pair.B);
     if (const std::optional<Vec3> direction = Advance(pair, a, b)) {
@@ -1826,6 +1829,7 @@ enum class Walk : std::uint8_t { Finished, Frontier, Deferred };
                                       const SearchSettings& s, Findings& found,
                                       std::size_t& visited, const bool isolated)
 {
+    STEREON_PROFILE_SCOPE("SSI generic: pair subdivision");
     if (ProvedApart(pair.A.Extent, pair.B.Extent, s.Tolerance)) {
         return Settled::Done;
     }
@@ -1986,6 +1990,7 @@ struct IsolatedWalk {
 [[nodiscard]] Result<Findings> SearchPairs(std::vector<PatchPair> stack, const SearchSettings& s,
                                            WorkerPool* const pool)
 {
+    STEREON_PROFILE_SCOPE("SSI generic: patch-pair search");
     Findings found;
     std::size_t visited = 0;
     STEREON_TRY_VOID(SearchStack(std::move(stack), s, pool, found, visited));
@@ -2265,6 +2270,7 @@ struct NewtonSystem {
 /// The arc's samples, its seeds at the ends, in the arc's own order.
 [[nodiscard]] Result<std::vector<Sample>> Marched(const Marcher& m, const Arc& arc)
 {
+    STEREON_PROFILE_SCOPE("SSI generic: march arc");
     const Sample first = SampleOf(arc.From, arc);
     const Sample last = SampleOf(arc.To, arc);
     std::vector<Sample> samples{first};
@@ -2566,6 +2572,7 @@ struct FittedPoles {
                                                         const Box2& domainA, const Box2& domainB,
                                                         const double join)
 {
+    STEREON_PROFILE_SCOPE("SSI generic: fit branch");
     if (samples.size() < 2) {
         return Fail(ErrorCode::IntersectionFailed,
                     "BSpline x BSpline: a branch has fewer than two distinct samples");
@@ -2768,6 +2775,7 @@ struct FittedPoles {
                                      const std::vector<Arc>& arcs, const Chain& chain,
                                      const Box2& domainA, const Box2& domainB, const Context& ctx)
 {
+    STEREON_PROFILE_SCOPE("SSI generic: march fit certify chain");
     const Marcher m = Certifying(marching);
     STEREON_TRY(const bool tangent, TangentChain(arcs, chain));
     const double declared = tangent ? m.Tolerance : 0.0;
@@ -3279,6 +3287,7 @@ struct AssembledChain {
 Assembled(const Findings& found, const Marcher& marcher, const Box2& domainA, const Box2& domainB,
           const SearchSettings& s, const Context& ctx)
 {
+    STEREON_PROFILE_SCOPE("SSI generic: assemble result");
     SurfaceSurfaceIntersection result;
     result.Points = found.Touches;
     const ArcGraph graph = GraphOf(found, s.Join);
@@ -3435,6 +3444,7 @@ using SSIResult = Result<SurfaceSurfaceIntersection>;
 SSIResult NurbsHull(const Surface& a, const Box2& domainA, const Surface& b, const Box2& domainB,
                     const double tolerance, const Context& ctx)
 {
+    STEREON_PROFILE_SCOPE("SSI generic: NURBS dispatch");
     const BSplineSurface* sa = a.Target<BSplineSurface>();
     const BSplineSurface* sb = b.Target<BSplineSurface>();
     if (sa == nullptr || sb == nullptr || !ValidNet(*sa) || !ValidNet(*sb)) {
