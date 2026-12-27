@@ -1822,17 +1822,35 @@ struct CoverWrap {
     return true;
 }
 
-/// Only one full, exactly smooth periodic direction is supported. The
-/// virtual chart is used for proofs and guesses, never for output pcurves.
+/// Only a complete cover with exactly one proved smooth closing
+/// direction may be relabelled.
+[[nodiscard]] bool WrapLayout(const Atlas& atlas)
+{
+    return atlas.Searched == atlas.Domain && atlas.ClosedU != atlas.ClosedV &&
+           (atlas.ClosedU ? atlas.SmoothClosedU : atlas.SmoothClosedV);
+}
+
+/// Extend the domain only after the translated patches and crease knots
+/// have been proved exact. The outer boundaries remain ordinary cuts.
+void ExtendCoverChart(CoverWrap& wrap, const Interval& axis)
+{
+    auto& a = wrap.Chart;
+    a.Domain = wrap.AlongU ? Box2{axis, a.Domain.Y} : Box2{a.Domain.X, axis};
+    a.Searched = a.Domain;
+    a.ClosedU = false;
+    a.ClosedV = false;
+    a.SmoothClosedU = false;
+    a.SmoothClosedV = false;
+}
+
+/// The virtual chart is used for proofs and guesses, never for output
+/// pcurves. Choose the adjacent period nearest the initial foot.
 [[nodiscard]] std::optional<CoverWrap> WrappedCover(const Atlas& original, const Point2& seed)
 {
-    if (original.Searched != original.Domain || original.ClosedU == original.ClosedV) {
+    if (!WrapLayout(original)) {
         return std::nullopt;
     }
     const bool u = original.ClosedU;
-    if (!(u ? original.SmoothClosedU : original.SmoothClosedV)) {
-        return std::nullopt;
-    }
     const Interval axis = AcrossOf(original.Domain, u);
     const auto period = ExactMinus(axis.GetUpper(), axis.GetLower());
     if (!period || !(*period > 0.0)) {
@@ -1849,13 +1867,7 @@ struct CoverWrap {
     if (!AppendCoverCopy(wrap, original)) {
         return std::nullopt;
     }
-    const Interval whole = Hull(axis, *copy);
-    wrap.Chart.Domain = u ? Box2{whole, original.Domain.Y} : Box2{original.Domain.X, whole};
-    wrap.Chart.Searched = wrap.Chart.Domain;
-    wrap.Chart.ClosedU = false;
-    wrap.Chart.ClosedV = false;
-    wrap.Chart.SmoothClosedU = false;
-    wrap.Chart.SmoothClosedV = false;
+    ExtendCoverChart(wrap, Hull(axis, *copy));
     return wrap;
 }
 
@@ -2012,11 +2024,10 @@ struct CoverSeamSystem {
     const IntervalsN<3> domain{AcrossOf(s.Pieces.S.Box, s.AcrossU),
                                AcrossOf(s.Pieces.S.Box, !s.AcrossU),
                                AcrossOf(s.Pieces.C.Box, !s.CoverU)};
-    const auto over = CoverSeamJets(s, domain);
-    if (!over) {
-        return std::nullopt;
-    }
-    const auto root = Krawczyk<3>(domain, CoverSeamJacobian(s, *over),
+    // Use the hulls of the clipped jets rather than interval evaluation
+    // over a whole parameter box, which loses Bernstein cancellation.
+    const ValleyJets over{s.Pieces.S.Over, s.Pieces.C.Over};
+    const auto root = Krawczyk<3>(domain, CoverSeamJacobian(s, over),
                                  [&](const auto& m) { return CoverSeamResidual(s, m); });
     if (root.Outcome != Isolation::Unique ||
         !WithinCorridor(s.Pieces, SeamSourceBox(s, root.Box), SeamCoverBox(s, root.Box),
@@ -2073,6 +2084,17 @@ struct CoverSeamSystem {
     return true;
 }
 
+/// Publish both chart representatives only after isolating the unique
+/// crossing in the wrapped proof and proving its tolerance corridor.
+[[nodiscard]] bool AppendSeamCrossing(const ValleyTrace& t, const CoverWrap& w,
+                                       const ValleyBox& box, const CoverSeamSystem& system,
+                                       const bool firstLower, Findings& pending)
+{
+    const auto seam = CoverSeamRoot(system, t.Tolerance, t.Join);
+    return seam && AppendWrappedArc(t, w, box, firstLower, box.From, *seam, pending) &&
+           AppendWrappedArc(t, w, box, !firstLower, *seam, box.To, pending);
+}
+
 /// A proved step is either on one true chart, or split once at a certified
 /// seam root. Its complete settled region is mapped back on both sides.
 [[nodiscard]] std::optional<bool> AppendWrappedStep(const ValleyTrace& t, const CoverWrap& w,
@@ -2095,12 +2117,8 @@ struct CoverSeamSystem {
                    : std::nullopt;
     }
     const CoverSeamSystem system{*pp, frame, t.AcrossU, w.AlongU, w.Seam};
-    const auto seam = CoverSeamRoot(system, t.Tolerance, t.Join);
-    if (!seam || !AppendWrappedArc(t, w, box, *first, box.From, *seam, pending) ||
-        !AppendWrappedArc(t, w, box, *last, *seam, box.To, pending)) {
-        return std::nullopt;
-    }
-    return true;
+    return AppendSeamCrossing(t, w, box, system, *first, pending) ? std::optional{true}
+                                                                 : std::nullopt;
 }
 
 /// Keep the original interface proof. In the virtual chart shared
