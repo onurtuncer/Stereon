@@ -80,7 +80,9 @@ inline constexpr std::size_t SmallBasisCapacity = 8;
 /// A2.2 at degree Fixed, when it is not 0, so that the compiler unrolls
 /// both loops and keeps the work arrays in registers; otherwise at the
 /// run-time degree. The operations are the same in either case, so the
-/// results are too.
+/// results are too. When either factor in the split is zero, the other
+/// receives the old value exactly, without a rounded divide and multiply.
+/// The same rule is used in the derivative table and all-degree triangle.
 template <std::size_t Fixed>
 constexpr void BasisFunctionsAt(const std::span<const double> knots, const std::size_t degree,
                                 const std::size_t span, const double t, double* values) noexcept
@@ -97,8 +99,9 @@ constexpr void BasisFunctionsAt(const std::span<const double> knots, const std::
         double saved = 0.0;
         for (std::size_t r = 0; r < j; ++r) {
             const double temp = values[r] / (right[r + 1] + left[j - r]);
-            values[r] = saved + right[r + 1] * temp;
-            saved = left[j - r] * temp;
+            const double value = values[r];
+            values[r] = saved + (left[j - r] == 0.0 ? value : right[r + 1] * temp);
+            saved = right[r + 1] == 0.0 ? value : left[j - r] * temp;
         }
         values[j] = saved;
     }
@@ -151,8 +154,9 @@ constexpr void FillBasisTable(const std::span<const double> knots, const std::si
         for (std::size_t r = 0; r < j; ++r) {
             ndu(j, r) = right[r + 1] + left[j - r]; // lower triangle: knot differences
             const double temp = ndu(r, j - 1) / ndu(j, r);
-            ndu(r, j) = saved + right[r + 1] * temp; // upper triangle: basis functions
-            saved = left[j - r] * temp;
+            const double value = ndu(r, j - 1);
+            ndu(r, j) = saved + (left[j - r] == 0.0 ? value : right[r + 1] * temp);
+            saved = right[r + 1] == 0.0 ? value : left[j - r] * temp;
         }
         ndu(j, j) = saved;
     }
@@ -320,8 +324,9 @@ constexpr void BasisFunctionsOfAllDegrees(const std::span<const double> knots, c
         double saved = 0.0;
         for (std::size_t r = 0; r < j; ++r) {
             const double temp = table[(j - 1) * stride + r] / (right[r + 1] + left[j - r]);
-            table[j * stride + r] = saved + right[r + 1] * temp;
-            saved = left[j - r] * temp;
+            const double value = table[(j - 1) * stride + r];
+            table[j * stride + r] = saved + (left[j - r] == 0.0 ? value : right[r + 1] * temp);
+            saved = right[r + 1] == 0.0 ? value : left[j - r] * temp;
         }
         table[j * stride + j] = saved;
     }

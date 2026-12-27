@@ -297,6 +297,41 @@ TEST_CASE("the basis functions give the same values at run time and at compile t
     REQUIRE(HighDegreeDerivatives(t) == high);
 }
 
+/// Regression #482: exact endpoint interpolation, including batch and derivative paths.
+TEST_CASE("clamped polynomial pcurve endpoints interpolate exactly on nonbinary spans",
+          "[curve][bspline][basis][regression]")
+{
+    // 49 * (1 / 49) rounds below one in binary64. The old recurrence
+    // therefore loses the exact partition of unity at a clamped endpoint.
+    const std::array<double, 8> knots{0.0, 0.0, 0.0, 0.0, 49.0, 49.0, 49.0, 49.0};
+    const std::vector<Point2> poles{{0.75, 0.0}, {0.7, 0.25}, {0.6, 0.75}, {0.5, 1.0}};
+    const std::vector<double> curveKnots(knots.begin(), knots.end());
+    const auto curve = Stereon::MakeBSplineCurve(3, curveKnots, poles);
+    REQUIRE(curve.has_value());
+    for (const double t : {0.0, 49.0}) {
+        CAPTURE(t);
+        std::array<double, 4> expected{};
+        expected[t == 0.0 ? 0 : 3] = 1.0;
+        std::array<double, 4> basis{};
+        std::array<double, 16> table{};
+        std::array<double, 8> derivatives{};
+        Stereon::BasisFunctions(knots, 3, 3, t, basis);
+        Stereon::BasisFunctionsOfAllDegrees(knots, 3, 3, t, table);
+        Stereon::BasisDerivatives(knots, 3, 3, t, 1, derivatives);
+        REQUIRE(basis == expected);
+        REQUIRE(std::equal(expected.begin(), expected.end(), table.begin() + 12));
+        REQUIRE(std::equal(expected.begin(), expected.end(), derivatives.begin()));
+        const Point2 endpoint = t == 0.0 ? poles.front() : poles.back();
+        REQUIRE(Eval(*curve, t) == endpoint);
+        const std::vector<double> parameters(32, t);
+        std::vector<Point2> batch(parameters.size());
+        Stereon::EvalAll(*curve, parameters, batch);
+        for (const Point2& point : batch) {
+            REQUIRE(point == endpoint);
+        }
+    }
+}
+
 TEST_CASE("basis functions agree with the Cox-de Boor recursion",
           "[curve][bspline][basis][property]")
 {
