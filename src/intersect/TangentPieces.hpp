@@ -152,8 +152,10 @@ ScaledStep(const Along& d, const std::size_t j, const std::size_t k, const doubl
 /// are the same common factor p*w_outer/(width*w_middle) times the
 /// transverse spline of the Cartesian pole differences. Equality of every
 /// difference proves exact C^1 even if homogeneous derivatives differ.
-/// This does not admit an approximate derivative jump or wrap a seam.
-[[nodiscard]] bool CartesianJoin(const Along& d, const std::size_t r)
+/// The caller supplies the incident rows, including a duplicated seam
+/// only after independently proving that its boundary rows agree.
+[[nodiscard]] bool CartesianRows(const Along& d, const std::size_t left,
+                                 const std::size_t middleRow, const std::size_t right)
 {
     if (d.S.Weights.empty() || d.Other == 0) {
         return false;
@@ -161,19 +163,25 @@ ScaledStep(const Along& d, const std::size_t j, const std::size_t k, const doubl
     const auto w = [&](const std::size_t i, const std::size_t k) {
         return d.S.Weights[PoleAlong(d, i, k)];
     };
-    const double outer = w(r - 2, 0);
-    const double middle = w(r - 1, 0);
+    const double outer = w(left, 0);
+    const double middle = w(middleRow, 0);
     if (!(outer > 0.0 && middle > 0.0)) {
         return false;
     }
     for (std::size_t k = 0; k < d.Other; ++k) {
-        if (w(r - 2, k) != outer || w(r, k) != outer || w(r - 1, k) != middle ||
-            !EqualSteps(d.S.Poles[PoleAlong(d, r - 2, k)], d.S.Poles[PoleAlong(d, r - 1, k)],
-                        d.S.Poles[PoleAlong(d, r, k)])) {
+        if (w(left, k) != outer || w(right, k) != outer || w(middleRow, k) != middle ||
+            !EqualSteps(d.S.Poles[PoleAlong(d, left, k)], d.S.Poles[PoleAlong(d, middleRow, k)],
+                        d.S.Poles[PoleAlong(d, right, k)])) {
             return false;
         }
     }
     return true;
+}
+
+/// The three incident rows of an interior knot.
+[[nodiscard]] bool CartesianJoin(const Along& d, const std::size_t r)
+{
+    return CartesianRows(d, r - 2, r - 1, r);
 }
 
 /// Exact homogeneous derivative equality at every transverse pole.
@@ -212,6 +220,48 @@ ScaledStep(const Along& d, const std::size_t j, const std::size_t k, const doubl
         return false;
     }
     return HomogeneousJoin(d, r, *dl, *dr) || (*dl == *dr && CartesianJoin(d, r));
+}
+
+/// Compare the one-sided homogeneous derivatives at the duplicated
+/// clamped boundary, using cross-multiplied exact span widths.
+[[nodiscard]] bool HomogeneousSeam(const Along& d, const double dl, const double dr)
+{
+    for (std::size_t k = 0; k < d.Other; ++k) {
+        const auto left = ScaledStep(d, d.Count - 1, k, dr);
+        const auto right = ScaledStep(d, 1, k, dl);
+        if (!left || !right || *left != *right) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// Prove matching one-sided derivatives for a closed clamped chart.
+[[nodiscard]] bool SmoothSeamRows(const Along& d, const std::vector<double>& knots,
+                                  const std::size_t p)
+{
+    if (p == 0 || d.Count < 3 || knots.size() != d.Count + p + 1) {
+        return false;
+    }
+    const auto dl = SpanWidth(knots[d.Count], knots[d.Count - 1]);
+    const auto dr = SpanWidth(knots[p + 1], knots[p]);
+    return dl && dr &&
+           (HomogeneousSeam(d, *dl, *dr) || (*dl == *dr && CartesianRows(d, d.Count - 2, 0, 1)));
+}
+
+/// Prove a closed clamped chart is Cartesian C^1 at its seam. Exact
+/// duplicated boundary rows are required independently of the derivative
+/// proof. A rounded or genuine crease remains unproved.
+[[nodiscard]] bool SmoothSeam(const BSplineSurface& s, const bool alongU)
+{
+    if (!ClosesAlong(s, alongU)) {
+        return false;
+    }
+    const auto p = static_cast<std::size_t>(alongU ? s.DegreeU : s.DegreeV);
+    const auto& knots = alongU ? s.KnotsU : s.KnotsV;
+    const Along d{s, alongU, alongU ? PoleCountU(s) : PoleCountV(s),
+                  alongU ? PoleCountV(s) : PoleCountU(s)};
+    return SmoothSeamRows(d, knots, p);
 }
 
 /// One past the last index of the run of knots equal to knots[r].

@@ -108,6 +108,87 @@ BSplineSurface SpherePatch(const double lon0, const double lon1, const double la
     REQUIRE(made.has_value());
     return *made;
 }
+/// A closed rational annulus, with a quadratic trough at v=1/2:
+/// radius 1+v, z=(v-1/2)^2. The same nine circle rows may start at
+/// any quarter, relocating the seam without changing the surface.
+BSplineSurface AnnularTrough(const std::size_t phase)
+{
+    const std::array<std::array<double, 2>, 8> circle{{{1.0, 0.0},
+                                                       {1.0, 1.0},
+                                                       {0.0, 1.0},
+                                                       {-1.0, 1.0},
+                                                       {-1.0, 0.0},
+                                                       {-1.0, -1.0},
+                                                       {0.0, -1.0},
+                                                       {1.0, -1.0}}};
+    std::vector<Point3> poles;
+    std::vector<double> weights;
+    for (std::size_t i = 0; i <= circle.size(); ++i) {
+        const auto& xy = circle.at((i + phase) % circle.size());
+        for (std::size_t j = 0; j < 3; ++j) {
+            const double radius = 1.0 + 0.5 * static_cast<double>(j);
+            poles.push_back({radius * xy[0], radius * xy[1], j == 1 ? -0.25 : 0.25});
+            weights.push_back(i % 2 == 0 ? 1.0 : 0.5 * std::numbers::sqrt2);
+        }
+    }
+    const std::vector<double> ku{0.0, 0.0, 0.0, 0.25, 0.25, 0.5, 0.5, 0.75, 0.75, 1.0, 1.0, 1.0};
+    const std::vector<double> kv{0.0, 0.0, 0.0, 1.0, 1.0, 1.0};
+    const auto made = Stereon::MakeBSplineSurface(2, 2, ku, kv, poles, weights);
+    REQUIRE(made.has_value());
+    return *made;
+}
+
+/// An affine cover that contains the full projected annulus.
+BSplineSurface AnnulusCover()
+{
+    const std::vector<double> k{0.0, 0.0, 1.0, 1.0};
+    const std::vector<Point3> poles{
+        {-3.0, -3.0, 0.0}, {-3.0, 3.0, 0.0}, {3.0, -3.0, 0.0}, {3.0, 3.0, 0.0}};
+    const auto made = Stereon::MakeBSplineSurface(1, 1, k, k, poles);
+    REQUIRE(made.has_value());
+    return *made;
+}
+
+/// One closed connected tangent cycle, independent of chart cuts and
+/// branch orientation. Count each spatial join twice and one full turn.
+void CheckClosedValley(const Stereon::SurfaceSurfaceIntersection& r, const Surface& a,
+                       const Surface& b)
+{
+    const double reach = 4.0 * ctx.GetResolution();
+    REQUIRE(r.Points.empty());
+    REQUIRE(r.Overlaps.empty());
+    REQUIRE_FALSE(r.Branches.empty());
+    REQUIRE(IntersectTest::ConnectivityOf(r, reach).Curves == 1);
+    std::vector<Point3> ends;
+    double total = 0.0;
+    for (const auto& branch : r.Branches) {
+        REQUIRE(branch.Contact == Stereon::ContactType::Tangential);
+        REQUIRE(branch.IsCertified());
+        REQUIRE(branch.Bound <= std::max(tolerance, ctx.GetResolution()));
+        REQUIRE(IntersectTest::PcurveDeviation(branch, a, b, 128) <= branch.Bound + 1e-12);
+        const Point3 first = Eval(branch.Curve3d, branch.Range.GetLower());
+        ends.push_back(first);
+        ends.push_back(Eval(branch.Curve3d, branch.Range.GetUpper()));
+        double previous = std::atan2(first.Y, first.X);
+        double angle = 0.0;
+        for (const double t : IntersectTest::SamplesOf(branch.Range, 128)) {
+            const Point3 p = Eval(branch.Curve3d, t);
+            REQUIRE(std::abs(std::hypot(p.X, p.Y) - 1.5) <= reach);
+            REQUIRE(std::abs(p.Z) <= reach);
+            const double current = std::atan2(p.Y, p.X);
+            angle += std::remainder(current - previous, 2.0 * Pi);
+            previous = current;
+        }
+        total += std::abs(angle);
+    }
+    REQUIRE(std::abs(total - 2.0 * Pi) <= 8.0 * reach);
+    for (const Point3& end : ends) {
+        const auto meets = [&](const Point3& p) { return Distance(p, end) <= reach; };
+        const auto joins = std::ranges::count_if(ends, meets);
+        REQUIRE(joins == 2);
+    }
+}
+
 /// The result is one tangential branch along the equator between the two
 /// longitudes: certified within the pair tolerance on both surfaces, its
 /// ends at the patch's sides, every sample on the unit circle z = 0.
@@ -205,5 +286,25 @@ TEST_CASE("a valley across a rational seam fails closed",
                                            tolerance, ctx);
         REQUIRE_FALSE(r.has_value());
         REQUIRE(r.error().GetCode() == Stereon::ErrorCode::IntersectionFailed);
+    }
+}
+
+/// A full periodic source valley against a regular cover. Both seams
+/// describe the same circle and both operand orders must answer.
+TEST_CASE("a closed annular tangential valley survives seam relocation",
+          "[intersect][generic][tangent][periodic][closed-valley]")
+{
+    const Surface cover{AnnulusCover()};
+    for (const std::size_t phase : {std::size_t{0}, std::size_t{2}}) {
+        const Surface annulus{AnnularTrough(phase)};
+        for (const bool swapped : {false, true}) {
+            CAPTURE(phase, swapped);
+            const auto& a = swapped ? cover : annulus;
+            const auto& b = swapped ? annulus : cover;
+            const auto r = Intersect(a, Box2::Everything(), b, Box2::Everything(), tolerance, ctx);
+            INFO(IntersectTest::ErrorText(r));
+            REQUIRE(r.has_value());
+            CheckClosedValley(*r, a, b);
+        }
     }
 }

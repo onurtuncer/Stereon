@@ -694,6 +694,9 @@ struct Atlas {
     /// proved C^1, along u and along v (TangentPieces.hpp, CreasesOf).
     std::vector<double> CreasesU{};
     std::vector<double> CreasesV{};
+    // Geometric closure alone does not imply a smooth periodic chart.
+    bool SmoothClosedU = false;
+    bool SmoothClosedV = false;
 };
 
 struct SearchSettings {
@@ -3463,7 +3466,9 @@ struct ShiftedSearch {
                  ClosesAlong(moved, false),
                  SearchedDomain(moved, domain),
                  CreasesOf(moved, true),
-                 CreasesOf(moved, false)};
+                 CreasesOf(moved, false),
+                 SmoothSeam(moved, true),
+                 SmoothSeam(moved, false)};
 }
 
 [[nodiscard]] Result<ShiftedSearch> SearchAbout(const BSplineSurface& sa, const Box2& domainA,
