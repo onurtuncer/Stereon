@@ -3561,30 +3561,58 @@ struct ShiftedSearch {
     return true;
 }
 
+/// Sign of the Hessian of the height difference, after proving that both
+/// projections are regular and C covers the whole source rectangle.
+[[nodiscard]] std::optional<bool> LoopConcavity(const PatchPair& pair, const NodeFrame& f)
+{
+    const auto s = JetOver(pair.A, SecondNetsOf(pair.A));
+    const auto c = JetOver(pair.B, SecondNetsOf(pair.B));
+    if (!s || !c || !InverseOf(ProjectedJacobian(f, s->Pu, s->Pv))) {
+        return std::nullopt;
+    }
+    const Matrix2 j = ProjectedJacobian(f, c->Pu, c->Pv);
+    const auto inverse = InverseOf(j);
+    if (!inverse || !LoopProjection(pair, f, j)) {
+        return std::nullopt;
+    }
+    const Matrix2 h = HeightHessianOf(f, *s, *c, *inverse);
+    if (!Definite(h)) {
+        return std::nullopt;
+    }
+    return h[0][0].GetUpper() < 0.0;
+}
+
+/// Enclose the jets of the transformed homogeneous nets, not the transform
+/// of their world-axis interval hulls. The latter loses cancellation of
+/// correlated partials on tilted surfaces. InFrame encloses the linear map
+/// on every pole, so this is the same graph proof in tighter coordinates.
+[[nodiscard]] std::optional<bool> LoopConcavityInFrame(const PatchPair& pair, const NodeFrame& f)
+{
+    const NodeFrame axes{Exactly(Vec3{1.0, 0.0, 0.0}), Exactly(Vec3{0.0, 1.0, 0.0}),
+                         Exactly(Vec3{0.0, 0.0, 1.0})};
+    return LoopConcavity({InFrame(pair.A, f), InFrame(pair.B, f)}, axes);
+}
+
 /// A strictly concave signed height over the central rectangle, with
 /// both projections regular and C covering the rectangle.
 [[nodiscard]] std::optional<Bounds> LoopAxis(const PatchPair& pair)
 {
-    const auto s = JetOver(pair.A, SecondNetsOf(pair.A));
     const auto c = JetOver(pair.B, SecondNetsOf(pair.B));
-    if (!s || !c) {
+    if (!c) {
         return std::nullopt;
     }
     const auto f = FrameAbout(MiddleVec(CrossOf(c->Pu, c->Pv)));
-    if (!f || !InverseOf(ProjectedJacobian(*f, s->Pu, s->Pv)) ||
-        DotOf(f->N, CrossOf(f->E1, f->E2)).GetLower() <= 0.0) {
+    if (!f || DotOf(f->N, CrossOf(f->E1, f->E2)).GetLower() <= 0.0) {
         return std::nullopt;
     }
-    const Matrix2 j = ProjectedJacobian(*f, c->Pu, c->Pv);
-    const auto inverse = InverseOf(j);
-    if (!inverse || !LoopProjection(pair, *f, j)) {
+    auto negative = LoopConcavity(pair, *f);
+    if (!negative) {
+        negative = LoopConcavityInFrame(pair, *f);
+    }
+    if (!negative) {
         return std::nullopt;
     }
-    const Matrix2 h = HeightHessianOf(*f, *s, *c, *inverse);
-    if (!Definite(h)) {
-        return std::nullopt;
-    }
-    if (h[0][0].GetUpper() < 0.0) {
+    if (*negative) {
         return f->N;
     }
     return Bounds{-f->N[0], -f->N[1], -f->N[2]};
