@@ -3449,9 +3449,8 @@ struct ShiftedSearch {
     const IntervalsN<2> box{pair.B.Parameters.X, pair.B.Parameters.Y};
     const auto m = MidpointsOf<2>(box);
     const Bounds at = XyzOver(pair.B, Interval{m[0]}, Interval{m[1]});
-    const IntervalsN<2> residual{
-        DotOf(f.E1, at) - Across(pair.A.Poles.Poles, f.E1),
-        DotOf(f.E2, at) - Across(pair.A.Poles.Poles, f.E2)};
+    const IntervalsN<2> residual{DotOf(f.E1, at) - Across(pair.A.Poles.Poles, f.E1),
+                                 DotOf(f.E2, at) - Across(pair.A.Poles.Poles, f.E2)};
     const auto rest = ContractionOf<2>(a, j);
     for (std::size_t r = 0; r < 2; ++r) {
         Interval image{m[r]};
@@ -3540,8 +3539,7 @@ struct ShiftedSearch {
 
 /// A central rectangle proved to contain the whole regular closed loop.
 /// Other layouts stay with the generic certified solver.
-[[nodiscard]] std::optional<PatchPair> LoopPair(const Atlas& a, const Atlas& b,
-                                               const double tolerance)
+[[nodiscard]] std::optional<PatchPair> LoopPair(const Atlas& a, const Atlas& b, const double tolerance)
 {
     if (!LoopLayout(a, b)) {
         return std::nullopt;
@@ -3572,16 +3570,18 @@ struct ShiftedSearch {
 /// Try the nominal transverse search only after the global loop proof.
 /// The ordinary marching, fitting, graph checks and residual certificate
 /// remain mandatory; an inconclusive proof or trace falls back unchanged.
-[[nodiscard]] std::optional<SurfaceSurfaceIntersection>
-TraceProvedLoop(const PatchPair& pair, const ShiftedSearch& search, const Marcher& marcher,
-                const Context& ctx)
+[[nodiscard]] std::optional<SurfaceSurfaceIntersection> TraceProvedLoop(const PatchPair& pair,
+                                                                       const ShiftedSearch& search,
+                                                                       const Marcher& marcher,
+                                                                       const Context& ctx)
 {
     const SearchSettings settings{0.0, JoinOf(ctx), &search.OnA, &search.OnB, true};
     const auto found = SearchPairs(std::vector<PatchPair>{pair}, settings, ctx.GetWorkerPool());
     if (!found) {
         return std::nullopt;
     }
-    auto result = Assembled(*found, marcher, search.OnA.Searched, search.OnB.Searched, settings, ctx);
+    auto result =
+        Assembled(*found, marcher, search.OnA.Searched, search.OnB.Searched, settings, ctx);
     if (!result || result->Branches.size() != 1 || !result->Points.empty() ||
         !result->Overlaps.empty()) {
         return std::nullopt;
