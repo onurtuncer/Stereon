@@ -380,7 +380,8 @@ constexpr int KrawczykLimit = 48;
 
 /// The net of the partial derivative along one direction, its degree one
 /// lower; a net of one zero pole across at degree 0. The stretch's width
-/// must be proved positive.
+/// must be proved positive. Fill the output grid directly: the interval
+/// operations and indices are identical to the line-based construction.
 [[maybe_unused]] [[nodiscard]] inline Net DerivativeNet(const Net& net, const bool alongU,
                                                         const Interval& width)
 {
@@ -395,14 +396,16 @@ constexpr int KrawczykLimit = 48;
         return HPoint{(high.X - low.X) * factor, (high.Y - low.Y) * factor,
                       (high.Z - low.Z) * factor, (high.W - low.W) * factor};
     };
-    std::vector<std::vector<HPoint>> lines(LineCount(net, alongU));
-    for (std::size_t line = 0; line < lines.size(); ++line) {
-        const std::vector<HPoint> poles = LineOf(net, alongU, line);
-        for (std::size_t at = 0; at + 1 < poles.size(); ++at) {
-            lines[line].push_back(minus(poles[at + 1], poles[at]));
+    Net derivative{alongU ? length - 1 : net.CountU, alongU ? net.CountV : length - 1, {}};
+    derivative.Poles.resize(derivative.CountU * derivative.CountV);
+    for (std::size_t line = 0; line < LineCount(net, alongU); ++line) {
+        for (std::size_t at = 0; at + 1 < length; ++at) {
+            const HPoint& high = net.Poles[PoleIndex(net, alongU, line, at + 1)];
+            const HPoint& low = net.Poles[PoleIndex(net, alongU, line, at)];
+            derivative.Poles[PoleIndex(derivative, alongU, line, at)] = minus(high, low);
         }
     }
-    return WithLines(net, alongU, lines);
+    return derivative;
 }
 
 /// A patch's hulls over all of it: its point and first partials.
