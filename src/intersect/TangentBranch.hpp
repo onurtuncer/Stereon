@@ -1870,8 +1870,7 @@ PatchesHolding(const PatchPair& pair, const SearchSettings& s, const bool smallI
     if (!at) {
         return false;
     }
-    if (TracePeriodic(t, *at, found) || TraceValley(t, *at, found) ||
-        TraceTurning(t, *at, found)) {
+    if (TracePeriodic(t, *at, found) || TraceValley(t, *at, found) || TraceTurning(t, *at, found)) {
         return true;
     }
     found.FailedTraces.push_back(tried);
