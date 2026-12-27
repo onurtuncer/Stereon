@@ -3539,7 +3539,8 @@ struct ShiftedSearch {
 
 /// A central rectangle proved to contain the whole regular closed loop.
 /// Other layouts stay with the generic certified solver.
-[[nodiscard]] std::optional<PatchPair> LoopPair(const Atlas& a, const Atlas& b, const double tolerance)
+[[nodiscard]] std::optional<PatchPair> LoopPair(const Atlas& a, const Atlas& b,
+                                                const double tolerance)
 {
     if (!LoopLayout(a, b)) {
         return std::nullopt;
@@ -3571,9 +3572,9 @@ struct ShiftedSearch {
 /// The ordinary marching, fitting, graph checks and residual certificate
 /// remain mandatory; an inconclusive proof or trace falls back unchanged.
 [[nodiscard]] std::optional<SurfaceSurfaceIntersection> TraceProvedLoop(const PatchPair& pair,
-                                                                       const ShiftedSearch& search,
-                                                                       const Marcher& marcher,
-                                                                       const Context& ctx)
+                                                                        const ShiftedSearch& search,
+                                                                        const Marcher& marcher,
+                                                                        const Context& ctx)
 {
     const SearchSettings settings{0.0, JoinOf(ctx), &search.OnA, &search.OnB, true};
     const auto found = SearchPairs(std::vector<PatchPair>{pair}, settings, ctx.GetWorkerPool());
