@@ -344,6 +344,30 @@ void AddSeed(std::vector<Seed>& seeds, const Seed& seed, const double join)
     return {b[0] - Interval{c.X}, b[1] - Interval{c.Y}, b[2] - Interval{c.Z}};
 }
 
+/// Same interval derivative poles as DerivativeNet, reduced directly to
+/// their hull. The min/max hull is order independent; no derivative grid,
+/// temporary lines or heap allocations are needed for this proof.
+[[nodiscard]] HPoint DerivativeHull(const Net& net, const bool alongU, const Interval& width)
+{
+    const std::size_t length = LineLength(net, alongU);
+    if (length < 2) {
+        return {Interval{0.0}, Interval{0.0}, Interval{0.0}, Interval{0.0}};
+    }
+    const Interval factor = Interval{static_cast<double>(length - 1)} / width;
+    HPoint hull;
+    for (std::size_t line = 0; line < LineCount(net, alongU); ++line) {
+        for (std::size_t at = 1; at < length; ++at) {
+            const HPoint& hi = net.Poles[PoleIndex(net, alongU, line, at)];
+            const HPoint& lo = net.Poles[PoleIndex(net, alongU, line, at - 1)];
+            hull.X = Hull(hull.X, (hi.X - lo.X) * factor);
+            hull.Y = Hull(hull.Y, (hi.Y - lo.Y) * factor);
+            hull.Z = Hull(hull.Z, (hi.Z - lo.Z) * factor);
+            hull.W = Hull(hull.W, (hi.W - lo.W) * factor);
+        }
+    }
+    return hull;
+}
+
 /// A partial's enclosure by the quotient rule, (D - P dW) / W from hulls of
 /// a net's derivative D and weight W and the box P of its points, taken
 /// about the middle of P. The hulls of D and dW are enclosed independently,
@@ -356,11 +380,11 @@ void AddSeed(std::vector<Seed>& seeds, const Seed& seed, const double join)
                                   const Bounds& extent, const Interval& weight)
 {
     if (!AllBounded(extent)) {
-        return QuotientOf(HullOf(DerivativeNet(net, alongU, width)), extent, weight);
+        return QuotientOf(DerivativeHull(net, alongU, width), extent, weight);
     }
     const Point3 c = Middle(extent);
-    return QuotientOf(HullOf(DerivativeNet(MovedNet(net, c), alongU, width)),
-                      MovedBounds(extent, c), weight);
+    const HPoint derivative = DerivativeHull(MovedNet(net, c), alongU, width);
+    return QuotientOf(derivative, MovedBounds(extent, c), weight);
 }
 
 /// HullsOf, its partials enclosed about the patch's middle (PartialAbout).
@@ -1718,17 +1742,13 @@ namespace {
     return d;
 }
 
-/// An advance direction (AdvanceDirection) in world axes, else in a frame
-/// about either patch's middle normal (WorldDirection). Boxes of the
-/// partials wrap their vectors less when the axes follow the surfaces: two
-/// patches nearly parallel, a plane a few degrees off a sphere's tangent
-/// plane near its pole, are told transverse on cells several times larger
-/// once tilted off the world axes.
-[[nodiscard]] std::optional<Vec3> Advance(const PatchPair& pair, const Hulls& a, const Hulls& b)
+/// An advance direction in a frame about either patch's middle normal
+/// (WorldDirection), after the world-axis test and the separation proof.
+/// Boxes of the partials wrap their vectors less when the axes follow the
+/// surfaces, allowing transverse cells several times larger.
+[[nodiscard]] std::optional<Vec3> AdvanceInFrame(const PatchPair& pair, const Hulls& a,
+                                                 const Hulls& b)
 {
-    if (const std::optional<Vec3> l = AdvanceDirection(a, b)) {
-        return l;
-    }
     for (const Hulls* h : {&b, &a}) {
         const std::optional<NodeFrame> f = FrameOfPatch(*h);
         if (!f) {
@@ -1784,15 +1804,22 @@ namespace {
     STEREON_PROFILE_SCOPE("SSI generic: interval and transverse settlement");
     const Hulls a = LocalHullsOf(pair.A);
     const Hulls b = LocalHullsOf(pair.B);
-    if (const std::optional<Vec3> direction = Advance(pair, a, b)) {
+    std::optional<Vec3> direction = AdvanceDirection(a, b);
+    if (!direction) {
+        // A certified separating axis is enough, even when the normal
+        // cones overlap. Avoid transforming both control nets and
+        // enclosing their partials in up to two extra frames in that case.
+        if (ApartAlongNormal(pair, a, s.Tolerance) || ApartAlongNormal(pair, b, s.Tolerance)) {
+            return Settled::Done;
+        }
+        direction = AdvanceInFrame(pair, a, b);
+    }
+    if (direction) {
         std::optional<std::vector<Seed>> seeds = SeedsOf({pair, a, b, s.Join});
         if (!seeds) {
             seeds = SeedsInFrame(pair, a, b, s.Join);
         }
         return SettleTransverse(pair, seeds, *direction, found);
-    }
-    if (ApartAlongNormal(pair, a, s.Tolerance) || ApartAlongNormal(pair, b, s.Tolerance)) {
-        return Settled::Done;
     }
     if (isolated) {
         return Settled::Deferred;

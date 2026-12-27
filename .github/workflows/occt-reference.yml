@@ -36,6 +36,7 @@ on:
       - bench/IntersectBench.cpp
       - src/surface/Certify.cpp
       - src/intersect/ElementaryPairs.cpp
+      - src/intersect/GenericSSI.cpp
       - src/intersect/OvalPcurve.hpp
       - src/intersect/Analytic.hpp
       - bench/IntersectCases.hpp
