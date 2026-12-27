@@ -1319,10 +1319,11 @@ ProvedStepWith(const ValleyTrace& t, const ValleyPoint& start, const Interval& a
 /// is proved to continue it, by the interface check every later step has
 /// with the one before it.
 [[nodiscard]] std::optional<std::vector<ValleyBox>>
-BoxesAcross(const ValleyTrace& t, const ValleyPoint& start, const ValleyBox* const before = nullptr)
+BoxesAcross(const ValleyTrace& t, const ValleyPoint& start, const ValleyBox* const before = nullptr,
+            const double stepFraction = 0.125)
 {
     const Interval range = t.Row;
-    const double longest = 0.125 * Width(range);
+    const double longest = stepFraction * Width(range);
     const double shortest = std::ldexp(Width(range), -ValleyHalvings);
     std::vector<ValleyBox> boxes;
     ValleyPoint p = start;
@@ -1778,6 +1779,396 @@ BoxesAcrossBoth(const ValleyTrace& t, const Interval& first, const Interval& sec
     return false;
 }
 
+/// Two adjacent labels of one smooth periodic cover. The translated
+/// copy has parameter q - Shift; the original copy keeps q. Only exact
+/// binary64 translations of patch bounds and crease knots are admitted.
+struct CoverWrap {
+    Atlas Chart;
+    bool AlongU;
+    double Shift;
+    double Seam;
+};
+
+[[nodiscard]] std::optional<Interval> ExactTranslated(const Interval& x, const double shift)
+{
+    const auto lo = ExactMinus(x.GetLower(), shift);
+    const auto hi = ExactMinus(x.GetUpper(), shift);
+    if (!lo || !hi || !(*lo < *hi)) {
+        return std::nullopt;
+    }
+    return Interval{*lo, *hi};
+}
+
+[[nodiscard]] bool AppendCoverCopy(CoverWrap& wrap, const Atlas& original)
+{
+    const auto& creases = wrap.AlongU ? original.CreasesU : original.CreasesV;
+    auto& copied = wrap.AlongU ? wrap.Chart.CreasesU : wrap.Chart.CreasesV;
+    for (const double k : creases) {
+        const auto translated = ExactMinus(k, wrap.Shift);
+        if (!translated) {
+            return false;
+        }
+        copied.push_back(*translated);
+    }
+    for (const Patch& p : original.Patches) {
+        const auto axis = ExactTranslated(AcrossOf(p.Parameters, wrap.AlongU), wrap.Shift);
+        if (!axis) {
+            return false;
+        }
+        const Box2 label = wrap.AlongU ? Box2{*axis, p.Parameters.Y}
+                                     : Box2{p.Parameters.X, *axis};
+        wrap.Chart.Patches.push_back(MakePatch(label, p.Poles));
+    }
+    return true;
+}
+
+/// Only one full, exactly smooth periodic direction is supported. The
+/// virtual chart is used for proofs and guesses, never for output pcurves.
+[[nodiscard]] std::optional<CoverWrap> WrappedCover(const Atlas& original, const Point2& seed)
+{
+    if (original.Searched != original.Domain || original.ClosedU == original.ClosedV) {
+        return std::nullopt;
+    }
+    const bool u = original.ClosedU;
+    if (!(u ? original.SmoothClosedU : original.SmoothClosedV)) {
+        return std::nullopt;
+    }
+    const Interval axis = AcrossOf(original.Domain, u);
+    const auto period = ExactMinus(axis.GetUpper(), axis.GetLower());
+    if (!period || !(*period > 0.0)) {
+        return std::nullopt;
+    }
+    const bool lower = (u ? seed.X : seed.Y) <= Midpoint(axis);
+    const double shift = lower ? *period : -*period;
+    const double seam = lower ? axis.GetLower() : axis.GetUpper();
+    const auto copy = ExactTranslated(axis, shift);
+    if (!copy || (lower ? copy->GetUpper() : copy->GetLower()) != seam) {
+        return std::nullopt;
+    }
+    CoverWrap wrap{original, u, shift, seam};
+    if (!AppendCoverCopy(wrap, original)) {
+        return std::nullopt;
+    }
+    const Interval whole = Hull(axis, *copy);
+    wrap.Chart.Domain = u ? Box2{whole, original.Domain.Y} : Box2{original.Domain.X, whole};
+    wrap.Chart.Searched = wrap.Chart.Domain;
+    wrap.Chart.ClosedU = false;
+    wrap.Chart.ClosedV = false;
+    wrap.Chart.SmoothClosedU = false;
+    wrap.Chart.SmoothClosedV = false;
+    return wrap;
+}
+
+/// A strict side of the seam, as proved by the endpoint root enclosure.
+[[nodiscard]] std::optional<bool> WrapSide(const CoverWrap& w, const ValleyEndpoint& end)
+{
+    const Interval& q = end.Root[w.AlongU ? 1 : 2];
+    if (q.GetUpper() < w.Seam) {
+        return true;
+    }
+    if (q.GetLower() > w.Seam) {
+        return false;
+    }
+    return std::nullopt;
+}
+
+[[nodiscard]] double OriginalShift(const CoverWrap& w, const bool lower)
+{
+    return lower == (w.Shift > 0.0) ? w.Shift : 0.0;
+}
+
+[[nodiscard]] Interval CoverSideOf(const CoverWrap& w, const Box2& box, const bool lower)
+{
+    const Interval whole = AcrossOf(w.Chart.Domain, w.AlongU);
+    const Interval side = lower ? Interval{whole.GetLower(), w.Seam}
+                                : Interval{w.Seam, whole.GetUpper()};
+    return Intersection(AcrossOf(box, w.AlongU), side);
+}
+
+/// Map a settled subregion exactly, not by rounding its bounds outward.
+[[nodiscard]] std::optional<Box2> OriginalCoverBox(const CoverWrap& w, const Box2& box,
+                                                   const bool lower)
+{
+    const auto axis = ExactTranslated(CoverSideOf(w, box, lower), -OriginalShift(w, lower));
+    if (!axis) {
+        return std::nullopt;
+    }
+    return w.AlongU ? Box2{*axis, box.Y} : Box2{box.X, *axis};
+}
+
+[[nodiscard]] std::optional<std::vector<Box2>> OriginalCoverRegions(const CoverWrap& w,
+                                                                    const Box2& box)
+{
+    std::vector<Box2> regions;
+    for (const bool lower : {true, false}) {
+        const Interval side = CoverSideOf(w, box, lower);
+        if (side.IsEmpty() || !(Width(side) > 0.0)) {
+            continue;
+        }
+        const auto mapped = OriginalCoverBox(w, box, lower);
+        if (!mapped) {
+            return std::nullopt;
+        }
+        regions.push_back(*mapped);
+    }
+    return regions.empty() ? std::nullopt : std::optional{std::move(regions)};
+}
+
+[[nodiscard]] NodeFrame FrameOfValleyBox(const ValleyBox& box)
+{
+    return {Exactly(box.Plane[0]), Exactly(box.Plane[1]),
+            Exactly(Cross(box.Plane[0], box.Plane[1]))};
+}
+
+/// q'(b) = (Dq)^-1 Dp (phi'(b), 1), in the continuation frame.
+/// Monotonicity of the wrapped coordinate plus opposite endpoint signs
+/// proves a unique seam crossing. Same-side endpoints cannot hide one.
+[[nodiscard]] std::optional<Interval> CoverSeamSlope(const PiecePair& pp, const NodeFrame& f,
+                                                     const ValleyBox& box, const bool acrossU,
+                                                     const bool coverU)
+{
+    const Matrix2 dp = ProjectedJacobian(f, pp.S.Over.Pu, pp.S.Over.Pv);
+    const auto inverse = InverseOf(ProjectedJacobian(f, pp.C.Over.Pu, pp.C.Over.Pv));
+    if (!inverse) {
+        return std::nullopt;
+    }
+    const std::size_t a = acrossU ? 0 : 1;
+    const std::size_t q = coverU ? 0 : 1;
+    const Interval p0 = dp[0][a] * box.AcrossSlope + dp[0][1 - a];
+    const Interval p1 = dp[1][a] * box.AcrossSlope + dp[1][1 - a];
+    return (*inverse)[q][0] * p0 + (*inverse)[q][1] * p1;
+}
+
+/// The stationary system on the seam: unknowns (source across, source
+/// along, other cover coordinate), the wrapping coordinate held fixed.
+struct CoverSeamSystem {
+    const PiecePair& Pieces;
+    const NodeFrame& Frame;
+    bool AcrossU;
+    bool CoverU;
+    double Seam;
+};
+
+[[nodiscard]] Box2 SeamSourceBox(const CoverSeamSystem& s, const IntervalsN<3>& x)
+{
+    return s.AcrossU ? Box2{x[0], x[1]} : Box2{x[1], x[0]};
+}
+
+[[nodiscard]] Box2 SeamCoverBox(const CoverSeamSystem& s, const IntervalsN<3>& x)
+{
+    return s.CoverU ? Box2{Interval{s.Seam}, x[2]} : Box2{x[2], Interval{s.Seam}};
+}
+
+[[nodiscard]] std::optional<ValleyJets> CoverSeamJets(const CoverSeamSystem& s,
+                                                     const IntervalsN<3>& x)
+{
+    const Box2 onS = SeamSourceBox(s, x);
+    const Box2 onC = SeamCoverBox(s, x);
+    const auto small = JetOverBox(s.Pieces.S, onS.X, onS.Y);
+    const auto cover = JetOverBox(s.Pieces.C, onC.X, onC.Y);
+    if (!small || !cover) {
+        return std::nullopt;
+    }
+    return ValleyJets{*small, *cover};
+}
+
+[[nodiscard]] IntervalMatrix<3> CoverSeamJacobian(const CoverSeamSystem& sys,
+                                                  const ValleyJets& jets)
+{
+    const Jet& s = jets.S;
+    const Jet& c = jets.C;
+    const Bounds& sa = sys.AcrossU ? s.Pu : s.Pv;
+    const Bounds& sb = sys.AcrossU ? s.Pv : s.Pu;
+    const Bounds& saa = sys.AcrossU ? s.Puu : s.Pvv;
+    const Bounds& ct = sys.CoverU ? c.Pv : c.Pu;
+    const NormalJet n = NormalOf(c);
+    const Bounds& nt = sys.CoverU ? n.Nv : n.Nu;
+    const NodeFrame& f = sys.Frame;
+    return {{{DotOf(f.E1, sa), DotOf(f.E1, sb), -DotOf(f.E1, ct)},
+             {DotOf(f.E2, sa), DotOf(f.E2, sb), -DotOf(f.E2, ct)},
+             {DotOf(saa, n.N), DotOf(s.Puv, n.N), DotOf(sa, nt)}}};
+}
+
+[[nodiscard]] IntervalsN<3> CoverSeamResidual(const CoverSeamSystem& s,
+                                               const std::array<double, 3>& m)
+{
+    const auto at = CoverSeamJets(s, {Interval{m[0]}, Interval{m[1]}, Interval{m[2]}});
+    if (!at) {
+        const Interval all = Interval::Everything();
+        return {all, all, all};
+    }
+    const Bounds r = MinusOf(at->S.P, at->C.P);
+    const Bounds& sa = s.AcrossU ? at->S.Pu : at->S.Pv;
+    return {DotOf(s.Frame.E1, r), DotOf(s.Frame.E2, r),
+            DotOf(sa, CrossOf(at->C.Pu, at->C.Pv))};
+}
+
+/// Existence follows independently from the proved continuous foot and
+/// its strict endpoint bracket; the interval solver narrows that unique
+/// crossing. The entire resulting corridor must meet the original bounds.
+[[nodiscard]] std::optional<Seed> CoverSeamRoot(const CoverSeamSystem& s, const double tolerance,
+                                                const double join)
+{
+    const IntervalsN<3> domain{AcrossOf(s.Pieces.S.Box, s.AcrossU),
+                               AcrossOf(s.Pieces.S.Box, !s.AcrossU),
+                               AcrossOf(s.Pieces.C.Box, !s.CoverU)};
+    const auto over = CoverSeamJets(s, domain);
+    if (!over) {
+        return std::nullopt;
+    }
+    const auto root = Krawczyk<3>(domain, CoverSeamJacobian(s, *over),
+                                 [&](const auto& m) { return CoverSeamResidual(s, m); });
+    if (root.Outcome != Isolation::Unique ||
+        !WithinCorridor(s.Pieces, SeamSourceBox(s, root.Box), SeamCoverBox(s, root.Box),
+                        tolerance, join)) {
+        return std::nullopt;
+    }
+    const auto m = MidpointsOf<3>(root.Box);
+    const auto at = CoverSeamJets(s, {Interval{m[0]}, Interval{m[1]}, Interval{m[2]}});
+    if (!at) {
+        return std::nullopt;
+    }
+    const Point2 cover = s.CoverU ? Point2{s.Seam, m[2]} : Point2{m[2], s.Seam};
+    return Seed{Middle(at->S.P), OnSmall(s.AcrossU, m[0], m[1]), cover};
+}
+
+/// The spatial seam seed is the same for both arcs; only its covering
+/// parameter changes. Normal marching and fitting still certify each arc.
+[[nodiscard]] Seed OriginalCoverSeed(const CoverWrap& w, Seed seed, const bool lower)
+{
+    double& q = w.AlongU ? seed.OnB.X : seed.OnB.Y;
+    q += OriginalShift(w, lower);
+    return seed;
+}
+
+[[nodiscard]] bool AppendWrappedArc(const ValleyTrace& t, const CoverWrap& w, const ValleyBox& box,
+                                    const bool lower, Seed from, Seed to, Findings& pending)
+{
+    const auto cover = OriginalCoverBox(w, box.OnC, lower);
+    from = OriginalCoverSeed(w, from, lower);
+    to = OriginalCoverSeed(w, to, lower);
+    if (!cover || !Contains(*cover, from.OnB) || !Contains(*cover, to.OnB) ||
+        !Contains(box.OnS, from.OnA) || !Contains(box.OnS, to.OnA)) {
+        return false;
+    }
+    const auto ordered = [&](const Seed& seed) { return t.SmallIsA ? seed : Swapped(seed); };
+    pending.Arcs.push_back({ordered(from), ordered(to), Vec3{},
+                            t.SmallIsA ? box.OnS : *cover, t.SmallIsA ? *cover : box.OnS,
+                            TangentChart{t.SmallIsA, t.AcrossU, box.Plane[0], box.Plane[1]}});
+    return true;
+}
+
+[[nodiscard]] bool AppendWrappedRegion(const ValleyTrace& t, const CoverWrap& w,
+                                        const ValleyBox& box, Findings& pending)
+{
+    auto cover = OriginalCoverRegions(w, box.OnC);
+    if (!cover) {
+        return false;
+    }
+    if (t.SmallIsA) {
+        pending.Regions.push_back({{box.OnS}, std::move(*cover)});
+    } else {
+        pending.Regions.push_back({std::move(*cover), {box.OnS}});
+    }
+    return true;
+}
+
+/// A proved step is either on one true chart, or split once at a certified
+/// seam root. Its complete settled region is mapped back on both sides.
+[[nodiscard]] std::optional<bool> AppendWrappedStep(const ValleyTrace& t, const CoverWrap& w,
+                                                     const ValleyBox& box, Findings& pending)
+{
+    const auto first = WrapSide(w, box.FirstRoot);
+    const auto last = WrapSide(w, box.LastRoot);
+    const auto pp = PiecesOfBoxes(t, {box.NarrowSource, box.FirstRoot.Cover});
+    if (!first || !last || !pp) {
+        return std::nullopt;
+    }
+    const NodeFrame frame = FrameOfValleyBox(box);
+    const auto slope = CoverSeamSlope(*pp, frame, box, t.AcrossU, w.AlongU);
+    if (!slope || !ExcludesZero(*slope) || !AppendWrappedRegion(t, w, box, pending)) {
+        return std::nullopt;
+    }
+    if (*first == *last) {
+        return AppendWrappedArc(t, w, box, *first, box.From, box.To, pending)
+                   ? std::optional{false}
+                   : std::nullopt;
+    }
+    const CoverSeamSystem system{*pp, frame, t.AcrossU, w.AlongU, w.Seam};
+    const auto seam = CoverSeamRoot(system, t.Tolerance, t.Join);
+    if (!seam || !AppendWrappedArc(t, w, box, *first, box.From, *seam, pending) ||
+        !AppendWrappedArc(t, w, box, *last, *seam, box.To, pending)) {
+        return std::nullopt;
+    }
+    return true;
+}
+
+/// Keep the original interface proof. In the virtual chart shared
+/// endpoints can be replaced as usual, but never across an ambiguous seam.
+[[nodiscard]] bool WrapInterfaces(const CoverWrap& w, std::vector<ValleyBox>& boxes)
+{
+    for (std::size_t k = 0; k + 1 < boxes.size(); ++k) {
+        const auto last = WrapSide(w, boxes[k].LastRoot);
+        if (!last || last != WrapSide(w, boxes[k + 1].FirstRoot)) {
+            return false;
+        }
+        boxes[k].To = boxes[k + 1].From;
+    }
+    return true;
+}
+
+[[nodiscard]] bool RecordWrapped(const ValleyTrace& t, const CoverWrap& w,
+                                  std::vector<ValleyBox> boxes, Findings& found)
+{
+    if (boxes.empty() || !WrapInterfaces(w, boxes)) {
+        return false;
+    }
+    Findings pending;
+    std::size_t crossings = 0;
+    for (const ValleyBox& box : boxes) {
+        const auto crossed = AppendWrappedStep(t, w, box, pending);
+        if (!crossed) {
+            return false;
+        }
+        crossings += *crossed ? 1 : 0;
+    }
+    if (crossings != 1) {
+        return false;
+    }
+    found.Arcs = std::move(pending.Arcs);
+    found.Regions = std::move(pending.Regions);
+    found.Tangent = std::array{t.SmallIsA, t.AcrossU};
+    return true;
+}
+
+/// First bounded wrapped-cover slice: an open source row, one exact
+/// periodic cover direction, one isolated seam crossing. No settlement
+/// until all steps, chart interfaces and both seam representatives hold.
+[[nodiscard]] bool TraceWrappedCover(const ValleyTrace& t, const ValleyPoint& at, Findings& found)
+{
+    if (!found.Arcs.empty() || !found.Regions.empty() || t.S.Of.ClosedU || t.S.Of.ClosedV ||
+        t.Row != AcrossOf(t.S.Of.Searched, !t.AcrossU)) {
+        return false;
+    }
+    const auto wrap = WrappedCover(t.C.Of, at.OnC);
+    if (!wrap) {
+        return false;
+    }
+    AtlasNets cover = NetsFor(wrap->Chart);
+    const ValleyTrace trace{t.S, cover, t.Row, t.SmallIsA, t.AcrossU, t.Tolerance, t.Join};
+    const auto start = WalkedBack(trace, at);
+    // A non-midpoint dyadic partition avoids placing the common symmetric
+    // seam exactly on a step endpoint. It changes no proof or budget.
+    auto boxes = start ? BoxesAcross(trace, *start, nullptr, 3.0 / 32.0) : std::nullopt;
+    return boxes && RecordWrapped(trace, *wrap, std::move(*boxes), found);
+}
+
+[[nodiscard]] bool TryValleyTrace(const ValleyTrace& t, const ValleyPoint& at, Findings& found)
+{
+    return TracePeriodic(t, at, found) || TraceValley(t, at, found) ||
+           TraceWrappedCover(t, at, found) || TraceTurning(t, at, found);
+}
+
 /// Where a pair's cells (S's, C's) may hold a valley within the tolerance:
 /// its point on the middle line of S's cell, in the cells, the surfaces
 /// there within the tolerance of each other and h's slope along b no more
@@ -1870,7 +2261,7 @@ PatchesHolding(const PatchPair& pair, const SearchSettings& s, const bool smallI
     if (!at) {
         return false;
     }
-    if (TracePeriodic(t, *at, found) || TraceValley(t, *at, found) || TraceTurning(t, *at, found)) {
+    if (TryValleyTrace(t, *at, found)) {
         return true;
     }
     found.FailedTraces.push_back(tried);
