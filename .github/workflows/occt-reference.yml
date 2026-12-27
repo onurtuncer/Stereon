@@ -29,6 +29,7 @@ on:
   pull_request:
     paths:
       - bench/occt/**
+      - src/intersect/BezierPatch.hpp
       - src/surface/AnalyticOval.cpp
       - src/surface/AnalyticOval.cppm
       - bench/convergence/**
@@ -36,6 +37,7 @@ on:
       - bench/IntersectBench.cpp
       - src/surface/Certify.cpp
       - src/intersect/ElementaryPairs.cpp
+      - src/intersect/GenericSSI.cpp
       - src/intersect/OvalPcurve.hpp
       - src/intersect/Analytic.hpp
       - bench/IntersectCases.hpp

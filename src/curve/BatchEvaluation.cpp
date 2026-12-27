@@ -62,8 +62,11 @@ template <std::size_t D>
                                      std::size_t& guess, const std::size_t none)
 {
     guess = SpanOf(curve, t[0], guess);
-    for (std::size_t lane = 1; lane < LaneCount; ++lane) {
-        if (SpanOf(curve, t[lane], guess) != guess) {
+    // A knot parameter may have a zero factor in the basis recurrence.
+    // Delegate that group to Eval's exact split; strictly interior lanes
+    // retain the identical, branch-free SIMD arithmetic.
+    for (std::size_t lane = 0; lane < LaneCount; ++lane) {
+        if (!(curve.Knots[guess] < t[lane] && t[lane] < curve.Knots[guess + 1])) {
             return none;
         }
     }
