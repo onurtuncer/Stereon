@@ -142,8 +142,8 @@ BSplineSurface AnnularTrough(const std::size_t phase)
 BSplineSurface AnnulusCover()
 {
     const std::vector<double> k{0.0, 0.0, 1.0, 1.0};
-    const std::vector<Point3> poles{{-3.0, -3.0, 0.0}, {-3.0, 3.0, 0.0},
-                                    {3.0, -3.0, 0.0}, {3.0, 3.0, 0.0}};
+    const std::vector<Point3> poles{
+        {-3.0, -3.0, 0.0}, {-3.0, 3.0, 0.0}, {3.0, -3.0, 0.0}, {3.0, 3.0, 0.0}};
     const auto made = Stereon::MakeBSplineSurface(1, 1, k, k, poles);
     REQUIRE(made.has_value());
     return *made;
@@ -183,9 +183,9 @@ void CheckClosedValley(const Stereon::SurfaceSurfaceIntersection& r, const Surfa
     }
     REQUIRE(std::abs(total - 2.0 * Pi) <= 8.0 * reach);
     for (const Point3& end : ends) {
-        REQUIRE(std::ranges::count_if(ends, [&](const Point3& p) {
-                    return Distance(p, end) <= reach;
-                }) == 2);
+        const auto joins = std::ranges::count_if(
+            ends, [&](const Point3& p) { return Distance(p, end) <= reach; });
+        REQUIRE(joins == 2);
     }
 }
 
