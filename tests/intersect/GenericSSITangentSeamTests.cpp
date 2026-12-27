@@ -183,8 +183,8 @@ void CheckClosedValley(const Stereon::SurfaceSurfaceIntersection& r, const Surfa
     }
     REQUIRE(std::abs(total - 2.0 * Pi) <= 8.0 * reach);
     for (const Point3& end : ends) {
-        const auto joins = std::ranges::count_if(
-            ends, [&](const Point3& p) { return Distance(p, end) <= reach; });
+        const auto meets = [&](const Point3& p) { return Distance(p, end) <= reach; };
+        const auto joins = std::ranges::count_if(ends, meets);
         REQUIRE(joins == 2);
     }
 }
