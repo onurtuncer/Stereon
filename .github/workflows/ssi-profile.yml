@@ -91,6 +91,11 @@ jobs:
             fi
             cat "$out.self.csv"
           }
+          # P0: profile the complete mixed success/refusal bump-plane row.
+          # Use the existing profiler and keep its measurements diagnostic.
+          capture_one bump-plane-aggregate nurbs/bump-plane B2.2/SSI/nurbs-bump-plane/Stereon yes
+          grep -q 'SSI generic: patch-pair search' build/ssi-profile/bump-plane-aggregate.inclusive.csv
+          grep -q 'SSI generic: fit branch' build/ssi-profile/bump-plane-aggregate.inclusive.csv
           internal=Attribution/analytic-ssi/sweep-sphere-sphere-internal/in-10tol-tol-1e-2-origin
           external=Attribution/analytic-ssi/sweep-sphere-sphere-external/in-10tol-tol-1e-2-far
           separated=Attribution/analytic-ssi/sweep-sphere-sphere-external/out-10tol-tol-1e-5-origin

@@ -7,6 +7,7 @@
 
 module;
 
+#include "Profiling.hpp"
 #include <Stereon/Core/Contracts.hpp>
 #include <Stereon/Core/Parallel.hpp>
 #include <Stereon/Core/Try.hpp>
@@ -343,6 +344,30 @@ void AddSeed(std::vector<Seed>& seeds, const Seed& seed, const double join)
     return {b[0] - Interval{c.X}, b[1] - Interval{c.Y}, b[2] - Interval{c.Z}};
 }
 
+/// Same interval derivative poles as DerivativeNet, reduced directly to
+/// their hull. The min/max hull is order independent; no derivative grid,
+/// temporary lines or heap allocations are needed for this proof.
+[[nodiscard]] HPoint DerivativeHull(const Net& net, const bool alongU, const Interval& width)
+{
+    const std::size_t length = LineLength(net, alongU);
+    if (length < 2) {
+        return {Interval{0.0}, Interval{0.0}, Interval{0.0}, Interval{0.0}};
+    }
+    const Interval factor = Interval{static_cast<double>(length - 1)} / width;
+    HPoint hull;
+    for (std::size_t line = 0; line < LineCount(net, alongU); ++line) {
+        for (std::size_t at = 1; at < length; ++at) {
+            const HPoint& hi = net.Poles[PoleIndex(net, alongU, line, at)];
+            const HPoint& lo = net.Poles[PoleIndex(net, alongU, line, at - 1)];
+            hull.X = Hull(hull.X, (hi.X - lo.X) * factor);
+            hull.Y = Hull(hull.Y, (hi.Y - lo.Y) * factor);
+            hull.Z = Hull(hull.Z, (hi.Z - lo.Z) * factor);
+            hull.W = Hull(hull.W, (hi.W - lo.W) * factor);
+        }
+    }
+    return hull;
+}
+
 /// A partial's enclosure by the quotient rule, (D - P dW) / W from hulls of
 /// a net's derivative D and weight W and the box P of its points, taken
 /// about the middle of P. The hulls of D and dW are enclosed independently,
@@ -355,11 +380,11 @@ void AddSeed(std::vector<Seed>& seeds, const Seed& seed, const double join)
                                   const Bounds& extent, const Interval& weight)
 {
     if (!AllBounded(extent)) {
-        return QuotientOf(HullOf(DerivativeNet(net, alongU, width)), extent, weight);
+        return QuotientOf(DerivativeHull(net, alongU, width), extent, weight);
     }
     const Point3 c = Middle(extent);
-    return QuotientOf(HullOf(DerivativeNet(MovedNet(net, c), alongU, width)),
-                      MovedBounds(extent, c), weight);
+    const HPoint derivative = DerivativeHull(MovedNet(net, c), alongU, width);
+    return QuotientOf(derivative, MovedBounds(extent, c), weight);
 }
 
 /// HullsOf, its partials enclosed about the patch's middle (PartialAbout).
@@ -1476,16 +1501,34 @@ struct Centred {
         {Dot(n, MiddleVec(j->Puu)), Dot(n, MiddleVec(j->Puv)), Dot(n, MiddleVec(j->Pvv))}};
 }
 
+/// Immutable derivative data of one cell, shared by the two orientations
+/// of a singular-node candidate. The same interval nets and jets are used
+/// in both orientations; only the covering frame and critical system change.
+struct CandidateJets {
+    SecondNets Nets;
+    std::optional<Jet> Over;
+};
+
+/// Build the derivative nets and their whole-cell jet once.
+[[nodiscard]] CandidateJets CandidateJetsOf(const Patch& patch)
+{
+    SecondNets nets = SecondNetsOf(patch);
+    const std::optional<Jet> over = JetOver(patch, nets);
+    return {std::move(nets), over};
+}
+
 /// Where a pair (small, cover) may hold a node: a critical point isolated,
 /// within the tolerance, its relative form indefinite. A touch or anything
 /// unsettled is not one.
-[[nodiscard]] std::optional<std::array<double, 4>> NodeCandidate(const PatchPair& pair,
-                                                                 const SearchSettings& s)
+[[nodiscard]] std::optional<std::array<double, 4>> NodeCandidateWith(const PatchPair& pair,
+                                                                     const SearchSettings& s,
+                                                                     const CandidateJets& onSmall,
+                                                                     const CandidateJets& onCover)
 {
-    const SecondNets small = SecondNetsOf(pair.A);
-    const SecondNets cover = SecondNetsOf(pair.B);
-    const std::optional<Jet> overS = JetOver(pair.A, small);
-    const std::optional<Jet> overC = JetOver(pair.B, cover);
+    const SecondNets& small = onSmall.Nets;
+    const SecondNets& cover = onCover.Nets;
+    const std::optional<Jet>& overS = onSmall.Over;
+    const std::optional<Jet>& overC = onCover.Over;
     if (!overS || !overC) {
         return std::nullopt;
     }
@@ -1510,6 +1553,13 @@ struct Centred {
         return std::nullopt;
     }
     return m;
+}
+
+/// Single-orientation callers (continued cut patches) use the same proof.
+[[nodiscard]] std::optional<std::array<double, 4>> NodeCandidate(const PatchPair& pair,
+                                                                 const SearchSettings& s)
+{
+    return NodeCandidateWith(pair, s, CandidateJetsOf(pair.A), CandidateJetsOf(pair.B));
 }
 
 /// How often the covering and the small patch are narrowed around a node
@@ -1586,9 +1636,12 @@ struct Placed {
 [[nodiscard]] bool SettleNode(const PatchPair& pair, const SearchSettings& s, Findings& found,
                               std::vector<PatchPair>& stack)
 {
+    const CandidateJets onA = CandidateJetsOf(pair.A);
+    const CandidateJets onB = CandidateJetsOf(pair.B);
     for (const bool smallIsA : {true, false}) {
         const PatchPair oriented = smallIsA ? pair : PatchPair{pair.B, pair.A};
-        const std::optional<std::array<double, 4>> m = NodeCandidate(oriented, s);
+        const std::optional<std::array<double, 4>> m =
+            NodeCandidateWith(oriented, s, smallIsA ? onA : onB, smallIsA ? onB : onA);
         if (!m) {
             continue;
         }
@@ -1635,6 +1688,7 @@ namespace {
 [[nodiscard]] Settled SettleTouch(const PatchPair& pair, const SearchSettings& s, Findings& found,
                                   std::vector<PatchPair>& stack)
 {
+    STEREON_PROFILE_SCOPE("SSI generic: singular settlement");
     if (SettleNode(pair, s, found, stack) || SettleSeamNode(pair, s, found, stack) ||
         SettleCutNode(pair, s, found, stack) || SettleCutSeamNode(pair, s, found, stack) ||
         SettleTangent(pair, s, found, stack) || SettleTouchPoint(pair, s, found, stack)) {
@@ -1718,17 +1772,13 @@ namespace {
     return d;
 }
 
-/// An advance direction (AdvanceDirection) in world axes, else in a frame
-/// about either patch's middle normal (WorldDirection). Boxes of the
-/// partials wrap their vectors less when the axes follow the surfaces: two
-/// patches nearly parallel, a plane a few degrees off a sphere's tangent
-/// plane near its pole, are told transverse on cells several times larger
-/// once tilted off the world axes.
-[[nodiscard]] std::optional<Vec3> Advance(const PatchPair& pair, const Hulls& a, const Hulls& b)
+/// An advance direction in a frame about either patch's middle normal
+/// (WorldDirection), after the world-axis test and the separation proof.
+/// Boxes of the partials wrap their vectors less when the axes follow the
+/// surfaces, allowing transverse cells several times larger.
+[[nodiscard]] std::optional<Vec3> AdvanceInFrame(const PatchPair& pair, const Hulls& a,
+                                                 const Hulls& b)
 {
-    if (const std::optional<Vec3> l = AdvanceDirection(a, b)) {
-        return l;
-    }
     for (const Hulls* h : {&b, &a}) {
         const std::optional<NodeFrame> f = FrameOfPatch(*h);
         if (!f) {
@@ -1781,17 +1831,25 @@ namespace {
 [[nodiscard]] Settled Settle(const PatchPair& pair, const SearchSettings& s, Findings& found,
                              std::vector<PatchPair>& stack, const bool isolated)
 {
+    STEREON_PROFILE_SCOPE("SSI generic: interval and transverse settlement");
     const Hulls a = LocalHullsOf(pair.A);
     const Hulls b = LocalHullsOf(pair.B);
-    if (const std::optional<Vec3> direction = Advance(pair, a, b)) {
+    std::optional<Vec3> direction = AdvanceDirection(a, b);
+    if (!direction) {
+        // A certified separating axis is enough, even when the normal
+        // cones overlap. Avoid transforming both control nets and
+        // enclosing their partials in up to two extra frames in that case.
+        if (ApartAlongNormal(pair, a, s.Tolerance) || ApartAlongNormal(pair, b, s.Tolerance)) {
+            return Settled::Done;
+        }
+        direction = AdvanceInFrame(pair, a, b);
+    }
+    if (direction) {
         std::optional<std::vector<Seed>> seeds = SeedsOf({pair, a, b, s.Join});
         if (!seeds) {
             seeds = SeedsInFrame(pair, a, b, s.Join);
         }
         return SettleTransverse(pair, seeds, *direction, found);
-    }
-    if (ApartAlongNormal(pair, a, s.Tolerance) || ApartAlongNormal(pair, b, s.Tolerance)) {
-        return Settled::Done;
     }
     if (s.TransverseOnly) {
         return Settled::Cut;
@@ -1831,6 +1889,7 @@ enum class Walk : std::uint8_t { Finished, Frontier, Deferred };
                                       const SearchSettings& s, Findings& found,
                                       std::size_t& visited, const bool isolated)
 {
+    STEREON_PROFILE_SCOPE("SSI generic: pair subdivision");
     if (ProvedApart(pair.A.Extent, pair.B.Extent, s.Tolerance)) {
         return Settled::Done;
     }
@@ -1991,6 +2050,7 @@ struct IsolatedWalk {
 [[nodiscard]] Result<Findings> SearchPairs(std::vector<PatchPair> stack, const SearchSettings& s,
                                            WorkerPool* const pool)
 {
+    STEREON_PROFILE_SCOPE("SSI generic: patch-pair search");
     Findings found;
     std::size_t visited = 0;
     STEREON_TRY_VOID(SearchStack(std::move(stack), s, pool, found, visited));
@@ -2270,6 +2330,7 @@ struct NewtonSystem {
 /// The arc's samples, its seeds at the ends, in the arc's own order.
 [[nodiscard]] Result<std::vector<Sample>> Marched(const Marcher& m, const Arc& arc)
 {
+    STEREON_PROFILE_SCOPE("SSI generic: march arc");
     const Sample first = SampleOf(arc.From, arc);
     const Sample last = SampleOf(arc.To, arc);
     std::vector<Sample> samples{first};
@@ -2571,6 +2632,7 @@ struct FittedPoles {
                                                         const Box2& domainA, const Box2& domainB,
                                                         const double join)
 {
+    STEREON_PROFILE_SCOPE("SSI generic: fit branch");
     if (samples.size() < 2) {
         return Fail(ErrorCode::IntersectionFailed,
                     "BSpline x BSpline: a branch has fewer than two distinct samples");
@@ -2773,6 +2835,7 @@ struct FittedPoles {
                                      const std::vector<Arc>& arcs, const Chain& chain,
                                      const Box2& domainA, const Box2& domainB, const Context& ctx)
 {
+    STEREON_PROFILE_SCOPE("SSI generic: march fit certify chain");
     const Marcher m = Certifying(marching);
     STEREON_TRY(const bool tangent, TangentChain(arcs, chain));
     const double declared = tangent ? m.Tolerance : 0.0;
@@ -3284,6 +3347,7 @@ struct AssembledChain {
 Assembled(const Findings& found, const Marcher& marcher, const Box2& domainA, const Box2& domainB,
           const SearchSettings& s, const Context& ctx)
 {
+    STEREON_PROFILE_SCOPE("SSI generic: assemble result");
     SurfaceSurfaceIntersection result;
     result.Points = found.Touches;
     const ArcGraph graph = GraphOf(found, s.Join);
@@ -3633,6 +3697,7 @@ using SSIResult = Result<SurfaceSurfaceIntersection>;
 SSIResult NurbsHull(const Surface& a, const Box2& domainA, const Surface& b, const Box2& domainB,
                     const double tolerance, const Context& ctx)
 {
+    STEREON_PROFILE_SCOPE("SSI generic: NURBS dispatch");
     const BSplineSurface* sa = a.Target<BSplineSurface>();
     const BSplineSurface* sb = b.Target<BSplineSurface>();
     if (sa == nullptr || sb == nullptr || !ValidNet(*sa) || !ValidNet(*sb)) {
