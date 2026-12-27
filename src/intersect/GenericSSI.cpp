@@ -1493,9 +1493,10 @@ struct CandidateJets {
 /// Where a pair (small, cover) may hold a node: a critical point isolated,
 /// within the tolerance, its relative form indefinite. A touch or anything
 /// unsettled is not one.
-[[nodiscard]] std::optional<std::array<double, 4>> NodeCandidateWith(
-    const PatchPair& pair, const SearchSettings& s, const CandidateJets& onSmall,
-    const CandidateJets& onCover)
+[[nodiscard]] std::optional<std::array<double, 4>> NodeCandidateWith(const PatchPair& pair,
+                                                                     const SearchSettings& s,
+                                                                     const CandidateJets& onSmall,
+                                                                     const CandidateJets& onCover)
 {
     const SecondNets& small = onSmall.Nets;
     const SecondNets& cover = onCover.Nets;
