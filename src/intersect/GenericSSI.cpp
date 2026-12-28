@@ -694,6 +694,9 @@ struct Atlas {
     /// proved C^1, along u and along v (TangentPieces.hpp, CreasesOf).
     std::vector<double> CreasesU{};
     std::vector<double> CreasesV{};
+    // Geometric closure alone does not imply a smooth periodic chart.
+    bool SmoothClosedU = false;
+    bool SmoothClosedV = false;
 };
 
 struct SearchSettings {
@@ -3468,7 +3471,9 @@ struct ShiftedSearch {
                  ClosesAlong(moved, false),
                  SearchedDomain(moved, domain),
                  CreasesOf(moved, true),
-                 CreasesOf(moved, false)};
+                 CreasesOf(moved, false),
+                 SmoothSeam(moved, true),
+                 SmoothSeam(moved, false)};
 }
 
 [[nodiscard]] Result<ShiftedSearch> SearchAbout(const BSplineSurface& sa, const Box2& domainA,
@@ -3599,7 +3604,8 @@ struct LoopGraph {
 /// of their world-axis interval hulls. The latter loses cancellation of
 /// correlated partials on tilted surfaces. InFrame encloses the linear map
 /// on every pole, so this is the same graph proof in tighter coordinates.
-[[nodiscard]] std::optional<LoopGraph> LoopConcavityInFrame(const PatchPair& pair, const NodeFrame& f)
+[[nodiscard]] std::optional<LoopGraph> LoopConcavityInFrame(const PatchPair& pair,
+                                                             const NodeFrame& f)
 {
     const NodeFrame axes{Exactly(Vec3{1.0, 0.0, 0.0}), Exactly(Vec3{0.0, 1.0, 0.0}),
                          Exactly(Vec3{0.0, 0.0, 1.0})};
@@ -3764,8 +3770,9 @@ ProvedLoop(const ShiftedSearch& search, const Marcher& marcher, const Context& c
 
 /// Preserve the ordinary fail-closed search. When a recognized loop
 /// candidate also failed, retain its precise refusal for diagnosis.
-[[nodiscard]] Result<Findings> SearchAfterLoop(ShiftedSearch& search, const SearchSettings& settings,
-                                               const Context& ctx, const std::string& why)
+[[nodiscard]] Result<Findings> SearchAfterLoop(ShiftedSearch& search,
+                                               const SearchSettings& settings, const Context& ctx,
+                                               const std::string& why)
 {
     auto found = SearchPairs(std::move(search.Pairs), settings, ctx.GetWorkerPool());
     if (!found && !why.empty()) {

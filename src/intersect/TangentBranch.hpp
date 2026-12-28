@@ -1695,6 +1695,52 @@ BoxesAcrossBoth(const ValleyTrace& t, const Interval& first, const Interval& sec
     return std::nullopt;
 }
 
+/// A full source period is available only across a proved smooth seam.
+/// The cover must stay in one ordinary chart for this first closed trace.
+[[nodiscard]] bool PeriodicRow(const ValleyTrace& t)
+{
+    const Atlas& s = t.S.Of;
+    const Atlas& c = t.C.Of;
+    const bool smooth = t.AcrossU ? s.SmoothClosedV : s.SmoothClosedU;
+    const Interval along = AcrossOf(s.Searched, !t.AcrossU);
+    const Interval full = AcrossOf(s.Domain, !t.AcrossU);
+    return smooth && along == full && !c.ClosedU && !c.ClosedV;
+}
+
+/// Identify the two source sections only using the exact duplicated
+/// seam rows and the smooth-seam certificate. Compare the entire root
+/// corridor in the first chart, not just the numerical endpoints.
+/// The two representatives retain their true parameters for marching.
+[[nodiscard]] bool PeriodicInterface(const ValleyTrace& t, const ValleyBox& first,
+                                     const ValleyBox& last)
+{
+    const ValleyEndpoint wrapped{first.FirstRoot.Section, last.LastRoot.Cover, last.LastRoot.Root};
+    const auto pp = PiecesOfBoxes(t, {first.OnS, first.OnC});
+    return pp && SectionCorridor(*pp, wrapped, first.FirstRoot, t.Tolerance, t.Join) &&
+           Distance(first.From.Position, last.To.Position) <= t.Join;
+}
+
+/// Trace a closed regular valley over one full source period. Every
+/// interior interface uses the original proof; closure uses the periodic
+/// corridor. No arcs or regions are committed unless the complete cycle
+/// and its closing interface have been certified. The ordinary search
+/// must still account for every pair outside the settled band.
+[[nodiscard]] bool TracePeriodic(const ValleyTrace& t, const ValleyPoint& at, Findings& found)
+{
+    if (!PeriodicRow(t) || !found.Arcs.empty() || !found.Regions.empty()) {
+        return false;
+    }
+    const Interval period = AcrossOf(t.S.Of.Searched, !t.AcrossU);
+    const ValleyTrace loop{t.S, t.C, period, t.SmallIsA, t.AcrossU, t.Tolerance, t.Join};
+    const auto start = WalkedBack(loop, at);
+    auto boxes = start ? BoxesAcross(loop, *start) : std::nullopt;
+    if (!boxes || boxes->empty() || !PeriodicInterface(loop, boxes->front(), boxes->back())) {
+        return false;
+    }
+    RecordValley(loop, std::move(*boxes), found);
+    return true;
+}
+
 /// A bounded fallback for an open valley with one direction change.
 /// No publication occurs until both legs and their interface are proved.
 /// The ordinary global search still carves their settled regions and
@@ -1824,7 +1870,7 @@ PatchesHolding(const PatchPair& pair, const SearchSettings& s, const bool smallI
     if (!at) {
         return false;
     }
-    if (TraceValley(t, *at, found) || TraceTurning(t, *at, found)) {
+    if (TracePeriodic(t, *at, found) || TraceValley(t, *at, found) || TraceTurning(t, *at, found)) {
         return true;
     }
     found.FailedTraces.push_back(tried);
