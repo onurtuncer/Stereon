@@ -1001,6 +1001,39 @@ TEST_CASE("chords of a B-spline surface certify across a knot line", "[surface][
     }
 }
 
+// The maximum-degree Bernstein net (i, j, 0) reproduces (d u, d v, 0).
+// Raising two opposite rows with opposite signs keeps the endpoints and
+// midpoint on the line. Only a bound over the span can reject that impostor.
+TEST_CASE("a maximum-degree patch needs its slope over the whole span",
+          "[surface][certify][regression]")
+{
+    constexpr int d = Stereon::BSplineMaxDegree;
+    std::vector<double> knots(d + 1, 0.0);
+    knots.insert(knots.end(), d + 1, 1.0);
+    const Curve line{Line{Point3{0.0, 0.5 * d, 0.0}, Vec3{1.0, 0.0, 0.0}}};
+    const Curve2d path{Line2d{Point2{0.0, 0.5}, Vec2{1.0 / d, 0.0}}};
+    for (const bool bent : {false, true}) {
+        CAPTURE(bent);
+        std::vector<Point3> poles;
+        for (int i = 0; i <= d; ++i) {
+            const double z = i == 1 ? 1.0 : (i == d - 1 ? -1.0 : 0.0);
+            for (int j = 0; j <= d; ++j) {
+                poles.push_back({static_cast<double>(i), static_cast<double>(j), bent ? z : 0.0});
+            }
+        }
+        const auto patch = Stereon::MakeBSplineSurface(d, d, knots, knots, poles);
+        REQUIRE(patch.has_value());
+        const auto c = CertifyDeviation(line, Surface{*patch}, path, Interval{0.0, d}, 1e-6);
+        if (bent) {
+            REQUIRE_FALSE(c.has_value());
+            CHECK(c.error().GetCode() == ErrorCode::CertificationFailed);
+        } else {
+            REQUIRE(c.has_value());
+            CHECK(c->Bound <= 1e-6);
+        }
+    }
+}
+
 TEST_CASE("a certificate on a B-spline surface refuses a curve off it", "[surface][certify]")
 {
     for (const bool rational : {false, true}) {
