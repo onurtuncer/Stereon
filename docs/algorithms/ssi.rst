@@ -249,6 +249,8 @@ entire 3D curve and its two degree-one pcurves by convexity, with a
 common knot vector. No branch is published unless all six certify.
 Exact midpoint refinements on either operand are admitted only if
 all stored pieces reconstruct the same polynomial. Other cubic
+directions, curved branches, other charts and trims are not qualified.
+
 Valley across the cover's seam (issue #384)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -312,8 +314,6 @@ cuts each cell directly from the original patches. The cell encloses the same
 surface over the same parameters, so its proofs hold unchanged, and its rounding
 does not grow with depth.
 
-directions, curved branches, other charts and trims are not qualified.
-=======
 Higher-order point and branch certificates
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
