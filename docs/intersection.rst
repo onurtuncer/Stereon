@@ -2632,11 +2632,13 @@ still ends, a trace settling finitely many regions.
 Two rational surfaces tangent along a curve answer with this: a full-turn
 rational cylinder and a patch of a sphere touching along an arc of the
 equator inside one quarter of the cylinder
-(``tests/intersect/GenericSSITangentSeamTests.cpp``). Not answered yet, and
-failing closed: the same arc across one of the cylinder's knot lines or its
-seam. The cylinder's middle weights are :math:`\sqrt{1/2}` rounded, so it is
-:math:`C^1` there only up to rounding, no box of the trace may reach across
-the line, and a trace cannot yet end on a line of the covering surface.
+(``tests/intersect/GenericSSITangentSeamTests.cpp``). The same arc across one
+of the cylinder's knot lines answers where the Cartesian one-sided
+derivatives are proved equal, and across its seam as two arcs that meet
+there, one on each side of the chart (see "Valley across the cover's seam" in
+:doc:`/algorithms/ssi`). A line across which the surface is :math:`C^1` only
+up to a rounding not proved smooth still fails closed: no box of the trace
+may reach across it.
 
 .. todo::
 
