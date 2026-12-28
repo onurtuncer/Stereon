@@ -81,3 +81,4 @@ Open questions that have to be researched before they can be decided live in [`d
 | [0063](0063-permanent-ad-release-gate.md) | Automatic differentiation compatibility as a permanent release gate | All releases from v0.2 | Accepted |
 | [0064](0064-compiler-explorer-integration.md) | Compiler Explorer integration and automated compiler-assisted performance engineering | v0.2 onward (staged) | Proposed |
 | [0065](0065-modular-arithmetic-and-exact-algebraic-certification.md) | Modular arithmetic and exact algebraic certification | 2 (experimental); 3–4 (staged) | Proposed |
+| [0066](0066-taylor-certificate-on-nurbs-surfaces.md) | The Taylor certificate on NURBS surfaces, and sample spacing for fitted branches | 2 (v0.2) | Proposed |
