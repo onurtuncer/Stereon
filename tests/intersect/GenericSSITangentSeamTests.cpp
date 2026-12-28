@@ -87,6 +87,18 @@ BSplineSurface FullCylinder(const double z0, const double z1)
     return *made;
 }
 
+/// Multiplying the upper row's weights by two reparametrizes the axial
+/// coordinate by v -> 2v/(1+v). The cylinder and its circular sections stay
+/// the same. The equator now lies at v = 1/3 instead of v = 1/2.
+BSplineSurface AxialChart()
+{
+    BSplineSurface s = FullCylinder(-0.5, 0.5);
+    for (std::size_t k = 1; k < s.Weights.size(); k += 2) {
+        s.Weights[k] *= 2.0;
+    }
+    return s;
+}
+
 /// The unit sphere between two longitudes and two latitudes, biquadratic
 /// rational, one span each way.
 BSplineSurface SpherePatch(const double lon0, const double lon1, const double lat0,
@@ -257,7 +269,16 @@ TEST_CASE("a valley across an exactly Cartesian C1 rational knot answers",
 {
     const double lon0 = Pi / 2.0 - Pi / 7.0;
     const double lon1 = Pi / 2.0 + Pi / 7.0;
-    const Surface cylinder{FullCylinder(-0.5, 0.5)};
+    BSplineSurface chart;
+    SECTION("constant transverse weights")
+    {
+        chart = FullCylinder(-0.5, 0.5);
+    }
+    SECTION("MR-04: rational axial chart")
+    {
+        chart = AxialChart();
+    }
+    const Surface cylinder{chart};
     const Surface sphere{SpherePatch(lon0, lon1, -Pi / 6.0, Pi / 6.0)};
     for (const bool swapped : {false, true}) {
         CAPTURE(swapped);
@@ -280,7 +301,16 @@ TEST_CASE("a valley through a rational cover seam gives two joined certified arc
 {
     const double lon = Pi / 7.0;
     const double reach = 4.0 * ctx.GetResolution();
-    const Surface cylinder{FullCylinder(-0.5, 0.5)};
+    BSplineSurface chart;
+    SECTION("constant transverse weights")
+    {
+        chart = FullCylinder(-0.5, 0.5);
+    }
+    SECTION("MR-04: rational axial chart")
+    {
+        chart = AxialChart();
+    }
+    const Surface cylinder{chart};
     const Surface sphere{SpherePatch(-lon, lon, -Pi / 6.0, Pi / 6.0)};
     for (const bool swapped : {false, true}) {
         CAPTURE(swapped);
