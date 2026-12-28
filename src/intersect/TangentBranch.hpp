@@ -1789,6 +1789,8 @@ struct CoverWrap {
     double Seam;
 };
 
+/// [lo - shift, hi - shift] when both ends are exact in binary64, else
+/// nothing: a rounded end would move a patch bound off its own pole net.
 [[nodiscard]] std::optional<Interval> ExactTranslated(const Interval& x, const double shift)
 {
     const auto lo = ExactMinus(x.GetLower(), shift);
@@ -1799,6 +1801,9 @@ struct CoverWrap {
     return Interval{*lo, *hi};
 }
 
+/// Append the copy of the original chart translated by one period: its
+/// crease knots, then its patches under translated labels. The pole nets are
+/// unchanged. False when any bound or knot does not translate exactly.
 [[nodiscard]] bool AppendCoverCopy(CoverWrap& wrap, const Atlas& original)
 {
     const auto& creases = wrap.AlongU ? original.CreasesU : original.CreasesV;
@@ -1842,6 +1847,13 @@ void ExtendCoverChart(CoverWrap& wrap, const Interval& axis)
     a.SmoothClosedV = false;
 }
 
+/// The period of the closed axis, exact in binary64 and positive.
+[[nodiscard]] std::optional<double> ExactPeriod(const Interval& axis)
+{
+    const auto period = ExactMinus(axis.GetUpper(), axis.GetLower());
+    return period && *period > 0.0 ? std::optional{*period} : std::nullopt;
+}
+
 /// The virtual chart is used for proofs and guesses, never for output
 /// pcurves. Choose the adjacent period nearest the initial foot.
 [[nodiscard]] std::optional<CoverWrap> WrappedCover(const Atlas& original, const Point2& seed)
@@ -1851,8 +1863,8 @@ void ExtendCoverChart(CoverWrap& wrap, const Interval& axis)
     }
     const bool u = original.ClosedU;
     const Interval axis = AcrossOf(original.Domain, u);
-    const auto period = ExactMinus(axis.GetUpper(), axis.GetLower());
-    if (!period || !(*period > 0.0)) {
+    const auto period = ExactPeriod(axis);
+    if (!period) {
         return std::nullopt;
     }
     const bool lower = (u ? seed.X : seed.Y) <= Midpoint(axis);
@@ -1883,11 +1895,16 @@ void ExtendCoverChart(CoverWrap& wrap, const Interval& axis)
     return std::nullopt;
 }
 
+/// What to add to a wrapped cover coordinate on the given side of the seam
+/// to return to the original chart: the shift on the translated copy's side,
+/// zero on the original's.
 [[nodiscard]] double OriginalShift(const CoverWrap& w, const bool lower)
 {
     return lower == (w.Shift > 0.0) ? w.Shift : 0.0;
 }
 
+/// The part of a wrapped cover box on one side of the seam, along the
+/// wrapped direction; empty when the box lies wholly on the other side.
 [[nodiscard]] Interval CoverSideOf(const CoverWrap& w, const Box2& box, const bool lower)
 {
     const Interval whole = AcrossOf(w.Chart.Domain, w.AlongU);
@@ -1907,6 +1924,9 @@ void ExtendCoverChart(CoverWrap& wrap, const Interval& axis)
     return w.AlongU ? Box2{*axis, box.Y} : Box2{box.X, *axis};
 }
 
+/// A wrapped cover box as one or two boxes of the original chart, split at
+/// the seam. A side of zero width adds no region. Nothing when a bound does
+/// not map back exactly.
 [[nodiscard]] std::optional<std::vector<Box2>> OriginalCoverRegions(const CoverWrap& w,
                                                                     const Box2& box)
 {
@@ -1925,6 +1945,8 @@ void ExtendCoverChart(CoverWrap& wrap, const Interval& axis)
     return regions.empty() ? std::nullopt : std::optional{std::move(regions)};
 }
 
+/// The frame a valley step was proved in: its stored tangent plane's two
+/// axes and their cross product, each enclosed.
 [[nodiscard]] NodeFrame FrameOfValleyBox(const ValleyBox& box)
 {
     return {Exactly(box.Plane[0]), Exactly(box.Plane[1]),
@@ -1960,16 +1982,21 @@ struct CoverSeamSystem {
     double Seam;
 };
 
+/// The source chart's box of an unknown box (across, along, cover).
 [[nodiscard]] Box2 SeamSourceBox(const CoverSeamSystem& s, const IntervalsN<3>& x)
 {
     return s.AcrossU ? Box2{x[0], x[1]} : Box2{x[1], x[0]};
 }
 
+/// The cover chart's box of an unknown box, degenerate at the seam along the
+/// wrapping direction.
 [[nodiscard]] Box2 SeamCoverBox(const CoverSeamSystem& s, const IntervalsN<3>& x)
 {
     return s.CoverU ? Box2{Interval{s.Seam}, x[2]} : Box2{x[2], Interval{s.Seam}};
 }
 
+/// Jets of both surfaces over an unknown box of the seam system, the
+/// wrapping coordinate held at the seam.
 [[nodiscard]] std::optional<ValleyJets> CoverSeamJets(const CoverSeamSystem& s,
                                                       const IntervalsN<3>& x)
 {
@@ -1983,6 +2010,9 @@ struct CoverSeamSystem {
     return ValleyJets{*small, *cover};
 }
 
+/// The seam system's derivative over the given jets. Rows: the two
+/// projected coordinates of S - C, then S's across partial against C's
+/// normal; columns: source across, source along, other cover coordinate.
 [[nodiscard]] IntervalMatrix<3> CoverSeamJacobian(const CoverSeamSystem& sys,
                                                   const ValleyJets& jets)
 {
@@ -2000,6 +2030,9 @@ struct CoverSeamSystem {
              {DotOf(saa, n.N), DotOf(s.Puv, n.N), DotOf(sa, nt)}}};
 }
 
+/// The seam system at a point: the projected gap of S and C, and S's across
+/// partial against C's normal, which vanishes on the valley. Unbounded when
+/// the jets cannot be enclosed, so that no root is proved there.
 [[nodiscard]] IntervalsN<3> CoverSeamResidual(const CoverSeamSystem& s,
                                               const std::array<double, 3>& m)
 {
@@ -2025,9 +2058,8 @@ struct CoverSeamSystem {
     // Use the hulls of the clipped jets rather than interval evaluation
     // over a whole parameter box, which loses Bernstein cancellation.
     const ValleyJets over{s.Pieces.S.Over, s.Pieces.C.Over};
-    const auto root =
-        Krawczyk<3>(domain, CoverSeamJacobian(s, over),
-                    [&](const auto& m) { return CoverSeamResidual(s, m); });
+    const auto root = Krawczyk<3>(domain, CoverSeamJacobian(s, over),
+                                  [&](const auto& m) { return CoverSeamResidual(s, m); });
     if (root.Outcome != Isolation::Unique) {
         return std::nullopt;
     }
@@ -2054,6 +2086,9 @@ struct CoverSeamSystem {
     return seed;
 }
 
+/// Queue one arc in the original chart's parameters, on one side of the
+/// seam. False unless both ends lie in the step's source box and in its
+/// cover box mapped back to that side.
 [[nodiscard]] bool AppendWrappedArc(const ValleyTrace& t, const CoverWrap& w, const ValleyBox& box,
                                     const bool lower, Seed from, Seed to, Findings& pending)
 {
@@ -2072,6 +2107,8 @@ struct CoverSeamSystem {
     return true;
 }
 
+/// Queue the region a step settles, its cover box mapped back to the
+/// original chart on each side of the seam it reaches.
 [[nodiscard]] bool AppendWrappedRegion(const ValleyTrace& t, const CoverWrap& w,
                                        const ValleyBox& box, Findings& pending)
 {
@@ -2137,6 +2174,9 @@ struct CoverSeamSystem {
     return true;
 }
 
+/// Map every proved step back to the original chart and record the arcs and
+/// regions together, only when the whole trace crosses the seam exactly once.
+/// On false, nothing has been recorded.
 [[nodiscard]] bool RecordWrapped(const ValleyTrace& t, const CoverWrap& w,
                                  std::vector<ValleyBox> boxes, Findings& found)
 {
@@ -2183,6 +2223,9 @@ struct CoverSeamSystem {
     return boxes && RecordWrapped(trace, *wrap, std::move(*boxes), found);
 }
 
+/// The valley traces in turn: a closed source row, an open row, a cover
+/// crossed at its seam, then a turning valley. The first to prove its whole
+/// trace records it.
 [[nodiscard]] bool TryValleyTrace(const ValleyTrace& t, const ValleyPoint& at, Findings& found)
 {
     return TracePeriodic(t, at, found) || TraceValley(t, at, found) ||

@@ -181,6 +181,38 @@ identical just because their spatial samples are close. The affine-section
 primitive does not yet change the continuation direction, admit new seam
 layouts or alter the existing fail-closed exclusions.
 
+Valley across the cover's seam (issue #384)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A tangential valley can leave one end of a closed covering chart and enter at
+the other. When the ordinary trace refuses, and the cover is searched whole and
+closed smoothly in exactly one direction, lay a second copy of its patches one
+period away, on the side of the seam nearer the starting foot. Only labels
+change: patch bounds and crease knots must translate exactly in binary64, and
+the pole nets are reused. The valley's step and interface certificates then run
+unchanged on the wrapped chart.
+
+The wrapped cover coordinate :math:`q` along the valley
+:math:`a=\varphi(b)` has the enclosed slope
+
+.. math::
+
+   q'(b) = \left[(D C)^{-1} D S\,(\varphi'(b), 1)^T\right]_q ,
+
+both Jacobians projected on the step's frame. If it excludes zero, a step whose
+ends lie strictly on opposite sides of the seam crosses it once, and one whose
+ends share a side does not cross it. A Krawczyk iteration isolates the crossing
+with :math:`q` held at the seam and the remaining three parameters unknown; the
+isolated box must also pass the tolerance corridor. The arc is split there, and
+each part is returned in the original chart's parameters, so the shared space
+point has one pcurve end on each side of the seam. Settled regions are mapped
+back by exact translation.
+
+Exactly one crossing is admitted. An end whose enclosure holds the seam, a
+slope that may vanish, a second crossing or an inexact translation refuses the
+whole trace before anything is recorded. Closed source surfaces and seams that
+are :math:`C^1` only up to a rounding not certified as smooth are not covered.
+
 When the parametric–implicit trace of a spline against an analytic surface refuses at a tangency, the analytic surface is written as an interval rational Bézier chart and handed to the same search. Angular directions use exact rational quadratic arcs and lengths are normalised to the unit interval over the spline's box. The search marches against a nominal chart, but every published branch and touch is certified against the true analytic surface. Pcurves are mapped back to analytic parameters, and a piece that straddles the analytic seam refuses. Closed charts are retried from two other starting angles before the pair fails closed.
 
 For a quadratic Bézier strip linear along its rulings, the two spans incident
