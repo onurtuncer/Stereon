@@ -19,6 +19,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <numbers>
 #include <string>
@@ -1626,4 +1627,191 @@ TEST_CASE("rational multi-span curves certify using homogeneous derivative jets"
     const auto wrong = CertifyDeviation(curve, xy, Curve2d{moved}, range, 1e-6);
     REQUIRE_FALSE(wrong.has_value());
     CHECK(wrong.error().GetCode() == ErrorCode::CertificationFailed);
+}
+
+namespace {
+
+/// A clamped tensor-product surface over [0, 1]^2 of one degree each way,
+/// its inner knots given along u, poles z = height(i, j) over their Greville
+/// abscissae, so that x = u and y = v.
+Stereon::BSplineSurface GraphOver(const int degree, const std::vector<double>& innerU,
+                                  const std::function<double(double, double)>& height,
+                                  const std::function<double(double, double)>& weight = {})
+{
+    const auto clamped = [&](const std::vector<double>& inner) {
+        std::vector<double> knots(static_cast<std::size_t>(degree) + 1, 0.0);
+        knots.insert(knots.end(), inner.begin(), inner.end());
+        knots.insert(knots.end(), static_cast<std::size_t>(degree) + 1, 1.0);
+        return knots;
+    };
+    const auto greville = [&](const std::vector<double>& knots) {
+        std::vector<double> at;
+        for (std::size_t i = 0; i + static_cast<std::size_t>(degree) + 1 < knots.size(); ++i) {
+            double sum = 0.0;
+            for (int k = 1; k <= degree; ++k) {
+                sum += knots[i + static_cast<std::size_t>(k)];
+            }
+            at.push_back(sum / degree);
+        }
+        return at;
+    };
+    const std::vector<double> knotsU = clamped(innerU);
+    const std::vector<double> knotsV = clamped({});
+    std::vector<Point3> poles;
+    std::vector<double> weights;
+    for (const double u : greville(knotsU)) {
+        for (const double v : greville(knotsV)) {
+            poles.push_back({u, v, height(u, v)});
+            if (weight) {
+                weights.push_back(weight(u, v));
+            }
+        }
+    }
+    const auto made = Stereon::MakeBSplineSurface(degree, degree, knotsU, knotsV, poles, weights);
+    REQUIRE(made.has_value());
+    return *made;
+}
+
+/// A pcurve that bends in the chart, inside it with room to spare.
+Curve2d BentPcurve()
+{
+    const auto made = Stereon::MakeBSplineCurve(
+        3, {0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0},
+        std::vector<Point2>{{0.1, 0.2}, {0.4, 0.6}, {0.6, 0.3}, {0.9, 0.7}});
+    REQUIRE(made.has_value());
+    return Curve2d{*made};
+}
+
+/// S(p(t)) followed by cubic pieces that match its points and, by central
+/// differences, its slopes at equal parameters: C^1, and off it by the
+/// fourth power of a piece's width. All of it moved by `shift`.
+Curve PiecesAlong(const Surface& s, const Curve2d& p, const int pieces, const Vec3& shift = {})
+{
+    const auto at = [&](const double t) { return Eval(s, Eval(p, t)) + shift; };
+    const double h = 1.0 / pieces;
+    const auto third = [&](const double t) {
+        constexpr double e = 0x1p-17;
+        const double low = std::max(0.0, t - e);
+        const double high = std::min(1.0, t + e);
+        return (at(high) - at(low)) * (h / (3.0 * (high - low)));
+    };
+    std::vector<double> knots(4, 0.0);
+    std::vector<Point3> poles{at(0.0)};
+    for (int k = 0; k < pieces; ++k) {
+        const double t0 = k * h;
+        const double t1 = (k + 1) * h;
+        poles.push_back(at(t0) + third(t0));
+        poles.push_back(at(t1) - third(t1));
+        if (k + 1 < pieces) {
+            knots.insert(knots.end(), 2, t1);
+        }
+    }
+    poles.push_back(at(1.0));
+    knots.insert(knots.end(), 4, 1.0);
+    const auto made = Stereon::MakeBSplineCurve(3, knots, poles);
+    REQUIRE(made.has_value());
+    return Curve{*made};
+}
+
+/// The largest deviation seen at 1000 equal steps.
+double SampledDeviation(const Curve& c, const Surface& s, const Curve2d& p)
+{
+    double worst = 0.0;
+    for (int k = 0; k <= 1000; ++k) {
+        const double t = k / 1000.0;
+        worst = std::max(worst, Distance(Eval(c, t), Eval(s, Eval(p, t))));
+    }
+    return worst;
+}
+
+/// The heights of the test surfaces: smooth, and curved both ways.
+double Wave(const double u, const double v)
+{
+    return 0.3 * std::sin(3.0 * u) * std::cos(2.0 * v);
+}
+
+} // namespace
+
+/// ADR-0066: inside one knot span of the surface the Taylor form applies,
+/// so a fitted curve certifies in about one span a piece. The mean-value
+/// form alone takes many times as many, and its bound shrinks only with
+/// the square of a span.
+TEST_CASE("a fitted curve on a B-spline surface certifies in about a span a piece",
+          "[surface][certify][taylor]")
+{
+    const Curve2d p = BentPcurve();
+    for (const bool rational : {false, true}) {
+        CAPTURE(rational);
+        const auto weight = [](const double u, const double v) { return 1.0 + 0.4 * u * v; };
+        const Surface s{rational ? GraphOver(3, {}, Wave, weight) : GraphOver(3, {}, Wave)};
+        const Curve c = PiecesAlong(s, p, 64);
+        const double seen = SampledDeviation(c, s, p);
+        const double target = 1e-6;
+        REQUIRE(seen < 0.5 * target);
+        const auto proved = CertifyDeviation(c, s, p, Interval{0.0, 1.0}, target);
+        REQUIRE(proved.has_value());
+        CHECK(proved->Bound >= seen);
+        CHECK(proved->Bound <= target);
+        CHECK(proved->Spans <= 80);
+    }
+}
+
+/// The bound never falls below a deviation that is there, whatever the
+/// degree, and a curve moved by twice the target is refused.
+TEST_CASE("certificates on B-spline surfaces of degrees one to five hold their samples",
+          "[surface][certify][taylor]")
+{
+    const Curve2d p = BentPcurve();
+    for (int degree = 1; degree <= 5; ++degree) {
+        for (const bool rational : {false, true}) {
+            CAPTURE(degree, rational);
+            const auto weight = [](const double u, const double v) {
+                return 1.0 + 0.5 * std::sin(2.0 * u + v);
+            };
+            const Surface s{rational ? GraphOver(degree, {}, Wave, weight)
+                                     : GraphOver(degree, {}, Wave)};
+            for (const int pieces : {4, 16, 64}) {
+                CAPTURE(pieces);
+                const Curve c = PiecesAlong(s, p, pieces);
+                const double seen = SampledDeviation(c, s, p);
+                const double target = std::max(1.5 * seen, 1e-9);
+                const auto proved = CertifyDeviation(c, s, p, Interval{0.0, 1.0}, target);
+                REQUIRE(proved.has_value());
+                CHECK(proved->Bound >= seen * (1.0 - 1e-6));
+                CHECK(proved->Bound <= target);
+                const Curve moved = PiecesAlong(s, p, pieces, Vec3{0.0, 0.0, 4.0 * target});
+                const auto refused = CertifyDeviation(moved, s, p, Interval{0.0, 1.0}, target);
+                REQUIRE_FALSE(refused.has_value());
+                CHECK(refused.error().GetCode() == ErrorCode::CertificationFailed);
+            }
+        }
+    }
+}
+
+/// z = 0 up to the knot line u = 1/2 and a slope past it. Expanded about a
+/// midpoint on the flat side, z would be zero everywhere: a span that
+/// reaches the line must not use the Taylor form.
+TEST_CASE("a certificate never expands a B-spline surface across its knot line",
+          "[surface][certify][taylor]")
+{
+    const auto kink = [](const double u, double) { return 1e-3 * std::max(0.0, u - 0.5); };
+    const Curve flat{Line{Point3{0.0, 0.5, 0.0}, Vec3{1.0, 0.0, 0.0}}};
+    const Curve2d along{Line2d{Point2{0.0, 0.5}, Vec2{1.0, 0.0}}};
+    for (const int degree : {1, 2, 3}) {
+        CAPTURE(degree);
+        const std::vector<double> crease(static_cast<std::size_t>(degree), 0.5);
+        const Surface s{GraphOver(degree, crease, kink)};
+        const auto before = CertifyDeviation(flat, s, along, Interval{0.0, 0.5}, 1e-6);
+        REQUIRE(before.has_value());
+        // The midpoint of this range is on the flat side and its end past
+        // the line by 1e-5 in u, where z is 1e-8.
+        const auto past = CertifyDeviation(flat, s, along, Interval{0.0, 0.50001}, 1e-9);
+        REQUIRE_FALSE(past.has_value());
+        const auto barely = CertifyDeviation(flat, s, along, Interval{0.0, 0.50001}, 2e-8);
+        REQUIRE(barely.has_value());
+        CHECK(barely->Bound >= 0.99e-8);
+        const auto whole = CertifyDeviation(flat, s, along, Interval{0.0, 0.9}, 1e-6);
+        REQUIRE_FALSE(whole.has_value());
+        CHECK(whole.error().GetCode() == ErrorCode::CertificationFailed);
+    }
 }

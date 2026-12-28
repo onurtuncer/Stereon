@@ -1867,7 +1867,10 @@ accepted enclosure is the bound, with the number of spans it took. A
 B-spline's enclosures come from its poles: the hull of those active over
 the span, narrowed within one knot span by the same mean-value form from
 its derivative curves; ``Eval``'s rounded basis functions are covered by a
-margin.
+margin. Where the mean-value form misses the target, a Taylor form with its
+remainder from the fourth derivative is tried as well: always on the
+elementary surfaces, and on a B-spline surface where the span's pcurve stays
+in one knot span each way (:doc:`/algorithms/certification`, ADR-0066).
 
 The search cannot be fooled and does not run away: a span whose midpoint
 provably deviates by more than the target (the least magnitude of its

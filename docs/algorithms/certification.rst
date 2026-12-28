@@ -144,6 +144,55 @@ and on a rational quarter-cylinder patch; a rational pcurve shifted off
 the arc, refuted at the tight target and bounded above the shift at the
 loose one; and weights 0, -0.5 and NaN refused on either operand.
 
+B-spline surfaces: the Taylor form within a knot span
+-----------------------------------------------------
+
+*Problem.* On a B-spline surface the mean-value form alone bounds
+:math:`f(t) = c(t) - S(p(t))`. Its excess shrinks with the square of a span,
+so a fitted cubic took dozens of spans a piece. The Taylor form
+
+.. math::
+
+   \sum_{k \le 3} |f_k(m)|\, r^k + \sup |f_4|\, r^4, \qquad
+   f_k = f^{(k)} / k!,
+
+shrinks faster, but needs :math:`f` smooth over the span, and a B-spline
+surface may have a crease or a jump in curvature across a knot line.
+
+*Method (ADR-0066).*
+
+1. Take the mean-value form first. It needs the point and first partials
+   only, and settles a span it proves within the target.
+2. Otherwise find the knot span that holds each end of the pcurve's enclosed
+   box, along :math:`u` and along :math:`v`. If the two ends differ in either
+   direction, keep the mean-value form.
+3. Enclose the homogeneous partials :math:`A_{ij}` of :math:`A = wS` and
+   :math:`w_{ij}` of the weight for :math:`i + j \le 4`, each from its own
+   derivative net, narrowed by a mean-value form in the nets one order up.
+   A net above the degree is zero.
+4. Solve Leibniz's rule for the partials of :math:`S`, lowest order first:
+
+   .. math::
+
+      S_{ij} = \frac{1}{w} \Bigl( A_{ij} - \sum_{(a,b) \ne (0,0)}
+      \binom{i}{a} \binom{j}{b}\, w_{ab}\, S_{i-a,\,j-b} \Bigr).
+
+5. Compose them with the pcurve's series (Faà di Bruno's formula), as on the
+   elementary surfaces, and take the smaller of the two bounds.
+
+*Why it holds.* Inside one knot span :math:`A` and :math:`w` are polynomials,
+and :math:`w > 0` is proved, so :math:`S` has derivatives of every order on
+the box. Step 4 is an identity at each parameter, and interval arithmetic
+evaluated on enclosures encloses it. The range is already cut at the curve's
+and the pcurve's knots. If a knot difference is not proved positive, a net is
+missing for a reason other than its degree, and the Taylor form is not used on
+that surface at all.
+
+*Cost and behaviour.* A pcurve that crosses a knot line is bisected towards
+the crossing with the mean-value form, as before. One pass over the
+``nurbs-cylinder-cylinder`` benchmark visits about one span a curve piece in
+place of six.
+
 Experimental analytic chart proof (RS-0002)
 --------------------------------------------
 

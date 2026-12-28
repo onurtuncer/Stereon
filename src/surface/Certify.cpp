@@ -344,11 +344,13 @@ struct SurfaceJet {
 
 /// The surface: its jet at enclosed parameters, to an order. HasTaylor is
 /// false for a surface that may be less smooth than the Taylor form needs
-/// along the pcurve, a B-spline across its knot lines, whose jet holds the
-/// point and the first partials only.
+/// along the pcurve, a B-spline across its knot lines. SmoothOver then tells
+/// the parameter boxes the surface is smooth over, where its jet can be
+/// asked to any order (ADR-0066); elsewhere only to the first.
 struct SurfaceTrace {
     std::function<SurfaceJet(const IPoint2&, int)> Jet;
     bool HasTaylor = true;
+    std::function<bool(const IPoint2&)> SmoothOver = {};
 };
 
 /// The jet of a closed form at x, a parameter or a span, to the order `top`.
@@ -1073,16 +1075,36 @@ struct ActiveSpans {
     return sum;
 }
 
-/// A B-spline surface and the partial derivatives its first-order jet needs
-/// over a box. The second partials narrow the first by a mean-value form;
-/// those above the degree are absent, and zero within one knot span.
+/// A B-spline surface and its partial derivatives up to the order
+/// TaylorOrder, all of the homogeneous net. Each order is narrowed by a
+/// mean-value form in the one above it.
 struct SurfaceEnclosure {
-    TensorSpline S;
-    TensorSpline Su;
-    TensorSpline Sv;
-    std::optional<TensorSpline> Suu;
-    std::optional<TensorSpline> Suv;
-    std::optional<TensorSpline> Svv;
+    static constexpr auto Top = static_cast<std::size_t>(TaylorOrder);
+
+    /// Nets[i][j], differentiated i times along u and j times along v,
+    /// i + j <= TaylorOrder; [0][0] is the surface, and it and the two first
+    /// partials are always there. Those above the degree are absent, and
+    /// zero within one knot span.
+    std::array<std::array<std::optional<TensorSpline>, Top + 1>, Top + 1> Nets;
+    /// Whether every absent net is absent for its degree, and so zero: not
+    /// so where a knot difference was not proved positive.
+    bool Complete = true;
+
+    /// The net, or null for one that is absent or past TaylorOrder.
+    [[nodiscard]] const TensorSpline* Net(const std::size_t i, const std::size_t j) const
+    {
+        return i + j <= Top && Nets[i][j] ? &*Nets[i][j] : nullptr;
+    }
+
+    /// Whether the surface is smooth over the box: the box lies in one knot
+    /// span each way, where the homogeneous coordinates are polynomials,
+    /// and every net is known. Both ends of the box must find the same
+    /// span, so a box that reaches the next one does not qualify.
+    [[nodiscard]] bool SmoothOver(const IPoint2& uv) const
+    {
+        const ActiveSpans spans = SpansOver(*Nets[0][0], uv.X.Value, uv.Y.Value);
+        return Complete && spans.U0 == spans.U1 && spans.V0 == spans.V1;
+    }
 
     /// Meet the active poles' hull with a mean-value enclosure. The
     /// surface position is continuous across knots when both first partial
@@ -1094,7 +1116,7 @@ struct SurfaceEnclosure {
     {
         Homogeneous4 hull = PoleHull(f, u, v);
         const ActiveSpans spans = SpansOver(f, u, v);
-        if (&f != &S && (spans.U0 != spans.U1 || spans.V0 != spans.V1)) {
+        if (&f != &*Nets[0][0] && (spans.U0 != spans.U1 || spans.V0 != spans.V1)) {
             return hull;
         }
         if ((du == nullptr && f.DegreeU > 0) || (dv == nullptr && f.DegreeV > 0)) {
@@ -1121,6 +1143,72 @@ struct SurfaceEnclosure {
         return hull;
     }
 
+    /// A net over the box, narrowed by the nets one order above it; zero for
+    /// a net above the degree.
+    [[nodiscard]] Homogeneous4 OverNet(const std::size_t i, const std::size_t j, const Interval& u,
+                                       const Interval& v) const
+    {
+        const TensorSpline* net = Net(i, j);
+        return net != nullptr
+                   ? Over(*net, Net(i + 1, j), Net(i, j + 1), u, v)
+                   : Homogeneous4{Interval{0.0}, Interval{0.0}, Interval{0.0}, Interval{0.0}};
+    }
+
+    /// The jet to the order `top` over a box that SmoothOver accepts. With
+    /// A = w S, Leibniz's rule solved for the highest partial of S:
+    /// S_ij = (A_ij - sum over (a, b) != (0, 0) of
+    ///         C(i, a) C(j, b) w_ab S_(i-a)(j-b)) / w,
+    /// from the lower orders up. An identity at each parameter of the box, so
+    /// the enclosures give an enclosure. A weight not proved positive leaves
+    /// everything unbounded, as in JetAt.
+    [[nodiscard]] SurfaceJet SmoothJetAt(const IPoint2& uv, const std::size_t top) const
+    {
+        std::array<std::array<Homogeneous4, Top + 1>, Top + 1> a{};
+        for (std::size_t n = 0; n <= top; ++n) {
+            for (std::size_t i = 0; i <= n; ++i) {
+                a[i][n - i] = OverNet(i, n - i, uv.X.Value, uv.Y.Value);
+            }
+        }
+        const Homogeneous4& h = a[0][0];
+        const bool positive = h[3].GetLower() > 0.0;
+        const IntervalScalar wide{Interval::Everything()};
+        const auto over = [&](const std::size_t c) {
+            return positive ? IntervalScalar{h[c] / h[3]} : wide;
+        };
+        SurfaceJet jet{};
+        jet.Point = {over(0), over(1), over(2)};
+        for (std::size_t n = 1; n <= top; ++n) {
+            for (std::size_t i = 0; i <= n; ++i) {
+                jet.Partial[i][n - i] =
+                    positive ? QuotientPartial(a, jet, i, n - i) : IVec3{wide, wide, wide};
+            }
+        }
+        return jet;
+    }
+
+    /// One partial of the quotient, those of lower order known
+    /// (SmoothJetAt).
+    [[nodiscard]] static IVec3
+    QuotientPartial(const std::array<std::array<Homogeneous4, Top + 1>, Top + 1>& a,
+                    const SurfaceJet& jet, const std::size_t i, const std::size_t j)
+    {
+        const Homogeneous4& own = a[i][j];
+        IVec3 sum{IntervalScalar{own[0]}, IntervalScalar{own[1]}, IntervalScalar{own[2]}};
+        for (std::size_t k = 0; k <= i; ++k) {
+            for (std::size_t l = k == 0 ? 1 : 0; l <= j; ++l) {
+                const Interval& weight = a[k][l][3];
+                if (weight == Interval{0.0}) {
+                    continue;
+                }
+                const IVec3 lower = k == i && l == j ? ToVec(jet.Point) : jet.Partial[i - k][j - l];
+                const Interval factor = Interval{Binomial[i][k] * Binomial[j][l]} * weight;
+                sum = sum - lower * IntervalScalar{factor};
+            }
+        }
+        const Interval w = a[0][0][3];
+        return {sum.X / IntervalScalar{w}, sum.Y / IntervalScalar{w}, sum.Z / IntervalScalar{w}};
+    }
+
     /// The point and first partials at enclosed parameters, by the quotient
     /// rule on the homogeneous enclosures. A weight not proved positive
     /// leaves everything unbounded, which certifies nothing.
@@ -1128,7 +1216,7 @@ struct SurfaceEnclosure {
     {
         const Interval u = uv.X.Value;
         const Interval v = uv.Y.Value;
-        const Homogeneous4 h = Over(S, &Su, &Sv, u, v);
+        const Homogeneous4 h = OverNet(0, 0, u, v);
         SurfaceJet jet{};
         if (!(h[3].GetLower() > 0.0)) {
             const IntervalScalar wide{Interval::Everything()};
@@ -1148,26 +1236,44 @@ struct SurfaceEnclosure {
         // The mean-value form needs only the point at the midpoint. Its slope
         // still uses both partials over the entire parameter box.
         if (order > 0) {
-            const auto* mixed = Suv ? &*Suv : nullptr;
-            jet.Partial[1][0] = partial(Over(Su, Suu ? &*Suu : nullptr, mixed, u, v));
-            jet.Partial[0][1] = partial(Over(Sv, mixed, Svv ? &*Svv : nullptr, u, v));
+            jet.Partial[1][0] = partial(OverNet(1, 0, u, v));
+            jet.Partial[0][1] = partial(OverNet(0, 1, u, v));
         }
         return jet;
     }
 };
 
+/// Fill the nets above the first order, each from the one below it. An
+/// absent net of positive degree leaves the enclosure incomplete.
+void AddHigherNets(SurfaceEnclosure& e)
+{
+    for (std::size_t n = 2; n <= SurfaceEnclosure::Top; ++n) {
+        for (std::size_t i = 0; i <= n; ++i) {
+            const std::size_t j = n - i;
+            const bool alongU = j == 0;
+            const TensorSpline* below = alongU ? e.Net(i - 1, 0) : e.Net(i, j - 1);
+            if (below == nullptr) {
+                continue;
+            }
+            e.Nets[i][j] = PartialOf(*below, alongU, true);
+            const int degree = alongU ? below->DegreeU : below->DegreeV;
+            e.Complete = e.Complete && (e.Nets[i][j].has_value() || degree == 0);
+        }
+    }
+}
+
+/// The surface's enclosure, or nothing when a first partial cannot be
+/// enclosed.
 [[nodiscard]] std::optional<SurfaceEnclosure> EnclosureOf(const BSplineSurface& surface)
 {
-    TensorSpline s = HomogeneousOf(surface);
-    std::optional<TensorSpline> su = PartialOf(s, true);
-    std::optional<TensorSpline> sv = PartialOf(s, false);
-    if (!su || !sv) {
+    SurfaceEnclosure e;
+    e.Nets[0][0] = HomogeneousOf(surface);
+    e.Nets[1][0] = PartialOf(*e.Nets[0][0], true);
+    e.Nets[0][1] = PartialOf(*e.Nets[0][0], false);
+    if (!e.Nets[1][0] || !e.Nets[0][1]) {
         return std::nullopt;
     }
-    SurfaceEnclosure e{std::move(s), std::move(*su), std::move(*sv), {}, {}, {}};
-    e.Suu = PartialOf(e.Su, true, true);
-    e.Suv = PartialOf(e.Su, false, true);
-    e.Svv = PartialOf(e.Sv, false, true);
+    AddHigherNets(e);
     return e;
 }
 
@@ -1178,7 +1284,11 @@ struct SurfaceEnclosure {
         return std::nullopt;
     }
     const auto c = std::make_shared<const SurfaceEnclosure>(std::move(*e));
-    return SurfaceTrace{[c](const IPoint2& uv, int n) { return c->JetAt(uv, n); }, false};
+    return SurfaceTrace{[c](const IPoint2& uv, int n) {
+                            return n > 1 ? c->SmoothJetAt(uv, static_cast<std::size_t>(n))
+                                         : c->JetAt(uv, n);
+                        },
+                        false, [c](const IPoint2& uv) { return c->SmoothOver(uv); }};
 }
 
 // --- The erased operands --------------------------------------------------
@@ -1937,8 +2047,10 @@ struct SpanBounds {
 /// ellipse's fitted pcurve, just over the target at a knot span's width, and
 /// every knot span was halved; with the fourth enclosed, a knot span
 /// certifies whole. Valid where c and S(p) are four times differentiable
-/// over the span: within one polynomial piece of each B-spline, which
-/// Bisect's seeding at the knots guarantees.
+/// over the span: within one polynomial piece of each B-spline curve, which
+/// Bisect's seeding at the knots guarantees, and on a B-spline surface
+/// within one knot span each way, which SmoothOver decides. A span whose
+/// pcurve reaches another knot span has the mean-value form alone.
 [[nodiscard]] SpanBounds BoundsOver(const CurveTrace& c, const PcurveTrace& p,
                                     const SurfaceTrace& s, const Interval& span,
                                     const double target, const OvalResidualFrame* oval,
@@ -1963,17 +2075,26 @@ struct SpanBounds {
     const CurveJet<3> curveAt = Coefficients(curve.AtMidpoint);
     const CurveJet<2> pcurveAt = Coefficients(pcurve.AtMidpoint);
     const int midpointOrder = s.HasTaylor ? TaylorOrder - 1 : 0;
-    const SurfaceJet at = s.Jet(ToPoint(pcurveAt[0]), midpointOrder);
+    SurfaceJet at = s.Jet(ToPoint(pcurveAt[0]), midpointOrder);
     const IVec3 f0 = curveAt[0] - ToVec(at.Point);
     const CurveJet<3> curveOver = Coefficients(curve.Over);
     const CurveJet<2> pcurveOver = Coefficients(pcurve.Over);
-    const SurfaceJet over = s.Jet(ToPoint(pcurveOver[0]), TaylorOrder);
+    SurfaceJet over = s.Jet(ToPoint(pcurveOver[0]), s.HasTaylor ? TaylorOrder : 1);
     const IVec3 slope = curveOver[1] - (over.Partial[1][0] * pcurveOver[1].X +
                                         over.Partial[0][1] * pcurveOver[1].Y);
     SpanBounds bounds{Length(f0 + slope * IntervalScalar{offset}).GetUpper(),
                       Length(f0).GetLower()};
-    if (bounds.Upper <= target || !s.HasTaylor) {
+    if (bounds.Upper <= target) {
         return bounds;
+    }
+    if (!s.HasTaylor) {
+        // The higher partials cost more than the first, so they are asked
+        // for only here, where the mean-value form has missed the target.
+        if (!s.SmoothOver || !s.SmoothOver(ToPoint(pcurveOver[0]))) {
+            return bounds;
+        }
+        at = s.Jet(ToPoint(pcurveAt[0]), TaylorOrder - 1);
+        over = s.Jet(ToPoint(pcurveOver[0]), TaylorOrder);
     }
     const std::array<IVec3, TaylorOrder + 1> surfaceAt = Composed(at, pcurveAt, 1, order - 1);
     const IVec3 remainder = curveOver[order] - Composed(over, pcurveOver, order, order)[order];
@@ -2719,7 +2840,8 @@ std::optional<EnclosedHomogeneousJet> HomogeneousJetAt(const Surface& surface, c
     if (!e) {
         return std::nullopt;
     }
-    return EnclosedHomogeneousJet{ValueAt(e->S, u, v), ValueAt(e->Su, u, v), ValueAt(e->Sv, u, v)};
+    return EnclosedHomogeneousJet{ValueAt(*e->Nets[0][0], u, v), ValueAt(*e->Nets[1][0], u, v),
+                                  ValueAt(*e->Nets[0][1], u, v)};
 }
 
 } // namespace Detail
