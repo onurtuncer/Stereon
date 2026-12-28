@@ -1001,9 +1001,9 @@ TEST_CASE("chords of a B-spline surface certify across a knot line", "[surface][
     }
 }
 
-// The maximum-degree Bernstein net (i, j, 0) reproduces (d u, d v, 0).
-// Raising two opposite rows with opposite signs keeps the endpoints and
-// midpoint on the line. Only a bound over the span can reject that impostor.
+/// The degree-d Bernstein net (i, j, 0) reproduces (d u, d v, 0).
+/// Opposite displacements of two rows preserve the endpoints and midpoint
+/// on the line. The span enclosure must detect the deviation between them.
 TEST_CASE("a maximum-degree patch needs its slope over the whole span",
           "[surface][certify][regression]")
 {
