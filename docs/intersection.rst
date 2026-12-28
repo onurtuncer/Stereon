@@ -2530,7 +2530,7 @@ curve outside the cases above, a branch point not proved a transverse node (a
 degenerate Hessian, as where three branches cross; a node on a knot line or
 seam with a crease or a gap beyond the tolerance; a node whose gap the
 tolerance does not admit), an overlap, and a search past its budget of
-:math:`2^{14}` pairs, and :math:`2^{8}` more for each region a trace has
+:math:`2^{14}` pairs, and :math:`2^{9}` more for each region a trace has
 settled, return ``IntersectionFailed``, naming the patches, never
 a partial or an unproved empty result (``src/intersect/GenericSSI.cpp``;
 nodes in ``tests/intersect/GenericSSINodeTests.cpp``, tangencies along a
@@ -2625,9 +2625,11 @@ around them cuts those pairs into many small ones, each of which is visited:
 a valley of some two hundred and fifty regions took about a hundred thousand
 visits at a band of eight tolerances, and thirty thousand at thirty-two,
 against a budget of :math:`2^{14}`. The budget is therefore
-:math:`2^{14} + 2^{8} R` visits, :math:`R` the number of regions settled so
-far. It bounds work only; what a visit proves is unchanged, and the search
-still ends, a trace settling finitely many regions.
+:math:`2^{14} + 2^{9} R` visits, :math:`R` the number of regions settled so
+far. An axial chart of proportional weights on a rational cylinder takes the
+most measured, about 430 visits a region. The budget bounds work only; what a
+visit proves is unchanged, and the search still ends, a trace settling
+finitely many regions.
 
 Two rational surfaces tangent along a curve answer with this: a full-turn
 rational cylinder and a patch of a sphere touching along an arc of the
