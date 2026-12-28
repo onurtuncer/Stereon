@@ -202,8 +202,14 @@ constexpr std::size_t PairBudget = std::size_t{1} << 14;
 /// Newton's iterations for a point, and the depth of a chord's refinement.
 constexpr int NewtonLimit = 16;
 constexpr int RefineDepth = 26;
-/// How often a branch's chords are tightened before certification fails.
-constexpr int CertifyRetries = 5;
+/// How far past the marcher's bound a chord between samples may lie. The
+/// samples carry a cubic, which strays far less than their chords do. It
+/// only places samples: the certificate decides whether the branch holds
+/// (ADR-0066).
+constexpr double ChordSlack = 16.0;
+/// How often a branch's chords are tightened, by 4 each time, before
+/// certification fails. The first two undo ChordSlack.
+constexpr int CertifyRetries = 7;
 
 struct PatchPair {
     Patch A;
@@ -2300,8 +2306,8 @@ struct NewtonSystem {
     return std::nullopt;
 }
 
-/// Whether the chord between two samples stays within the marcher's bound
-/// of both surfaces and of the arc, at its middle. Along a tangency, of S
+/// Whether the chord between two samples stays within ChordSlack times the
+/// marcher's bound of both surfaces and of the arc, at its middle. Along a tangency, of S
 /// and of the arc only: C may lie as far as the tolerance from the valley,
 /// which the certificate bounds.
 [[nodiscard]] bool ChordHolds(const Marcher& m, const Arc& arc, const Sample& a, const Sample& b,
@@ -2313,9 +2319,10 @@ struct NewtonSystem {
     const bool onS = arc.Tangent && arc.Tangent->SmallIsA;
     const bool checkA = !arc.Tangent || onS;
     const bool checkB = !arc.Tangent || !onS;
-    return Distance(chord, mid.Position) <= m.Chord &&
-           (!checkA || Distance(chord, Eval(m.A, onA)) <= m.Chord) &&
-           (!checkB || Distance(chord, Eval(m.B, onB)) <= m.Chord);
+    const double bound = ChordSlack * m.Chord;
+    return Distance(chord, mid.Position) <= bound &&
+           (!checkA || Distance(chord, Eval(m.A, onA)) <= bound) &&
+           (!checkB || Distance(chord, Eval(m.B, onB)) <= bound);
 }
 
 /// The samples strictly between a and b, in order: the chord is halved in

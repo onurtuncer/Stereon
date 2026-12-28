@@ -2497,7 +2497,9 @@ transition. An inconclusive bound leaves the ordinary patch search in charge.
 
 Arcs join at shared seeds into branches, every free end on a boundary of the
 domains or at a node, where four branches end. Each transverse arc is marched by Newton's method on :math:`S_A = S_B` and
-:math:`L \cdot S_A = s`, halving chords until they hold. The samples are
+:math:`L \cdot S_A = s`, halving chords until they hold. A chord may stray 16
+times the marcher's bound, since the samples carry a cubic, which strays far
+less than its chords (ADR-0066). The samples are
 interpolated by cubic B-splines in space and on both surfaces, on one
 chord-length parameter and one knot vector: clamped and :math:`C^2` for an
 open branch, its ends the end samples exactly, so that a node or a boundary
@@ -2508,7 +2510,7 @@ convex hull property. The fit is a construction, not a proof: the three
 curves are certified by ``CertifyDeviation`` against both surfaces over the
 whole range (ADR-0009 section 4), within the resolution (a tangency along a
 curve within its declared tolerance), and the samples are
-tightened until they pass (``tests/intersect/GenericSSIFittedTests.cpp``
+tightened, fourfold each time and at most seven times, until they pass (``tests/intersect/GenericSSIFittedTests.cpp``
 checks every branch against Newton projections onto both surfaces and onto
 the intersection).
 
