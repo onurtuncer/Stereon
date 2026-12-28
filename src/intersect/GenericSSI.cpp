@@ -706,7 +706,9 @@ struct SearchSettings {
     /// them such a node fails closed.
     const Atlas* OnA = nullptr;
     const Atlas* OnB = nullptr;
-    // Enabled only by a global proof of a regular closed zero set.
+    /// Enabled only by a global proof of a regular closed zero set. Both
+    /// atlases then hold one patch, from which each cell is cut afresh
+    /// (RecutFromAtlas).
     bool TransverseOnly = false;
 };
 
@@ -1827,14 +1829,34 @@ namespace {
     return std::nullopt;
 }
 
+/// The pair's cells cut afresh from the single patches of a proved loop's
+/// atlases. Every cut of a subdivision widens the poles' enclosures, and
+/// deep in a search the widening exceeds what a grazing root is isolated to:
+/// at an angle theta an error e in the poles moves the root by about
+/// e / theta. A cell cut directly has a few cuts' rounding at any depth. It
+/// encloses the same surface over the same parameters, so any proof on it
+/// holds for the pair. Nothing when a cut cannot be enclosed.
+[[nodiscard]] std::optional<PatchPair> RecutFromAtlas(const PatchPair& pair,
+                                                      const SearchSettings& s)
+{
+    auto a = ClippedTo(s.OnA->Patches.front(), pair.A.Parameters);
+    auto b = ClippedTo(s.OnB->Patches.front(), pair.B.Parameters);
+    if (!a || !b) {
+        return std::nullopt;
+    }
+    return PatchPair{std::move(*a), std::move(*b)};
+}
+
 /// With `isolated`, a pair that is neither transverse nor proved apart is
 /// Deferred, not settled: SettleTouch reads the arcs and regions found so far
 /// and records regions that carve later pairs, so its answer depends on the
 /// order of the search.
-[[nodiscard]] Settled Settle(const PatchPair& pair, const SearchSettings& s, Findings& found,
+[[nodiscard]] Settled Settle(const PatchPair& given, const SearchSettings& s, Findings& found,
                              std::vector<PatchPair>& stack, const bool isolated)
 {
     STEREON_PROFILE_SCOPE("SSI generic: interval and transverse settlement");
+    const auto recut = s.TransverseOnly ? RecutFromAtlas(given, s) : std::nullopt;
+    const PatchPair& pair = recut ? *recut : given;
     const Hulls a = LocalHullsOf(pair.A);
     const Hulls b = LocalHullsOf(pair.B);
     std::optional<Vec3> direction = AdvanceDirection(a, b);
@@ -3503,8 +3525,8 @@ struct ShiftedSearch {
 /// point of S. Strict inclusion in C's parameter rectangle proves existence
 /// by the fixed-point theorem; regularity of the interval Jacobian proves
 /// injectivity. No assumed exact coplanarity of the covering patch.
-[[nodiscard]] std::optional<Box2> LoopProjection(const PatchPair& pair,
-                                                 const NodeFrame& f, const Matrix2& j)
+[[nodiscard]] std::optional<Box2> LoopProjection(const PatchPair& pair, const NodeFrame& f,
+                                                 const Matrix2& j)
 {
     const DoubleMatrix<2> middle{MidpointsOf<2>(j[0]), MidpointsOf<2>(j[1])};
     const auto y = Inverted<2>(middle);
@@ -3605,7 +3627,7 @@ struct LoopGraph {
 /// correlated partials on tilted surfaces. InFrame encloses the linear map
 /// on every pole, so this is the same graph proof in tighter coordinates.
 [[nodiscard]] std::optional<LoopGraph> LoopConcavityInFrame(const PatchPair& pair,
-                                                             const NodeFrame& f)
+                                                            const NodeFrame& f)
 {
     const NodeFrame axes{Exactly(Vec3{1.0, 0.0, 0.0}), Exactly(Vec3{0.0, 1.0, 0.0}),
                          Exactly(Vec3{0.0, 0.0, 1.0})};
@@ -3755,9 +3777,10 @@ TraceLoopCandidate(const LoopCandidate& candidate, const bool swapped, const Shi
 
 /// The symmetric guarded path, on the original operand order and in
 /// SearchAbout's exact local translation.
-[[nodiscard]] std::optional<SurfaceSurfaceIntersection>
-ProvedLoop(const ShiftedSearch& search, const Marcher& marcher, const Context& ctx,
-           std::string& why)
+[[nodiscard]] std::optional<SurfaceSurfaceIntersection> ProvedLoop(const ShiftedSearch& search,
+                                                                   const Marcher& marcher,
+                                                                   const Context& ctx,
+                                                                   std::string& why)
 {
     if (const auto pair = LoopPair(search.OnA, search.OnB, marcher.Tolerance, why)) {
         return TraceLoopCandidate(*pair, false, search, marcher, ctx, why);
