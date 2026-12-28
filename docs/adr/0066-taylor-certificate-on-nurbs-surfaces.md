@@ -1,6 +1,6 @@
 # ADR-0066: The Taylor certificate on NURBS surfaces, and sample spacing for fitted branches
 
-- **Status:** Proposed
+- **Status:** Accepted (owner, 2026-12-28)
 - **Date:** 2026-12-28
 - **Owner:** Onur Tuncer
 - **Phase:** 2 (v0.2, performance of the generic intersection)
