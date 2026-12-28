@@ -1815,8 +1815,7 @@ struct CoverWrap {
         if (!axis) {
             return false;
         }
-        const Box2 label = wrap.AlongU ? Box2{*axis, p.Parameters.Y}
-                                     : Box2{p.Parameters.X, *axis};
+        const Box2 label = wrap.AlongU ? Box2{*axis, p.Parameters.Y} : Box2{p.Parameters.X, *axis};
         wrap.Chart.Patches.push_back(MakePatch(label, p.Poles));
     }
     return true;
@@ -1892,8 +1891,8 @@ void ExtendCoverChart(CoverWrap& wrap, const Interval& axis)
 [[nodiscard]] Interval CoverSideOf(const CoverWrap& w, const Box2& box, const bool lower)
 {
     const Interval whole = AcrossOf(w.Chart.Domain, w.AlongU);
-    const Interval side = lower ? Interval{whole.GetLower(), w.Seam}
-                                : Interval{w.Seam, whole.GetUpper()};
+    const Interval side =
+        lower ? Interval{whole.GetLower(), w.Seam} : Interval{w.Seam, whole.GetUpper()};
     return Intersection(AcrossOf(box, w.AlongU), side);
 }
 
@@ -1972,7 +1971,7 @@ struct CoverSeamSystem {
 }
 
 [[nodiscard]] std::optional<ValleyJets> CoverSeamJets(const CoverSeamSystem& s,
-                                                     const IntervalsN<3>& x)
+                                                      const IntervalsN<3>& x)
 {
     const Box2 onS = SeamSourceBox(s, x);
     const Box2 onC = SeamCoverBox(s, x);
@@ -2002,7 +2001,7 @@ struct CoverSeamSystem {
 }
 
 [[nodiscard]] IntervalsN<3> CoverSeamResidual(const CoverSeamSystem& s,
-                                               const std::array<double, 3>& m)
+                                              const std::array<double, 3>& m)
 {
     const auto at = CoverSeamJets(s, {Interval{m[0]}, Interval{m[1]}, Interval{m[2]}});
     if (!at) {
@@ -2011,8 +2010,7 @@ struct CoverSeamSystem {
     }
     const Bounds r = MinusOf(at->S.P, at->C.P);
     const Bounds& sa = s.AcrossU ? at->S.Pu : at->S.Pv;
-    return {DotOf(s.Frame.E1, r), DotOf(s.Frame.E2, r),
-            DotOf(sa, CrossOf(at->C.Pu, at->C.Pv))};
+    return {DotOf(s.Frame.E1, r), DotOf(s.Frame.E2, r), DotOf(sa, CrossOf(at->C.Pu, at->C.Pv))};
 }
 
 /// Existence follows independently from the proved continuous foot and
@@ -2027,11 +2025,15 @@ struct CoverSeamSystem {
     // Use the hulls of the clipped jets rather than interval evaluation
     // over a whole parameter box, which loses Bernstein cancellation.
     const ValleyJets over{s.Pieces.S.Over, s.Pieces.C.Over};
-    const auto root = Krawczyk<3>(domain, CoverSeamJacobian(s, over),
-                                 [&](const auto& m) { return CoverSeamResidual(s, m); });
-    if (root.Outcome != Isolation::Unique ||
-        !WithinCorridor(s.Pieces, SeamSourceBox(s, root.Box), SeamCoverBox(s, root.Box),
-                        tolerance, join)) {
+    const auto root =
+        Krawczyk<3>(domain, CoverSeamJacobian(s, over),
+                    [&](const auto& m) { return CoverSeamResidual(s, m); });
+    if (root.Outcome != Isolation::Unique) {
+        return std::nullopt;
+    }
+    const Box2 source = SeamSourceBox(s, root.Box);
+    const Box2 coverBox = SeamCoverBox(s, root.Box);
+    if (!WithinCorridor(s.Pieces, source, coverBox, tolerance, join)) {
         return std::nullopt;
     }
     const auto m = MidpointsOf<3>(root.Box);
@@ -2063,14 +2065,15 @@ struct CoverSeamSystem {
         return false;
     }
     const auto ordered = [&](const Seed& seed) { return t.SmallIsA ? seed : Swapped(seed); };
-    pending.Arcs.push_back({ordered(from), ordered(to), Vec3{},
-                            t.SmallIsA ? box.OnS : *cover, t.SmallIsA ? *cover : box.OnS,
+    const Box2& onA = t.SmallIsA ? box.OnS : *cover;
+    const Box2& onB = t.SmallIsA ? *cover : box.OnS;
+    pending.Arcs.push_back({ordered(from), ordered(to), Vec3{}, onA, onB,
                             TangentChart{t.SmallIsA, t.AcrossU, box.Plane[0], box.Plane[1]}});
     return true;
 }
 
 [[nodiscard]] bool AppendWrappedRegion(const ValleyTrace& t, const CoverWrap& w,
-                                        const ValleyBox& box, Findings& pending)
+                                       const ValleyBox& box, Findings& pending)
 {
     auto cover = OriginalCoverRegions(w, box.OnC);
     if (!cover) {
@@ -2087,8 +2090,8 @@ struct CoverSeamSystem {
 /// Publish both chart representatives only after isolating the unique
 /// crossing in the wrapped proof and proving its tolerance corridor.
 [[nodiscard]] bool AppendSeamCrossing(const ValleyTrace& t, const CoverWrap& w,
-                                       const ValleyBox& box, const CoverSeamSystem& system,
-                                       const bool firstLower, Findings& pending)
+                                      const ValleyBox& box, const CoverSeamSystem& system,
+                                      const bool firstLower, Findings& pending)
 {
     const auto seam = CoverSeamRoot(system, t.Tolerance, t.Join);
     return seam && AppendWrappedArc(t, w, box, firstLower, box.From, *seam, pending) &&
@@ -2098,7 +2101,7 @@ struct CoverSeamSystem {
 /// A proved step is either on one true chart, or split once at a certified
 /// seam root. Its complete settled region is mapped back on both sides.
 [[nodiscard]] std::optional<bool> AppendWrappedStep(const ValleyTrace& t, const CoverWrap& w,
-                                                     const ValleyBox& box, Findings& pending)
+                                                    const ValleyBox& box, Findings& pending)
 {
     const auto first = WrapSide(w, box.FirstRoot);
     const auto last = WrapSide(w, box.LastRoot);
@@ -2112,13 +2115,12 @@ struct CoverSeamSystem {
         return std::nullopt;
     }
     if (*first == *last) {
-        return AppendWrappedArc(t, w, box, *first, box.From, box.To, pending)
-                   ? std::optional{false}
-                   : std::nullopt;
+        const bool added = AppendWrappedArc(t, w, box, *first, box.From, box.To, pending);
+        return added ? std::optional{false} : std::nullopt;
     }
     const CoverSeamSystem system{*pp, frame, t.AcrossU, w.AlongU, w.Seam};
-    return AppendSeamCrossing(t, w, box, system, *first, pending) ? std::optional{true}
-                                                                 : std::nullopt;
+    const bool added = AppendSeamCrossing(t, w, box, system, *first, pending);
+    return added ? std::optional{true} : std::nullopt;
 }
 
 /// Keep the original interface proof. In the virtual chart shared
@@ -2136,7 +2138,7 @@ struct CoverSeamSystem {
 }
 
 [[nodiscard]] bool RecordWrapped(const ValleyTrace& t, const CoverWrap& w,
-                                  std::vector<ValleyBox> boxes, Findings& found)
+                                 std::vector<ValleyBox> boxes, Findings& found)
 {
     if (boxes.empty() || !WrapInterfaces(w, boxes)) {
         return false;
@@ -2148,7 +2150,7 @@ struct CoverSeamSystem {
         if (!crossed) {
             return false;
         }
-        crossings += *crossed ? 1 : 0;
+        crossings += static_cast<std::size_t>(*crossed);
     }
     if (crossings != 1) {
         return false;
