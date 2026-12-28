@@ -181,6 +181,37 @@ identical just because their spatial samples are close. The affine-section
 primitive does not yet change the continuation direction, admit new seam
 layouts or alter the existing fail-closed exclusions.
 
+Small closed loop near an extremum (issue #155)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A surface that rises little more than the tolerance above a cover meets it in a
+small regular loop, which the tolerant contact proofs can neither separate nor
+settle as a point. For one curved Bézier patch :math:`S` against one bilinear
+patch :math:`C`, a global proof comes first:
+
+1. Outside a central rectangle :math:`R` of :math:`S`, Bernstein cells lie
+   below all of :math:`C` along a fixed axis by more than the tolerance.
+2. Over :math:`R` both projections along the axis are regular, and a uniform
+   Krawczyk inclusion shows :math:`C` covers the image of :math:`R`. The signed
+   height :math:`h` of :math:`S` over :math:`C` is then a function on :math:`R`.
+3. The Hessian of :math:`h` is negative definite over :math:`R`, and
+   :math:`h` is positive at the centre.
+
+The set :math:`h \ge 0` is therefore strictly convex and compact inside
+:math:`R`, and its boundary is exactly one regular simple closed curve. Only
+after this proof is the zero set searched with a zero separation tolerance and
+without the tolerant contact solver. Marching, fitting and the resolution
+certificate are unchanged, and the result must be one certified closed branch.
+If a step is inconclusive, the ordinary search runs instead.
+
+The surfaces cross on such a loop at a small angle :math:`\theta`, so an error
+:math:`e` in the poles moves a cell's edge root by about :math:`e/\theta`.
+Repeated subdivision widens the interval poles at every cut, which on a large
+tilted placement left roots that could not be isolated. This search therefore
+cuts each cell directly from the original patches. The cell encloses the same
+surface over the same parameters, so its proofs hold unchanged, and its rounding
+does not grow with depth.
+
 When the parametric–implicit trace of a spline against an analytic surface refuses at a tangency, the analytic surface is written as an interval rational Bézier chart and handed to the same search. Angular directions use exact rational quadratic arcs and lengths are normalised to the unit interval over the spline's box. The search marches against a nominal chart, but every published branch and touch is certified against the true analytic surface. Pcurves are mapped back to analytic parameters, and a piece that straddles the analytic seam refuses. Closed charts are retried from two other starting angles before the pair fails closed.
 
 For a quadratic Bézier strip linear along its rulings, the two spans incident
