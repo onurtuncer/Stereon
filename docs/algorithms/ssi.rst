@@ -524,6 +524,27 @@ charts remain outside this certificate.
 
 Method references: :cite:p:`hoffmann1989geometric,patrikalakis2002shape,krawczyk1969newton,snyder1992interval`.
 
+Proportional rational weights at a join
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+At a full-multiplicity internal knot or a duplicated clamped seam, let
+the middle row have weights :math:`w_k` and each adjacent row have
+weights :math:`r w_k` for a single positive :math:`r`. All three
+rows then use the same normalized transverse basis
+:math:`B_k=N_k w_k/\\sum_j N_j w_j`. For equal incident span width
+:math:`h` and degree :math:`p`, the quotient rule gives the derivatives
+
+.. math::
+
+   \\frac{p r}{h} \\sum_k B_k (P_{0k}-P_{-k}), \\qquad
+   \\frac{p r}{h} \\sum_k B_k (P_{+k}-P_{0k}).
+
+Equal Cartesian steps at each pole therefore suffice. Compare weight
+ratios by exact cross products of normalized binary mantissas, retaining
+the fused multiply-add residual and the exponent separately. A rounded
+ratio alone cannot establish this identity. The seam must independently
+pass the boundary closure check. No derivative jump is admitted here.
+
 Detailed treatment: :doc:`/intersection`.
 
 Implementation notes
