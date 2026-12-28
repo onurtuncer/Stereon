@@ -3498,17 +3498,18 @@ struct ShiftedSearch {
 /// point of S. Strict inclusion in C's parameter rectangle proves existence
 /// by the fixed-point theorem; regularity of the interval Jacobian proves
 /// injectivity. No assumed exact coplanarity of the covering patch.
-[[nodiscard]] bool LoopProjection(const PatchPair& pair, const NodeFrame& f, const Matrix2& j)
+[[nodiscard]] std::optional<Box2> LoopProjection(const PatchPair& pair,
+                                                 const NodeFrame& f, const Matrix2& j)
 {
     const DoubleMatrix<2> middle{MidpointsOf<2>(j[0]), MidpointsOf<2>(j[1])};
     const auto y = Inverted<2>(middle);
     if (!y || !InverseOf(j)) {
-        return false;
+        return std::nullopt;
     }
     const auto& a = *y;
     if (!ExcludesZero(Interval{a[0][0]} * Interval{a[1][1]} -
                       Interval{a[0][1]} * Interval{a[1][0]})) {
-        return false;
+        return std::nullopt;
     }
     const IntervalsN<2> box{pair.B.Parameters.X, pair.B.Parameters.Y};
     const auto m = MidpointsOf<2>(box);
@@ -3516,6 +3517,7 @@ struct ShiftedSearch {
     const IntervalsN<2> residual{DotOf(f.E1, at) - Across(pair.A.Poles.Poles, f.E1),
                                  DotOf(f.E2, at) - Across(pair.A.Poles.Poles, f.E2)};
     const auto rest = ContractionOf<2>(a, j);
+    IntervalsN<2> footprint{};
     for (std::size_t r = 0; r < 2; ++r) {
         Interval image{m[r]};
         for (std::size_t k = 0; k < 2; ++k) {
@@ -3523,10 +3525,13 @@ struct ShiftedSearch {
                     rest.Matrix[r][k] * (box[k] - Interval{m[k]});
         }
         if (!Inside(image, box[r])) {
-            return false;
+            return std::nullopt;
         }
+        // Every matching projected point lies in this image. Keep a
+        // margin for the subsequent boundary-root search.
+        footprint[r] = Intersection(Inflated(image, 0.125 * Width(image)), box[r]);
     }
-    return true;
+    return Box2{footprint[0], footprint[1]};
 }
 
 /// Candidate rectangle and its complementary Bernstein cells. The cuts
@@ -3561,9 +3566,16 @@ struct ShiftedSearch {
     return true;
 }
 
-/// Sign of the Hessian of the height difference, after proving that both
-/// projections are regular and C covers the whole source rectangle.
-[[nodiscard]] std::optional<bool> LoopConcavity(const PatchPair& pair, const NodeFrame& f)
+/// The sign of the height Hessian and an enclosure of every projected
+/// foot in the original covering chart.
+struct LoopGraph {
+    bool Negative;
+    Box2 Footprint;
+};
+
+/// Prove both projections regular, C covering the source rectangle and
+/// the signed height strictly concave (after a possible sign reversal).
+[[nodiscard]] std::optional<LoopGraph> LoopConcavity(const PatchPair& pair, const NodeFrame& f)
 {
     const auto s = JetOver(pair.A, SecondNetsOf(pair.A));
     const auto c = JetOver(pair.B, SecondNetsOf(pair.B));
@@ -3572,30 +3584,36 @@ struct ShiftedSearch {
     }
     const Matrix2 j = ProjectedJacobian(f, c->Pu, c->Pv);
     const auto inverse = InverseOf(j);
-    if (!inverse || !LoopProjection(pair, f, j)) {
+    const auto footprint = inverse ? LoopProjection(pair, f, j) : std::nullopt;
+    if (!footprint) {
         return std::nullopt;
     }
     const Matrix2 h = HeightHessianOf(f, *s, *c, *inverse);
     if (!Definite(h)) {
         return std::nullopt;
     }
-    return h[0][0].GetUpper() < 0.0;
+    return LoopGraph{h[0][0].GetUpper() < 0.0, *footprint};
 }
 
 /// Enclose the jets of the transformed homogeneous nets, not the transform
 /// of their world-axis interval hulls. The latter loses cancellation of
 /// correlated partials on tilted surfaces. InFrame encloses the linear map
 /// on every pole, so this is the same graph proof in tighter coordinates.
-[[nodiscard]] std::optional<bool> LoopConcavityInFrame(const PatchPair& pair, const NodeFrame& f)
+[[nodiscard]] std::optional<LoopGraph> LoopConcavityInFrame(const PatchPair& pair, const NodeFrame& f)
 {
     const NodeFrame axes{Exactly(Vec3{1.0, 0.0, 0.0}), Exactly(Vec3{0.0, 1.0, 0.0}),
                          Exactly(Vec3{0.0, 0.0, 1.0})};
     return LoopConcavity({InFrame(pair.A, f), InFrame(pair.B, f)}, axes);
 }
 
+struct LoopCertificate {
+    Bounds Axis;
+    Box2 Footprint;
+};
+
 /// A strictly concave signed height over the central rectangle, with
 /// both projections regular and C covering the rectangle.
-[[nodiscard]] std::optional<Bounds> LoopAxis(const PatchPair& pair)
+[[nodiscard]] std::optional<LoopCertificate> LoopAxis(const PatchPair& pair)
 {
     const auto c = JetOver(pair.B, SecondNetsOf(pair.B));
     if (!c) {
@@ -3605,17 +3623,15 @@ struct ShiftedSearch {
     if (!f || DotOf(f->N, CrossOf(f->E1, f->E2)).GetLower() <= 0.0) {
         return std::nullopt;
     }
-    auto negative = LoopConcavity(pair, *f);
-    if (!negative) {
-        negative = LoopConcavityInFrame(pair, *f);
+    auto graph = LoopConcavity(pair, *f);
+    if (!graph) {
+        graph = LoopConcavityInFrame(pair, *f);
     }
-    if (!negative) {
+    if (!graph) {
         return std::nullopt;
     }
-    if (*negative) {
-        return f->N;
-    }
-    return Bounds{-f->N[0], -f->N[1], -f->N[2]};
+    const Bounds axis = graph->Negative ? f->N : Bounds{-f->N[0], -f->N[1], -f->N[2]};
+    return LoopCertificate{axis, graph->Footprint};
 }
 
 /// Layout gate for a single curved graph against a bilinear cover.
@@ -3629,10 +3645,17 @@ struct ShiftedSearch {
     return s.CountU >= 3 && s.CountV >= 3 && c.CountU == 2 && c.CountV == 2;
 }
 
-/// A central rectangle proved to contain the whole regular closed loop.
-/// Other layouts stay with the generic certified solver.
-[[nodiscard]] std::optional<PatchPair> LoopPair(const Atlas& a, const Atlas& b,
-                                                const double tolerance)
+/// A central rectangle proved to contain the whole regular closed loop,
+/// with an enclosure of all possible feet on the covering chart.
+struct LoopCandidate {
+    PatchPair Pair;
+    Box2 Footprint;
+};
+
+/// Other layouts stay with the generic certified solver. Report the
+/// first failed proof obligation only for an eligible layout.
+[[nodiscard]] std::optional<LoopCandidate> LoopPair(const Atlas& a, const Atlas& b,
+                                                    const double tolerance, std::string& why)
 {
     if (!LoopLayout(a, b)) {
         return std::nullopt;
@@ -3642,41 +3665,51 @@ struct ShiftedSearch {
     const auto u = LoopCuts(s.Parameters.X);
     const auto v = LoopCuts(s.Parameters.Y);
     const Box2 box{Interval{u[1], u[3]}, Interval{v[1], v[3]}};
+    why = "central rectangle clipping";
     const auto small = ClippedTo(s, box);
     if (!small) {
         return std::nullopt;
     }
     const PatchPair pair{*small, c};
-    const auto axis = LoopAxis(pair);
-    if (!axis) {
+    why = "regular projection or definite height Hessian";
+    const auto proof = LoopAxis(pair);
+    if (!proof) {
         return std::nullopt;
     }
-    const Interval cover = Across(c.Poles.Poles, *axis);
+    const Interval cover = Across(c.Poles.Poles, proof->Axis);
     const Bounds centre = XyzOver(s, Interval{u[2]}, Interval{v[2]});
-    if ((DotOf(*axis, centre) - cover).GetLower() <= 0.0 ||
-        !LoopExterior(s, *axis, cover, tolerance)) {
+    why = "positive interior height";
+    if ((DotOf(proof->Axis, centre) - cover).GetLower() <= 0.0) {
         return std::nullopt;
     }
-    return pair;
+    why = "exterior height exclusion";
+    if (!LoopExterior(s, proof->Axis, cover, tolerance)) {
+        return std::nullopt;
+    }
+    return LoopCandidate{pair, proof->Footprint};
 }
 
 /// Try the nominal transverse search only after the global loop proof.
 /// The ordinary marching, fitting, graph checks and residual certificate
 /// remain mandatory; an inconclusive proof or trace falls back unchanged.
-[[nodiscard]] std::optional<SurfaceSurfaceIntersection> TraceProvedLoop(const PatchPair& pair,
-                                                                        const ShiftedSearch& search,
-                                                                        const Marcher& marcher,
-                                                                        const Context& ctx)
+[[nodiscard]] std::optional<SurfaceSurfaceIntersection>
+TraceProvedLoop(const PatchPair& pair, const ShiftedSearch& search, const Marcher& marcher,
+                const Context& ctx, std::string& why)
 {
     const SearchSettings settings{0.0, JoinOf(ctx), &search.OnA, &search.OnB, true};
     const auto found = SearchPairs(std::vector<PatchPair>{pair}, settings, ctx.GetWorkerPool());
     if (!found) {
+        why = "nominal search: " + std::string(found.error().GetMessage());
         return std::nullopt;
     }
     auto result =
         Assembled(*found, marcher, search.OnA.Searched, search.OnB.Searched, settings, ctx);
-    if (!result || result->Branches.size() != 1 || !result->Points.empty() ||
-        !result->Overlaps.empty()) {
+    if (!result) {
+        why = "march/fit/certify: " + std::string(result.error().GetMessage());
+        return std::nullopt;
+    }
+    why = "nominal trace did not produce exactly one certified closed branch";
+    if (result->Branches.size() != 1 || !result->Points.empty() || !result->Overlaps.empty()) {
         return std::nullopt;
     }
     const IntersectionBranch& loop = result->Branches.front();
@@ -3688,18 +3721,58 @@ struct ShiftedSearch {
     return std::move(*result);
 }
 
+/// Use the uniformly enclosed projection footprint to reduce the search
+/// on C, without dropping any nominal intersection. Retain the original
+/// whole-cover search as a fallback if the clipped trace is inconclusive.
+[[nodiscard]] std::optional<SurfaceSurfaceIntersection>
+TraceLoopCandidate(const LoopCandidate& candidate, const bool swapped, const ShiftedSearch& search,
+                   const Marcher& marcher, const Context& ctx, std::string& why)
+{
+    const auto ordered = [swapped](const PatchPair& p) {
+        return swapped ? PatchPair{p.B, p.A} : p;
+    };
+    if (const auto cover = ClippedTo(candidate.Pair.B, candidate.Footprint)) {
+        const PatchPair narrow{candidate.Pair.A, *cover};
+        if (auto result = TraceProvedLoop(ordered(narrow), search, marcher, ctx, why)) {
+            return result;
+        }
+    } else {
+        why = "cover footprint clipping";
+    }
+    const std::string narrowWhy = why;
+    auto result = TraceProvedLoop(ordered(candidate.Pair), search, marcher, ctx, why);
+    if (!result) {
+        why = "footprint: " + narrowWhy + "; whole cover: " + why;
+    }
+    return result;
+}
+
 /// The symmetric guarded path, on the original operand order and in
 /// SearchAbout's exact local translation.
 [[nodiscard]] std::optional<SurfaceSurfaceIntersection>
-ProvedLoop(const ShiftedSearch& search, const Marcher& marcher, const Context& ctx)
+ProvedLoop(const ShiftedSearch& search, const Marcher& marcher, const Context& ctx,
+           std::string& why)
 {
-    if (const auto pair = LoopPair(search.OnA, search.OnB, marcher.Tolerance)) {
-        return TraceProvedLoop(*pair, search, marcher, ctx);
+    if (const auto pair = LoopPair(search.OnA, search.OnB, marcher.Tolerance, why)) {
+        return TraceLoopCandidate(*pair, false, search, marcher, ctx, why);
     }
-    if (const auto pair = LoopPair(search.OnB, search.OnA, marcher.Tolerance)) {
-        return TraceProvedLoop({pair->B, pair->A}, search, marcher, ctx);
+    if (const auto pair = LoopPair(search.OnB, search.OnA, marcher.Tolerance, why)) {
+        return TraceLoopCandidate(*pair, true, search, marcher, ctx, why);
     }
     return std::nullopt;
+}
+
+/// Preserve the ordinary fail-closed search. When a recognized loop
+/// candidate also failed, retain its precise refusal for diagnosis.
+[[nodiscard]] Result<Findings> SearchAfterLoop(ShiftedSearch& search, const SearchSettings& settings,
+                                               const Context& ctx, const std::string& why)
+{
+    auto found = SearchPairs(std::move(search.Pairs), settings, ctx.GetWorkerPool());
+    if (!found && !why.empty()) {
+        return Fail(found.error().GetCode(),
+                    std::string(found.error().GetMessage()) + "; closed loop: " + why);
+    }
+    return found;
 }
 
 /// The shift that brings the B-spline's net about the origin, along each
@@ -3741,12 +3814,12 @@ SSIResult NurbsHull(const Surface& a, const Box2& domainA, const Surface& b, con
     const Surface localA{Moved(*sa, search.Shift)};
     const Surface localB{Moved(*sb, search.Shift)};
     const Marcher marcher{localA, localB, search.Shift, 0.25 * ctx.GetResolution(), tolerance};
-    if (auto loop = ProvedLoop(search, marcher, ctx)) {
+    std::string loopWhy;
+    if (auto loop = ProvedLoop(search, marcher, ctx, loopWhy)) {
         return std::move(*loop);
     }
     const SearchSettings settings{tolerance, JoinOf(ctx), &search.OnA, &search.OnB};
-    STEREON_TRY(Findings found,
-                SearchPairs(std::move(search.Pairs), settings, ctx.GetWorkerPool()));
+    STEREON_TRY(Findings found, SearchAfterLoop(search, settings, ctx, loopWhy));
     return Assembled(found, marcher, SearchedDomain(*sa, domainA), SearchedDomain(*sb, domainB),
                      settings, ctx);
 }
