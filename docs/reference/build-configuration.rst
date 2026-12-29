@@ -72,7 +72,8 @@ are compiled in. Which one to use for what is in :doc:`/building`,
        requests.
    * - ``gcc16-asan``
      - AddressSanitizer and UndefinedBehaviorSanitizer. Linux and macOS
-       only.
+       only. CI splits its tests over two jobs (``ctest -I 1,,2`` and
+       ``-I 2,,2``); the check ``Linux GCC 16 (gcc16-asan)`` needs both.
    * - ``gcc16-tsan``
      - ThreadSanitizer, with hot-path contracts off. Linux and macOS only.
    * - ``gcc16-windows``
