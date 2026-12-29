@@ -133,6 +133,20 @@ class ReleaseEvidenceTests(unittest.TestCase):
                     entry[name] = bad
                 self.assertEqual(checker._status(self.gates(), f"{key}:{name}"), "INVALID")
 
+    def test_intersection_speed_counts_work_on_other_threads(self):
+        """The gate judges a B2 row by the clock: 8 times slower in the calling thread's CPU time
+        and 32 times slower elapsed is a failure."""
+        key = "B2.2/SSI/nurbs-cylinder-cylinder"
+        run = checker._with_b2(self.run, key, 8.0, 1.0)
+        for elapsed, expected in ((8.0, "PASS"), (32.0, "FAIL")):
+            for entry in run["benchmarks"]:
+                if entry["name"].startswith(f"{key}/Stereon"):
+                    entry["real_time"] = elapsed
+            self.run = run
+            (gate,) = [g for g in self.gates() if g.gate == key]
+            self.assertEqual(gate.status, expected)
+            self.assertAlmostEqual(gate.value, 1.0 / elapsed)
+
     def test_cli_enforce_and_report_verdict_agree(self):
         run_path = self.root / "results.json"
         machine_path = self.root / "machine.txt"
