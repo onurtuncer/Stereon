@@ -1898,8 +1898,11 @@ namespace {
 /// more pieces than the fixed budget holds, though each is proved apart at
 /// once. The allowance is per region, so a search that settles nothing
 /// keeps the fixed budget, and the whole stays bounded by the proofs' own
-/// limits on their boxes.
-constexpr std::size_t RegionAllowance = std::size_t{1} << 8;
+/// limits on their boxes. A valley across a rational cylinder's knot line
+/// takes about 81 000 visits for 256 regions, and about 148 000 for 341
+/// across its seam in an axial chart of proportional weights
+/// (GenericSSITangentSeamTests.cpp).
+constexpr std::size_t RegionAllowance = std::size_t{1} << 9;
 
 /// The budget of a search with what it has settled so far: PairBudget and
 /// RegionAllowance for each settled region.

@@ -20,7 +20,8 @@ Run it with Google Benchmark's JSON output and repetitions,
         --benchmark_out=results.json --benchmark_out_format=json
 
 and this script pairs the twins and reports, per row, the median over the
-repetitions of the CPU time per item (docs/performance.rst, Method), the
+repetitions of the CPU time per item (docs/performance.rst, Method), or of
+the elapsed time per item for the intersections (B2, ELAPSED_PREFIXES), the
 speed ratio OCCT / Stereon, the largest relative deviation of any repetition
 from its median (the noise of the row), the target of docs/benchmarks.md and
 whether it is met. A ratio within 10 % of 1 is parity, unless the row has a
@@ -139,6 +140,11 @@ MIN_RATIO = {
     f"B0.3/EdgesOfVertices/{GATE_SIZE}": 5.0,
 }
 
+# Rows read as elapsed time. Google Benchmark's CPU time is the calling
+# thread's alone, and an intersection hands work to the Context's worker pool
+# (#464), so on these rows CPU time leaves out what the workers did. Both
+# libraries of a row are read the same way.
+ELAPSED_PREFIXES = ("B2.",)
 # Rows whose timed loop is not what they measure (B0.4 times the build; the
 # measure is a counter), left out of the time table.
 COUNTER_ONLY_PREFIXES = ("B0.4/",)
@@ -364,12 +370,20 @@ def split_name(name: str) -> tuple[str, str] | None:
 
 
 def per_item_ns(entry: dict, key: str) -> float:
-    """CPU time per item of one repetition, in nanoseconds: per counted item, or per iteration where the
-    row is quoted that way or nothing was counted."""
+    """Time per item of one repetition, in nanoseconds: per counted item, or per iteration where the row is
+    quoted that way or nothing was counted. CPU time, except elapsed time on the ELAPSED_PREFIXES rows."""
+    unit = TIME_UNITS_IN_NS[entry.get("time_unit", "ns")]
+    elapsed = key.startswith(ELAPSED_PREFIXES)
     items_per_second = entry.get("items_per_second")
     if items_per_second and key not in PER_ITERATION:
-        return 1e9 / float(items_per_second)
-    return float(entry["cpu_time"]) * TIME_UNITS_IN_NS[entry.get("time_unit", "ns")]
+        per_item = 1e9 / float(items_per_second)
+        if not elapsed:
+            return per_item
+        # Google Benchmark's rate is per second of CPU time. Without a CPU
+        # time the items are unknown: not a number, which the checker refuses.
+        cpu = float(entry["cpu_time"])
+        return per_item * (float(entry["real_time"]) / cpu) if cpu > 0.0 else math.nan
+    return float(entry["real_time" if elapsed else "cpu_time"]) * unit
 
 
 def read_rows(results: dict) -> list[Row]:
@@ -543,7 +557,8 @@ def render(rows: list[Row], machine: dict[str, str], title: str) -> str:
     out += [
         "## Results",
         "",
-        "Median CPU time over the repetitions, both libraries interleaved: per evaluated parameter, projected "
+        "Median CPU time over the repetitions, or elapsed time for the intersections (B2), whose work may run on "
+        "several threads; both libraries interleaved: per evaluated parameter, projected "
         "point, property or length query; per fit (B1.4), per 100 insertions and per decomposition (B1.5); "
         "per build, per query over the whole sheet or per edit (B0.3, B0.5, ADR-0004, ADR-0005); per "
         "intersected case (B2). "
@@ -708,6 +723,7 @@ def self_test() -> int:
     assert "`length_mm`: 111.80161013322777 (Stereon), 111.80161013322775 (OCCT)" in report
     assert "not like for like" in report
     _self_test_topology()
+    _self_test_elapsed()
     _self_test_dispatch()
     print("bench_report.py: self-test passed")
     return 0
@@ -754,6 +770,24 @@ def _self_test_topology() -> None:
     assert "Faces of every edge, 10⁶ faces" in report
     assert "Build the sheet" not in report  # no SheetBuild entries in this run
     assert "| B0.4 | " not in report.split("## Memory and copying")[0], "B0.4 build times stay out"
+
+
+def _self_test_elapsed() -> None:
+    """B2 rows are read as elapsed time, whatever the calling thread's CPU time says; others are not."""
+    def pair(key: str, items: int | None) -> dict:
+        """Stereon: 40 ms on the clock, 10 ms of it on the calling thread. OCCT: 8 ms on one thread."""
+        stereon = _entry(f"{key}/Stereon", 0, 10e6, items) | {"real_time": 40e6}
+        return {"benchmarks": [stereon, _entry(f"{key}/OCCT", 0, 8e6, items)]}
+    for items in (12, None):
+        per = items or 1
+        (b2,) = read_rows(pair("B2.2/SSI/nurbs-cylinder-cylinder", items))
+        assert math.isclose(b2.sides["Stereon"].median, 40e6 / per), b2
+        assert math.isclose(b2.sides["OCCT"].median, 8e6 / per), b2
+        assert math.isclose(b2.ratio, 0.2), b2
+        (b1,) = read_rows(pair("B1.1/CurveD0/cubic", items))
+        assert math.isclose(b1.sides["Stereon"].median, 10e6 / per), b1
+    idle = _entry("B2.2/SSI/nurbs-cylinder-cylinder/Stereon", 0, 10e6, 12) | {"cpu_time": 0.0}
+    assert math.isnan(per_item_ns(idle, "B2.2/SSI/nurbs-cylinder-cylinder"))
 
 
 def _self_test_dispatch() -> None:

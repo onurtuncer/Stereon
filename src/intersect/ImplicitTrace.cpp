@@ -737,14 +737,15 @@ struct SecondOrder {
 /// sharpened enclosure (Sharpened), whose sign rounding there does not
 /// decide. Farther out the direct enclosure is the narrower and the
 /// middle is f's value to its rounding, as it would be without the node.
-[[nodiscard]] double NominalValue(const Roles& r, const Point2& uv)
+[[nodiscard]] double NominalValue(const Roles& r, const Point2& uv,
+                                  const Composite<double>* evaluated = nullptr)
 {
     const Interval u{uv.X};
     const Interval v{uv.Y};
     if (NodeNear(r, u, v) != nullptr) {
         return Middle(ValueOf(r, uv));
     }
-    return NominalAt(r.Carrier, r.Implicit, uv).F;
+    return evaluated != nullptr ? evaluated->F : NominalAt(r.Carrier, r.Implicit, uv).F;
 }
 
 /// A contact proved over a box of the carrier's parameters: f is strictly
@@ -1990,14 +1991,17 @@ struct Guide {
         return Fail(ErrorCode::IntersectionFailed,
                     "Intersect: the traced curve meets a point where f's gradient vanishes");
     }
-    double s = -NominalValue(r, start) / g2;
+    // Reuse the jet that supplied the gradient, except where the node
+    // expansion supplies the value. The same rule applies at every iterate.
+    double s = -NominalValue(r, start, &c0) / g2;
     for (int k = 0; k < 8; ++k) {
-        const Composite<double> c = NominalAt(r.Carrier, r.Implicit, start + s * g);
+        const Point2 uv = start + s * g;
+        const Composite<double> c = NominalAt(r.Carrier, r.Implicit, uv);
         const double slope = c.Fu * g.X + c.Fv * g.Y;
         if (!(std::abs(slope) > 0.0)) {
             break;
         }
-        const double step = NominalValue(r, start + s * g) / slope;
+        const double step = NominalValue(r, uv, &c) / slope;
         s -= step;
         if (std::abs(step) <= 0x1p-52 * std::abs(s)) {
             break;
@@ -2186,6 +2190,9 @@ struct Samples {
                                           const BranchPoint& start)
 {
     Samples s;
+    s.Points.reserve(count + 1);
+    s.OnCarrier.reserve(count + 1);
+    s.OnImplicit.reserve(count + 1);
     BranchPoint near = start;
     for (std::size_t i = 0; i <= count; ++i) {
         const double g = g0 + (g1 - g0) * static_cast<double>(i) / static_cast<double>(count);
@@ -2323,13 +2330,13 @@ struct PieceFit {
     const double target = ctx.GetResolution();
     const Interval range{guide.Length * g0, guide.Length * g1};
     for (std::size_t count = InitialSamples;; count *= 2) {
-        STEREON_TRY(const Samples samples, SamplePiece(r, guide, g0, g1, count, start));
+        STEREON_TRY(Samples samples, SamplePiece(r, guide, g0, g1, count, start));
         STEREON_TRY_VOID(CheckSizeBox(samples));
         STEREON_TRY(std::vector<double> cuts, SampleCuts(r, guide, g0, g1, samples, target));
         if (!cuts.empty()) {
             return PieceFit{std::nullopt, std::move(cuts)};
         }
-        STEREON_TRY(IntersectionBranch branch, FitPiece(r, samples, range));
+        STEREON_TRY(IntersectionBranch branch, FitPiece(r, std::move(samples), range));
         STEREON_TRY(const double deviation,
                     MidpointDeviation(r, guide, g0, g1, branch, count, start));
         if (deviation <= target / 4.0) {

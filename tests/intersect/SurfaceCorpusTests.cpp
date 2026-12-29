@@ -416,6 +416,25 @@ TEST_CASE("nodes off a common axis answer in both orders",
     REQUIRE(count == 4);
 }
 
+/// The offset cylinder encloses the cone axis. Both nappes meet it in
+/// disjoint closed curves. Exercise the trace and its fitted pcurves at
+/// both scales, including the translated and tilted frames.
+TEST_CASE("the offset cylinder crosses both cone nappes in either order",
+          "[intersect][surface-surface][corpus][cylinder-cone]")
+{
+    const auto family = corpus / "curved-ssi" / "cylinder-cone";
+    for (const char* placement : {"origin", "far", "tilted"}) {
+        for (const char* scale : {"-x1.json", "-x100.json"}) {
+            const auto file = family / (std::string("cone-axis-inside-") + placement + scale);
+            const auto c = StereonTest::ReadJsonFile(file);
+            INFO(c["id"].AsString());
+            REQUIRE_FALSE(c["expected"].Has("may_fail_closed"));
+            CheckCase(c, false);
+            CheckCase(c, true);
+        }
+    }
+}
+
 /// The plane x = a touches the ellipsoid of semi-axes a, b and c at the end
 /// of its long axis, (a, 0, 0) in its frame, and nowhere else: x / a = 1
 /// leaves y = z = 0. The exact placements (the tilted one would round the
@@ -554,6 +573,7 @@ TEST_CASE("all tiny bump-plane loops resolve as one certified closed crossing",
         }
         const auto c = StereonTest::ReadJsonFile(file);
         INFO(c["id"].AsString());
+        REQUIRE_FALSE(c["expected"].Has("may_fail_closed"));
         const auto& input = c["inputs"];
         const auto& surfaces = input["surfaces"];
         const double tolerance = input["tolerance"].AsNumber();
@@ -717,7 +737,7 @@ TEST_CASE("every v0.2 NURBS SSI reference case resolves to its closed-form answe
             ++count;
         }
     }
-    REQUIRE(count >= 78);
+    REQUIRE(count >= 84);
 }
 
 TEST_CASE("no nurbs-ssi corpus case is answered wrongly, both ways",
