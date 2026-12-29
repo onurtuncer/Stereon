@@ -1048,8 +1048,9 @@ struct ActiveSpans {
     const auto q = static_cast<std::size_t>(s.DegreeV);
     const std::size_t su = SpanIn(s.KnotsU, s.DegreeU, s.CountU, u);
     const std::size_t sv = SpanIn(s.KnotsV, s.DegreeV, s.CountV, v);
-    std::vector<double> nu(p + 1);
-    std::vector<double> nv(q + 1);
+    // BasisFunctions fills the active prefix, including for degree-zero partials.
+    std::array<double, BSplineMaxDegree + 1> nu{};
+    std::array<double, BSplineMaxDegree + 1> nv{};
     BasisFunctions(s.KnotsU, s.DegreeU, su, std::clamp(u, s.KnotsU[p], s.KnotsU[s.CountU]), nu);
     BasisFunctions(s.KnotsV, s.DegreeV, sv, std::clamp(v, s.KnotsV[q], s.KnotsV[s.CountV]), nv);
     Homogeneous4 sum{Interval{0.0}, Interval{0.0}, Interval{0.0}, Interval{0.0}};
@@ -1123,13 +1124,11 @@ struct SurfaceEnclosure {
     /// The point and first partials at enclosed parameters, by the quotient
     /// rule on the homogeneous enclosures. A weight not proved positive
     /// leaves everything unbounded, which certifies nothing.
-    [[nodiscard]] SurfaceJet JetAt(const IPoint2& uv) const
+    [[nodiscard]] SurfaceJet JetAt(const IPoint2& uv, const int order) const
     {
         const Interval u = uv.X.Value;
         const Interval v = uv.Y.Value;
         const Homogeneous4 h = Over(S, &Su, &Sv, u, v);
-        const Homogeneous4 hu = Over(Su, Suu ? &*Suu : nullptr, Suv ? &*Suv : nullptr, u, v);
-        const Homogeneous4 hv = Over(Sv, Suv ? &*Suv : nullptr, Svv ? &*Svv : nullptr, u, v);
         SurfaceJet jet{};
         if (!(h[3].GetLower() > 0.0)) {
             const IntervalScalar wide{Interval::Everything()};
@@ -1146,8 +1145,13 @@ struct SurfaceEnclosure {
             return IVec3{c(0), c(1), c(2)};
         };
         jet.Point = {IntervalScalar{point[0]}, IntervalScalar{point[1]}, IntervalScalar{point[2]}};
-        jet.Partial[1][0] = partial(hu);
-        jet.Partial[0][1] = partial(hv);
+        // The mean-value form needs only the point at the midpoint. Its slope
+        // still uses both partials over the entire parameter box.
+        if (order > 0) {
+            const auto* mixed = Suv ? &*Suv : nullptr;
+            jet.Partial[1][0] = partial(Over(Su, Suu ? &*Suu : nullptr, mixed, u, v));
+            jet.Partial[0][1] = partial(Over(Sv, mixed, Svv ? &*Svv : nullptr, u, v));
+        }
         return jet;
     }
 };
@@ -1174,7 +1178,7 @@ struct SurfaceEnclosure {
         return std::nullopt;
     }
     const auto c = std::make_shared<const SurfaceEnclosure>(std::move(*e));
-    return SurfaceTrace{[c](const IPoint2& uv, int) { return c->JetAt(uv); }, false};
+    return SurfaceTrace{[c](const IPoint2& uv, int n) { return c->JetAt(uv, n); }, false};
 }
 
 // --- The erased operands --------------------------------------------------
@@ -1958,7 +1962,8 @@ struct SpanBounds {
     }
     const CurveJet<3> curveAt = Coefficients(curve.AtMidpoint);
     const CurveJet<2> pcurveAt = Coefficients(pcurve.AtMidpoint);
-    const SurfaceJet at = s.Jet(ToPoint(pcurveAt[0]), TaylorOrder - 1);
+    const int midpointOrder = s.HasTaylor ? TaylorOrder - 1 : 0;
+    const SurfaceJet at = s.Jet(ToPoint(pcurveAt[0]), midpointOrder);
     const IVec3 f0 = curveAt[0] - ToVec(at.Point);
     const CurveJet<3> curveOver = Coefficients(curve.Over);
     const CurveJet<2> pcurveOver = Coefficients(pcurve.Over);

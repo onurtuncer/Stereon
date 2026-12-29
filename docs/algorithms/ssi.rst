@@ -251,6 +251,26 @@ Exact midpoint refinements on either operand are admitted only if
 all stored pieces reconstruct the same polynomial. Other cubic
 directions, curved branches, other charts and trims are not qualified.
 
+Closed source valley (issue #384)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A full period of the source chart may close against a nonperiodic cover.
+The searched interval must equal the full source interval in the direction
+of travel. The seam rows must agree and the seam must pass the exact
+smoothness check. Geometric closure alone is insufficient.
+
+At the closing section, express the last root enclosure in the first
+section's coordinates. Prove a corridor joining the two root enclosures
+and check the spatial join before recording any arc. Retain both true
+parameter representatives. The ordinary search still has to settle the
+complement of the certified band.
+
+For a regression with an independent oracle, take an annulus of radius
+:math:`1+v` and height :math:`(v-1/2)^2` against the plane of height zero.
+The intersection is one circle of radius 1.5. Reversing the periodic
+parameter, inserting a knot or rigidly moving the pair preserves the
+cycle. Check both pcurves, endpoint incidence and angular travel.
+
 Valley across the cover's seam (issue #384)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

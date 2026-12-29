@@ -6,7 +6,11 @@ on:
     tags: ['v0.2*']
   workflow_dispatch:
   pull_request:
-    paths: ['.github/workflows/intersection-release.yml']
+    paths:
+      - '.github/workflows/intersection-release.yml'
+      - 'tools/generate_nurbs_corpus.py'
+      - 'corpus/nurbs-ssi/**'
+      - 'tests/intersect/SurfaceCorpusTests.cpp'
 permissions:
   contents: read
 jobs:
