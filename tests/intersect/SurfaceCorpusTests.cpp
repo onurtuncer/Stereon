@@ -554,6 +554,7 @@ TEST_CASE("all tiny bump-plane loops resolve as one certified closed crossing",
         }
         const auto c = StereonTest::ReadJsonFile(file);
         INFO(c["id"].AsString());
+        REQUIRE_FALSE(c["expected"].Has("may_fail_closed"));
         const auto& input = c["inputs"];
         const auto& surfaces = input["surfaces"];
         const double tolerance = input["tolerance"].AsNumber();
@@ -717,7 +718,7 @@ TEST_CASE("every v0.2 NURBS SSI reference case resolves to its closed-form answe
             ++count;
         }
     }
-    REQUIRE(count >= 78);
+    REQUIRE(count >= 84);
 }
 
 TEST_CASE("no nurbs-ssi corpus case is answered wrongly, both ways",
