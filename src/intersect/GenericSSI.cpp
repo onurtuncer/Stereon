@@ -733,7 +733,8 @@ constexpr double NearTolerance = 0x1p10;
 /// than the halvings that fail. Two cuts of the two surfaces within the
 /// tolerance of each other, which no cut of the pair parts, are left to the
 /// halvings once every side of the cells is small, or one of them is within
-/// NearTolerance in space. It decides where work goes, never what is proved. A search without its atlases halves always.
+/// NearTolerance in space. It decides where work goes, never what is proved. A search without its
+/// atlases halves always.
 [[nodiscard]] int HalvingsFor(const PatchPair& pair, const SearchSettings& s)
 {
     if (s.OnA == nullptr || s.OnB == nullptr) {
