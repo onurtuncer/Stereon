@@ -53,7 +53,6 @@ LINEAR = [0.0, 0.0, 1.0, 1.0]
 CUBIC = [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]
 
 COINCIDENT_REASON = "the surfaces coincide within the tolerance; the generic path fails closed on an overlap"
-TINY_REASON = "a loop a few thousandths of the patch across; subdivision may exhaust its budget first"
 
 
 def surface(degree_u, degree_v, knots_u, knots_v, poles, weights=None):
@@ -160,14 +159,14 @@ def bump_plane():
     height = 1.0
     top = 9.0 * height / 16.0
     out = []
-    for name, depth, hard in (("loop-1e-3", 1e-3, None), ("loop-1e-5", 1e-5, TINY_REASON)):
+    for name, depth in (("loop-1e-3", 1e-3), ("loop-1e-5", 1e-5)):
         level = top - depth
         # Along v = 1/2: (9 H / 4) u (1 - u) = level, so u (1 - u) = q.
         q = level / (9.0 * height / 4.0)
         u = (1.0 - math.sqrt(1.0 - 4.0 * q)) / 2.0
         flat = plane_patch((-1.0, -1.0, level), EX, EY, 5.0, 5.0)
         out.append(regime(name, bump(height), flat, curves=1,
-                          witnesses=[(3.0 * u, 1.5, level), (3.0 * (1.0 - u), 1.5, level)], hard=hard))
+                          witnesses=[(3.0 * u, 1.5, level), (3.0 * (1.0 - u), 1.5, level)]))
     return out
 
 
