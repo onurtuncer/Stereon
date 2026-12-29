@@ -2280,6 +2280,10 @@ const Rigid turnedAt{{0, 1, 0}, {0, 0, 1}, {1, 0, 0}, {0, 0, 0}};
 /// rational rotation, orthonormal to rounding.
 const Rigid farAt{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {480000.0, -300000.0, 210000.0}};
 const Rigid farTurnedAt{{0, 1, 0}, {0, 0, 1}, {1, 0, 0}, {480000.0, -300000.0, 210000.0}};
+/// 256 times the corpus's far placement.
+const Rigid fartherAt{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {122880000.0, -76800000.0, 53760000.0}};
+const Rigid fartherTurnedAt{
+    {0, 1, 0}, {0, 0, 1}, {1, 0, 0}, {122880000.0, -76800000.0, 53760000.0}};
 const Rigid tiltedAt{{0.6, 0.8, 0.0}, {-0.48, 0.36, 0.8}, {0.64, -0.48, 0.6}, {12.0, -7.0, 5.0}};
 
 } // namespace
@@ -2425,8 +2429,12 @@ TEST_CASE("MR PR-315 far rational SSI branches certify against the input surface
     // exact rational unit sphere and the plane z = 3/5 at the corpus's far
     // origin (480000, -300000, 210000). Oracle, in closed form: the circle of
     // radius 4/5, once round. MR-01: the same pair at the origin, and at both
-    // places with the axes turned cyclically. MR-02: both orders.
-    RunLevelSection("PR-315", 0.6, {identityAt, turnedAt, farAt, farTurnedAt});
+    // places with the axes turned cyclically. MR-02: both orders. ADR-0066's
+    // Taylor form certifies the faulty branches at the corpus's origin too,
+    // so the pair is also taken 256 times farther. There the fault is
+    // refused (from 128 times on), and the kernel answers (to 1024 times).
+    RunLevelSection("PR-315", 0.6,
+                    {identityAt, turnedAt, farAt, farTurnedAt, fartherAt, fartherTurnedAt});
 }
 
 /// A plane near the pole of a rational sphere cuts its small circle (#317).
