@@ -55,7 +55,8 @@ Each benchmark processes a batch of :math:`n` items per iteration: 4096
 parameters for evaluation and local properties, 256 query points for
 projection, 64 lengths for the point-at-length search, one fit, one
 decomposition. Google Benchmark repeats the batch until the timing is
-stable, giving a CPU time :math:`T_r` per batch in repetition
+stable, giving a CPU time :math:`T_r` per batch (elapsed time for the
+intersection rows B2, which may run on several threads) in repetition
 :math:`r = 1, \dots, R` with :math:`R = 5`. The reported time per item is
 the median over repetitions,
 
