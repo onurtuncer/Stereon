@@ -435,7 +435,7 @@ PR-301, PR-322 and PR-323 follow the eight. Their faults cannot all be put back 
 - **Defect:** eight far `nurbs-ssi` reference fixtures, in both orders, were refused by `CertifyDeviation`. Far from the origin the branches were certified against the input surfaces, whose rational enclosure widens every homogeneous component by a margin scaled to the largest pole: a floor of about |P| 1.5e-8, 0.007 mm at |P| = 6e5, at any span width. Repaired in #315 (`eeb3367`): each branch is certified on the surfaces moved exactly about the origin, then moved back with its rounding.
 - **Direct regression:** "far-placed rational SSI branches certify against the input surfaces" (`SurfaceCorpusTests.cpp`).
 - **Metamorphic regression:** "MR PR-315 far rational SSI branches certify against the input surfaces". The exact rational unit sphere and the plane z = 3/5.
-  - MR-01: at the origin and at the corpus's far origin (480000, -300000, 210000), each also with the axes turned cyclically.
+  - MR-01: at the origin, at the corpus's far origin (480000, -300000, 210000) and 256 times farther, each also with the axes turned cyclically. The farthest was added with ADR-0066: its Taylor form certifies the faulty branches at the corpus's origin too.
   - MR-02: both orders.
 - **Oracle:** the circle of radius 4/5 about the axis in the plane, in closed form. Every sample of every certified branch must lie on it within the pair tolerance, with each bound within the resolution, and the branches together must make one curve going once round it.
 - **Fault:** the branch moved back first and certified against the input surfaces, rebuilt exactly from the moved ones. This is the pre-repair certification at the current interfaces.
