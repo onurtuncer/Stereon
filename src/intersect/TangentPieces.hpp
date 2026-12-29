@@ -145,32 +145,60 @@ ScaledStep(const Along& d, const std::size_t j, const std::size_t k, const doubl
            equal(left.Z, middle.Z, right.Z);
 }
 
-/// A restricted rational tensor-product join: the three incident weight
-/// rows are constant in the transverse direction, the two outer weights
-/// are equal, and the two knot spans have equal width. On the join the
-/// transverse basis sums to one, so the Cartesian one-sided derivatives
-/// are the same common factor p*w_outer/(width*w_middle) times the
-/// transverse spline of the Cartesian pole differences. Equality of every
-/// difference proves exact C^1 even if homogeneous derivatives differ.
-/// The caller supplies the incident rows, including a duplicated seam
-/// only after independently proving that its boundary rows agree.
-[[nodiscard]] bool CartesianRows(const Along& d, const std::size_t left,
-                                 const std::size_t middleRow, const std::size_t right)
+/// The product of two finite positive weights as a normalized high part,
+/// its exact residual in the same scale and a binary exponent. Multiplying
+/// mantissas in [1/2,1) keeps even the low bit of the FMA residual normal.
+struct WeightProduct {
+    double High;
+    double Low;
+    int Exponent;
+
+    bool operator==(const WeightProduct&) const = default;
+};
+
+/// Normalize using the rounded high part so equal products have the same
+/// representation even when the two pairs straddle a power of two.
+[[nodiscard]] WeightProduct WeightTimes(const double a, const double b)
 {
-    if (d.S.Weights.empty() || d.Other == 0) {
-        return false;
-    }
+    int ea = 0;
+    int eb = 0;
+    const double x = std::frexp(a, &ea);
+    const double y = std::frexp(b, &eb);
+    const double high = x * y;
+    int shift = 0;
+    const double fraction = std::frexp(high, &shift);
+    return {fraction, std::ldexp(std::fma(x, y, -high), -shift), ea + eb + shift};
+}
+
+/// The outer weights must match each other and be proportional to the
+/// middle weights across the whole join. Check by exact cross products.
+[[nodiscard]] bool MatchingWeights(const Along& d, const std::size_t left, const std::size_t middle,
+                                   const std::size_t right)
+{
     const auto w = [&](const std::size_t i, const std::size_t k) {
         return d.S.Weights[PoleAlong(d, i, k)];
     };
-    const double outer = w(left, 0);
-    const double middle = w(middleRow, 0);
-    if (!(outer > 0.0 && middle > 0.0)) {
+    for (std::size_t k = 0; k < d.Other; ++k) {
+        if (!(w(left, k) > 0.0 && w(middle, k) > 0.0) || w(left, k) != w(right, k) ||
+            WeightTimes(w(left, k), w(middle, 0)) != WeightTimes(w(middle, k), w(left, 0))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// With equal span widths and proportional incident weight rows, each row
+/// uses the same normalized transverse basis. The quotient rule gives the
+/// same factor p*w_outer/(width*w_middle) on both sides, times the weighted
+/// sum of the Cartesian steps. The seam caller also proves row closure.
+[[nodiscard]] bool CartesianRows(const Along& d, const std::size_t left,
+                                 const std::size_t middleRow, const std::size_t right)
+{
+    if (d.S.Weights.empty() || d.Other == 0 || !MatchingWeights(d, left, middleRow, right)) {
         return false;
     }
     for (std::size_t k = 0; k < d.Other; ++k) {
-        if (w(left, k) != outer || w(right, k) != outer || w(middleRow, k) != middle ||
-            !EqualSteps(d.S.Poles[PoleAlong(d, left, k)], d.S.Poles[PoleAlong(d, middleRow, k)],
+        if (!EqualSteps(d.S.Poles[PoleAlong(d, left, k)], d.S.Poles[PoleAlong(d, middleRow, k)],
                         d.S.Poles[PoleAlong(d, right, k)])) {
             return false;
         }
