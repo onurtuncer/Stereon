@@ -23,8 +23,7 @@ concurrency:
 env:
   CTEST_OUTPUT_ON_FAILURE: "1"
   CMAKE_BUILD_PARALLEL_LEVEL: "4"
-  # Serial ctest took the ASan job to 256-339 of GitHub's hard 360 minutes;
-  # the runner has four cores and the tests share no files.
+  # The runner has four cores and the tests share no files.
   CTEST_PARALLEL_LEVEL: "4"
 
 jobs:
@@ -38,7 +37,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        preset: [gcc16-debug, gcc16-release, gcc16-asan, gcc16-profile]
+        preset: [gcc16-debug, gcc16-release, gcc16-profile]
     steps:
       - name: Install CMake and Ninja
         run: |
@@ -53,6 +52,51 @@ jobs:
         run: cmake --build --preset ${{ matrix.preset }}
       - name: Test
         run: ctest --preset ${{ matrix.preset }}
+
+  linux-asan-part:
+    # One job reached GitHub's hard limit of 360 minutes. Each part builds
+    # everything and runs every second test, so the two are disjoint and
+    # complete whatever tests there are.
+    name: Linux GCC 16 (gcc16-asan, part ${{ matrix.part }} of 2)
+    runs-on: ubuntu-24.04
+    container:
+      image: gcc:16.2
+      # LeakSanitizer needs ptrace.
+      options: --cap-add SYS_PTRACE
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
+    steps:
+      - name: Install CMake and Ninja
+        run: |
+          apt-get update -qq
+          # gdb and lldb run the pretty-printer checks (tests/debugger/).
+          apt-get install -y -qq --no-install-recommends cmake ninja-build gdb lldb python3
+          g++ --version | head -1; cmake --version | head -1; ninja --version
+      - uses: actions/checkout@v7
+      - name: Configure
+        run: cmake --preset gcc16-asan -DSTEREON_WARNINGS_AS_ERRORS=ON -DSTEREON_WITH_CPPAD=ON
+      - name: Build
+        run: cmake --build --preset gcc16-asan
+      - name: Test
+        # Start, no end, stride.
+        run: ctest --preset gcc16-asan -I ${{ matrix.part }},,2
+
+  linux-asan:
+    # The check branch protection requires. It runs even when a part failed
+    # or was cancelled: a skipped job would count as passed.
+    name: Linux GCC 16 (gcc16-asan)
+    needs: linux-asan-part
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require both parts
+        env:
+          RESULT: ${{ needs.linux-asan-part.result }}
+        run: |
+          echo "ASan parts: $RESULT"
+          test "$RESULT" = success
 
   viewer:
     # The debug viewer (ADR-0035): builds stn-view with GLFW and Dear ImGui,

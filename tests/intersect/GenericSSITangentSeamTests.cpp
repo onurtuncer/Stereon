@@ -13,8 +13,8 @@
 // across its seam. The closed form is the arc of the unit circle z = 0
 // between the patch's two longitudes.
 //
-// The cylinder's middle weights are sqrt(1/2) rounded, so it is C^1 across
-// its knot lines and its seam only up to rounding (issue #384).
+// The cylinder uses the same rounded middle weight on both sides of
+// each join. The Cartesian derivatives agree exactly (issue #384).
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -123,7 +123,7 @@ BSplineSurface SpherePatch(const double lon0, const double lon1, const double la
 /// A closed rational annulus, with a quadratic trough at v=1/2:
 /// radius 1+v, z=(v-1/2)^2. The same nine circle rows may start at
 /// any quarter, relocating the seam without changing the surface.
-BSplineSurface AnnularTrough(const std::size_t phase)
+BSplineSurface AnnularTrough(const std::size_t phase, const bool reversed = false)
 {
     const std::array<std::array<double, 2>, 8> circle{{{1.0, 0.0},
                                                        {1.0, 1.0},
@@ -136,7 +136,8 @@ BSplineSurface AnnularTrough(const std::size_t phase)
     std::vector<Point3> poles;
     std::vector<double> weights;
     for (std::size_t i = 0; i <= circle.size(); ++i) {
-        const auto& xy = circle.at((i + phase) % circle.size());
+        const std::size_t row = reversed ? circle.size() - i : i;
+        const auto& xy = circle.at((row + phase) % circle.size());
         for (std::size_t j = 0; j < 3; ++j) {
             const double radius = 1.0 + 0.5 * static_cast<double>(j);
             poles.push_back({radius * xy[0], radius * xy[1], j == 1 ? -0.25 : 0.25});
@@ -164,7 +165,7 @@ BSplineSurface AnnulusCover()
 /// One closed connected tangent cycle, independent of chart cuts and
 /// branch orientation. Count each spatial join twice and one full turn.
 void CheckClosedValley(const Stereon::SurfaceSurfaceIntersection& r, const Surface& a,
-                       const Surface& b)
+                       const Surface& b, const double height = 0.0)
 {
     const double reach = 4.0 * ctx.GetResolution();
     REQUIRE(r.Points.empty());
@@ -183,14 +184,18 @@ void CheckClosedValley(const Stereon::SurfaceSurfaceIntersection& r, const Surfa
         ends.push_back(Eval(branch.Curve3d, branch.Range.GetUpper()));
         double previous = std::atan2(first.Y, first.X);
         double angle = 0.0;
+        double travel = 0.0;
         for (const double t : IntersectTest::SamplesOf(branch.Range, 128)) {
             const Point3 p = Eval(branch.Curve3d, t);
             REQUIRE(std::abs(std::hypot(p.X, p.Y) - 1.5) <= reach);
-            REQUIRE(std::abs(p.Z) <= reach);
+            REQUIRE(std::abs(p.Z - height) <= reach);
             const double current = std::atan2(p.Y, p.X);
-            angle += std::remainder(current - previous, 2.0 * Pi);
+            const double step = std::remainder(current - previous, 2.0 * Pi);
+            angle += step;
+            travel += std::abs(step);
             previous = current;
         }
+        REQUIRE(travel - std::abs(angle) <= 8.0 * reach);
         total += std::abs(angle);
     }
     REQUIRE(std::abs(total - 2.0 * Pi) <= 8.0 * reach);
@@ -390,5 +395,45 @@ TEST_CASE("a closed annular tangential valley survives seam relocation",
             REQUIRE(r.has_value());
             CheckClosedValley(*r, a, b);
         }
+    }
+}
+
+/// Reversing the source, inserting a knot or moving both surfaces leaves
+/// the same closed circle. Check the pcurves in their actual charts.
+TEST_CASE("a closed valley survives reversal, knot insertion and rigid motion",
+          "[intersect][generic][tangent][periodic][closed-valley][metamorphic]")
+{
+    BSplineSurface source = AnnularTrough(0);
+    BSplineSurface plane = AnnulusCover();
+    double height = 0.0;
+    SECTION("MR-04: reverse the periodic parameter")
+    {
+        source = AnnularTrough(0, true);
+    }
+    SECTION("MR-04: insert a knot inside the first quarter")
+    {
+        const auto refined = Stereon::InsertKnot(source, Stereon::ParameterDirection::U, 0.125);
+        REQUIRE(refined.has_value());
+        source = *refined;
+    }
+    SECTION("MR-01: quarter turn and axial translation")
+    {
+        height = 8.0;
+        for (auto* patch : {&source, &plane}) {
+            for (Point3& p : patch->Poles) {
+                p = Point3{-p.Y, p.X, p.Z + height};
+            }
+        }
+    }
+    const Surface annulus{source};
+    const Surface cover{plane};
+    for (const bool swapped : {false, true}) {
+        CAPTURE(swapped);
+        const auto& a = swapped ? cover : annulus;
+        const auto& b = swapped ? annulus : cover;
+        const auto r = Intersect(a, Box2::Everything(), b, Box2::Everything(), tolerance, ctx);
+        INFO(IntersectTest::ErrorText(r));
+        REQUIRE(r.has_value());
+        CheckClosedValley(*r, a, b, height);
     }
 }

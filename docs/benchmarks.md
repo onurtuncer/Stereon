@@ -191,6 +191,7 @@ Speed in Phase 2 is relaxed for v0.2 by the owner's decisions of 2026-11-26 and 
 
 - One report per release gate, stored in `bench/reports/`, with OCCT version, hardware, and the full table above.
 - The report of a release gate is a **reference run**: the `OCCT reference run` workflow (`.github/workflows/occt-reference.yml`) on the reference image, `gcc:16.2` on a GitHub-hosted `ubuntu-24.04` runner, against the cached OCCT pin. It uploads the raw JSON, the machine record and the report that `tools/bench_report.py` renders; the release commits that report. Runs on a developer's machine are development runs and say so.
+- For v0.2 the speed gate is decided by a reference run on an AMD EPYC 7763, the CPU of v0.1's run of record (owner's decision, 2026-12-28). GitHub assigns the hosted CPU, so check the CPU in the run's machine record and run the workflow again until it lands there. Runs on other CPUs are reported and do not decide the gate.
 - The trend between releases is kept by the `Benchmarks` workflow (`.github/workflows/bench.yml`): on every push to main, `stereon_bench` with five repetitions, recorded by `tools/bench_trend.py` on the `bench-data` branch, compared with the run before and plotted on the trend page published with the manual (`benchmarks/trend/`). Stereon only, and never a gate: the runner differs between runs.
 - Release notes quote only benchmarks whose correctness gate passed on both kernels.
 - A regression of > 10% in any Stereon benchmark between commits blocks the merge unless explained in the PR.
