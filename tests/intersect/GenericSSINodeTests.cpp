@@ -949,19 +949,55 @@ TEST_CASE("near a node on a knot line, only what the tolerance admits is a node"
     }
 }
 
+/// x'^2 - 3 y'^2 = x'^2 + y'^2 on the line y' = 0 alone, doubled: no node
+/// but one tangential branch, z = x'^2 over the whole quadric, across the
+/// knot line x' = 0. It was refused while the search allowed 256 visits a
+/// settled region.
+TEST_CASE("a tangency along a curve through a knot line is one branch, not a node",
+          "[intersect][generic][tangent][knot]")
+{
+    const Surface quadric{Pieced({1.0, -3.0}, BreakAtNode, KnotOffMiddle, OneSpan, OneSpan)};
+    const Surface bowl{Bowl()};
+    const double reach = 4.0 * ctx.GetResolution();
+    for (const bool swapped : {false, true}) {
+        CAPTURE(swapped);
+        const Surface& a = swapped ? bowl : quadric;
+        const Surface& b = swapped ? quadric : bowl;
+        const auto r = Intersect(a, Box2::Everything(), b, Box2::Everything(), tolerance, ctx);
+        INFO(IntersectTest::ErrorText(r));
+        REQUIRE(r.has_value());
+        REQUIRE(r->Points.empty());
+        REQUIRE(r->Overlaps.empty());
+        REQUIRE(r->Branches.size() == 1);
+        const auto& branch = r->Branches.front();
+        REQUIRE(branch.Contact == Stereon::ContactType::Tangential);
+        REQUIRE(branch.IsCertified());
+        REQUIRE(branch.Bound <= std::max(ctx.GetResolution(), tolerance));
+        REQUIRE(IntersectTest::PcurveDeviation(branch, a, b, 64) <= branch.Bound + 1e-12);
+        const Point3 first = Eval(branch.Curve3d, branch.Range.GetLower());
+        const Point3 last = Eval(branch.Curve3d, branch.Range.GetUpper());
+        const Point3 left{0.0, 0.5, 0.25};
+        const Point3 right{1.0, 0.5, 0.25};
+        const bool forward = first.X < last.X;
+        REQUIRE(Distance(forward ? first : last, left) <= reach);
+        REQUIRE(Distance(forward ? last : first, right) <= reach);
+        double previous = first.X;
+        for (const double t : IntersectTest::SamplesOf(branch.Range, 128)) {
+            const Point3 p = Eval(branch.Curve3d, t);
+            REQUIRE(std::abs(p.Y - 0.5) <= reach);
+            REQUIRE(std::abs(p.Z - (p.X - 0.5) * (p.X - 0.5)) <= reach);
+            REQUIRE((forward ? p.X - previous : previous - p.X) >= -reach);
+            previous = p.X;
+        }
+    }
+}
+
 TEST_CASE("what is not a proved transverse node on a knot line or seam fails closed",
           "[intersect][generic][node][knot][seam][special]")
 {
     SECTION("no tolerance admits the node")
     {
         RequireFailsClosed(Surface{KnottedQuadric(true)}, Surface{Bowl()}, 0.0);
-    }
-    SECTION("a tangency along a curve through the knot line: a degenerate form")
-    {
-        // x'^2 - 3 y'^2 = x'^2 + y'^2: the line y' = 0, doubled.
-        RequireFailsClosed(
-            Surface{Pieced({1.0, -3.0}, BreakAtNode, KnotOffMiddle, OneSpan, OneSpan)},
-            Surface{Bowl()}, tolerance);
     }
     SECTION("a definite touch on the knot line")
     {
