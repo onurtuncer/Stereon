@@ -311,6 +311,11 @@ struct UvJet {
 /// budget: a plane made through a pole and rounded misses it by a unit in
 /// the last place, so ThroughPole cannot see it, and a seam crossing can
 /// then land on the pole itself.
+///
+/// The control points' longitudes are clamped into the base turn as the
+/// samples are: where the section only grazes the seam, the end rate turns a
+/// control point out past an end sample already on it. The spline lies in
+/// their hull. The caller certifies the clamped curve.
 [[nodiscard]] Result<Curve2d> InterpolantOf(const std::vector<UvJet>& samples,
                                             const Interval& piece)
 {
@@ -331,6 +336,9 @@ struct UvJet {
     const EndDerivatives2d ends{width * samples.front().Rate, width * samples.back().Rate};
     STEREON_TRY(const CurveFit2d fit, Interpolate(points, 3, ends, Parametrization::Uniform));
     STEREON_TRY(BSplineCurve2d pcurve, Reparametrized(fit.Curve, piece));
+    for (Point2& pole : pcurve.Poles) {
+        pole.X = std::clamp(pole.X, 0.0, CirclePeriod);
+    }
     return Curve2d(std::move(pcurve));
 }
 
