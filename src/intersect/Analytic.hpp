@@ -39,6 +39,23 @@ inline constexpr double Infinity = std::numeric_limits<double>::infinity();
     return {angle.GetLower(), std::min(angle.GetUpper(), angle.GetLower() + CirclePeriod)};
 }
 
+/// How far inside 2 pi the control points of a fitted longitude are held:
+/// eight units in the last place of 2 pi. A rounding allowance of the
+/// spline's evaluation, not a geometric tolerance (ADR-0010).
+inline constexpr double TurnRounding = 0x1p-47;
+
+/// Holds a fitted pcurve's longitudes in the base turn [0, 2 pi]. Where the
+/// curve only grazes the seam, the end rate turns a control point out past an
+/// end sample already on it. The spline lies in its control points' hull, and
+/// its evaluation can round a few units past the largest of them. The caller
+/// certifies the pcurve as it is left here.
+inline void HoldInBaseTurn(BSplineCurve2d& pcurve)
+{
+    for (Point2& pole : pcurve.Poles) {
+        pole.X = std::clamp(pole.X, 0.0, CirclePeriod - TurnRounding);
+    }
+}
+
 /// x in a message, shortest round-trip form.
 [[nodiscard]] inline std::string Number(const double x)
 {

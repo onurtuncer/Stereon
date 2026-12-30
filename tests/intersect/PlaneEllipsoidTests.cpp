@@ -501,6 +501,47 @@ TEST_CASE("a section's pcurve stays in the base turn where it ends on the seam",
     }
 }
 
+/// Planes that touch the half-plane of the seam, y = 0 and x > 0, to 2^-k and
+/// cross it twice near the touch or miss it. Every branch's longitude stays in
+/// [0, 2 pi], from either side of the seam.
+TEST_CASE("a section that grazes the seam from either side stays in the base turn",
+          "[intersect][ellipsoid][plane-ellipsoid][regression]")
+{
+    const Ellipsoid ellipsoid{Point3{}, 2.0, 1.5, 1.0, X, Y};
+    std::size_t branches = 0;
+    for (const double latitude : {0.5, -0.5}) {
+        for (const double side : {3.0, -3.0}) {
+            for (int k = 4; k <= 54; ++k) {
+                for (const double sign : {1.0, -1.0}) {
+                    CAPTURE(latitude, side, k, sign);
+                    const Point3 touch{2.0 * std::cos(latitude), 0.0, std::sin(latitude)};
+                    const Vec3 along{-2.0 * std::sin(latitude), sign * std::ldexp(1.0, -k),
+                                     std::cos(latitude)};
+                    const Plane plane =
+                        IntersectTest::PlaneWithNormal(touch, Cross(along, Vec3{-1.0, side, 0.0}));
+                    const auto result = Intersect(Surface{plane}, Surface{ellipsoid}, ctx);
+                    INFO(IntersectTest::ErrorText(result));
+                    REQUIRE(result);
+                    for (const IntersectionBranch& branch : result->Branches) {
+                        ++branches;
+                        CHECK(branch.IsCertified());
+                        double lo = 0.0;
+                        double hi = 2.0 * pi;
+                        for (const double t : IntersectTest::SamplesOf(branch.Range, 1024)) {
+                            const double u = Eval(branch.OnB, t).X;
+                            lo = std::min(lo, u);
+                            hi = std::max(hi, u);
+                        }
+                        CHECK(lo == 0.0);
+                        CHECK(hi == 2.0 * pi);
+                    }
+                }
+            }
+        }
+    }
+    CHECK(branches >= 408);
+}
+
 TEST_CASE("plane ellipsoid tangency uses the evaluator's rounded axis",
           "[intersect][ellipsoid][plane-ellipsoid][regression]")
 {
