@@ -15,7 +15,7 @@
 // the longitude's limit from its side, at the latitude of the pole.
 //
 // Included in the purview of the handlers' implementation units, after
-// `import :Dispatch;`, with <algorithm>, <cmath>, <cstddef>, <utility> and
+// `import :Dispatch;` and Analytic.hpp, with <algorithm>, <cmath>, <cstddef>, <utility> and
 // <vector> and the private Profiling.hpp adapter in their global module
 // fragment. Everything is in an anonymous
 // namespace, so each unit gets its own copy.
@@ -258,7 +258,8 @@ struct OvalUv {
 
 /// The cubic interpolant through the samples of a piece, on the conic's own
 /// angle; nothing at a sample on a pole to rounding, where the longitude's
-/// rate is 0 / 0.
+/// rate is 0 / 0. The control points are held in the base turn
+/// (HoldInBaseTurn), and the caller certifies the curve as held.
 [[nodiscard]] inline Result<std::optional<Curve2d>>
 OvalInterpolant(const std::vector<OvalUv>& samples, const Interval& piece)
 {
@@ -278,6 +279,7 @@ OvalInterpolant(const std::vector<OvalUv>& samples, const Interval& piece)
     const EndDerivatives2d ends{width * samples.front().Rate, width * samples.back().Rate};
     STEREON_TRY(const CurveFit2d fit, Interpolate(points, 3, ends, Parametrization::Uniform));
     STEREON_TRY(BSplineCurve2d pcurve, Reparametrized(fit.Curve, piece));
+    HoldInBaseTurn(pcurve);
     return std::optional<Curve2d>{Curve2d(std::move(pcurve))};
 }
 

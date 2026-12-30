@@ -311,6 +311,9 @@ struct UvJet {
 /// budget: a plane made through a pole and rounded misses it by a unit in
 /// the last place, so ThroughPole cannot see it, and a seam crossing can
 /// then land on the pole itself.
+///
+/// The control points are held in the base turn (HoldInBaseTurn), and the
+/// caller certifies the curve as held.
 [[nodiscard]] Result<Curve2d> InterpolantOf(const std::vector<UvJet>& samples,
                                             const Interval& piece)
 {
@@ -331,6 +334,7 @@ struct UvJet {
     const EndDerivatives2d ends{width * samples.front().Rate, width * samples.back().Rate};
     STEREON_TRY(const CurveFit2d fit, Interpolate(points, 3, ends, Parametrization::Uniform));
     STEREON_TRY(BSplineCurve2d pcurve, Reparametrized(fit.Curve, piece));
+    HoldInBaseTurn(pcurve);
     return Curve2d(std::move(pcurve));
 }
 

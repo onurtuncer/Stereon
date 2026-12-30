@@ -357,3 +357,53 @@ TEST_CASE("regular nearly parallel sphere charts use a certified analytical pcur
         REQUIRE(branch.OnB.Target<Stereon::BSplineCurve2d>() != nullptr);
     }
 }
+
+/// Every branch's longitude stays in [0, 2 pi], between the fitted samples
+/// too, in both operand orders.
+TEST_CASE("a fitted circle's pcurve stays in the base turn where it grazes the seam",
+          "[intersect][coaxial][regression]")
+{
+    // The cylinder rho = 1 and the sphere of radius 2 meet in two circles at
+    // z = +-sqrt(3). The sphere's local y = 0 plane, turned about x' by the
+    // angle whose tangent is 1 / sqrt(3), touches both; a turn off it by
+    // `step` crosses twice near the touch or misses.
+    const Cylinder cylinder{Point3{}, 1.0, Vec3{1.0, 0.0, 0.0}, Vec3{0.0, 1.0, 0.0}, true};
+    std::size_t answered = 0;
+    for (const double side : {1.0, -1.0}) {
+        for (const double handed : {1.0, -1.0}) {
+            for (int k = 4; k <= 54; ++k) {
+                for (const double sign : {1.0, -1.0}) {
+                    const double angle = pi / 6.0 + sign * std::ldexp(1.0, -k);
+                    // Polar axis Z' = X' x Y'; the touch lies at local x > 0.
+                    const Vec3 y{0.0, side * std::cos(angle), std::sin(angle)};
+                    const Vec3 across{0.0, -side * std::sin(angle), std::cos(angle)};
+                    const Vec3 x = Normalized(0.8 * across + 0.6 * Vec3{handed, 0.0, 0.0});
+                    const Surface sphere{Sphere{Point3{}, 2.0, x, y, true}};
+                    for (const bool swapped : {false, true}) {
+                        const Surface c{cylinder};
+                        const auto r = swapped ? Intersect(sphere, All, c, Ruled, ctx)
+                                               : Intersect(c, Ruled, sphere, All, ctx);
+                        CAPTURE(side, handed, k, sign, swapped);
+                        if (!r) {
+                            continue;
+                        }
+                        ++answered;
+                        for (const auto& branch : r->Branches) {
+                            const auto& on = swapped ? branch.OnA : branch.OnB;
+                            double lo = 0.0;
+                            double hi = 2.0 * pi;
+                            for (const double t : IntersectTest::SamplesOf(branch.Range, 4096)) {
+                                const double u = Eval(on, t).X;
+                                lo = std::min(lo, u);
+                                hi = std::max(hi, u);
+                            }
+                            CHECK(lo == 0.0);
+                            CHECK(hi == 2.0 * pi);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    CHECK(answered == 816);
+}

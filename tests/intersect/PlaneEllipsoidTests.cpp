@@ -473,6 +473,75 @@ TEST_CASE("every plane through an ellipsoid turned at random gives certified sec
     });
 }
 
+/// The section grazes the chart's seam and crosses it twice within 5e-8 of the
+/// ellipse's angle. Every branch's longitude must stay in [0, 2 pi], also
+/// between the fitted samples.
+TEST_CASE("a section's pcurve stays in the base turn where it ends on the seam",
+          "[intersect][ellipsoid][plane-ellipsoid][regression]")
+{
+    // Found by the property above (RC_PARAMS="seed=5765506662430724138"): the
+    // pcurve ended on the seam at u = -1.7e-25.
+    const Point3 center{-2.0, -2.0, -2.0};
+    const auto frame = IntersectTest::CylinderAbout(center, Vec3{-0.75, -1.125, -1.5}, 1.0);
+    const Ellipsoid ellipsoid{center, 1.875, 0.625, 0.5, frame.XAxis, frame.YAxis};
+    const Plane plane =
+        IntersectTest::PlaneWithNormal(center + Vec3{0.1875, -1.0, -0.75}, Vec3{-1.25, 0.0, 0.625});
+    const auto result = Intersect(Surface{plane}, Surface{ellipsoid}, ctx);
+    INFO(IntersectTest::ErrorText(result));
+    REQUIRE(result);
+    REQUIRE_FALSE(result->Branches.empty());
+    for (const IntersectionBranch& branch : result->Branches) {
+        CHECK(branch.IsCertified());
+        for (const double t : IntersectTest::SamplesOf(branch.Range, 1024)) {
+            const double u = Eval(branch.OnB, t).X;
+            CAPTURE(t, u, branch.Range.GetLower(), branch.Range.GetUpper());
+            CHECK(u >= 0.0);
+            CHECK(u <= 2.0 * pi);
+        }
+    }
+}
+
+/// Planes that touch the half-plane of the seam, y = 0 and x > 0, to 2^-k and
+/// cross it twice near the touch or miss it. Every branch's longitude stays in
+/// [0, 2 pi], from either side of the seam.
+TEST_CASE("a section that grazes the seam from either side stays in the base turn",
+          "[intersect][ellipsoid][plane-ellipsoid][regression]")
+{
+    const Ellipsoid ellipsoid{Point3{}, 2.0, 1.5, 1.0, X, Y};
+    std::size_t branches = 0;
+    for (const double latitude : {0.5, -0.5}) {
+        for (const double side : {3.0, -3.0}) {
+            for (int k = 4; k <= 54; ++k) {
+                for (const double sign : {1.0, -1.0}) {
+                    CAPTURE(latitude, side, k, sign);
+                    const Point3 touch{2.0 * std::cos(latitude), 0.0, std::sin(latitude)};
+                    const Vec3 along{-2.0 * std::sin(latitude), sign * std::ldexp(1.0, -k),
+                                     std::cos(latitude)};
+                    const Plane plane =
+                        IntersectTest::PlaneWithNormal(touch, Cross(along, Vec3{-1.0, side, 0.0}));
+                    const auto result = Intersect(Surface{plane}, Surface{ellipsoid}, ctx);
+                    INFO(IntersectTest::ErrorText(result));
+                    REQUIRE(result);
+                    for (const IntersectionBranch& branch : result->Branches) {
+                        ++branches;
+                        CHECK(branch.IsCertified());
+                        double lo = 0.0;
+                        double hi = 2.0 * pi;
+                        for (const double t : IntersectTest::SamplesOf(branch.Range, 1024)) {
+                            const double u = Eval(branch.OnB, t).X;
+                            lo = std::min(lo, u);
+                            hi = std::max(hi, u);
+                        }
+                        CHECK(lo == 0.0);
+                        CHECK(hi == 2.0 * pi);
+                    }
+                }
+            }
+        }
+    }
+    CHECK(branches >= 408);
+}
+
 TEST_CASE("plane ellipsoid tangency uses the evaluator's rounded axis",
           "[intersect][ellipsoid][plane-ellipsoid][regression]")
 {

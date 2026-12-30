@@ -728,8 +728,11 @@ as the trace fits its pcurves (ADR-0009, D3). The section is cut where it
 crosses the chart's seam, the half-plane :math:`y = 0, x > 0` of the
 frame, found in closed form, so each branch's pcurve stays in the base
 turn :math:`[0, 2\pi]`: a section round the axis is one branch over the
-whole turn, one beside it zero or two. Each branch is certified on both
-surfaces and clipped to both requested boxes.
+whole turn, one beside it zero or two. The fitted control points are held
+to the base turn, a rounding short of :math:`2\pi`, before the pcurve is
+certified, so a section that only grazes the seam stays in it too. The
+circles fitted on a tilted sphere's chart are held the same way. Each
+branch is certified on both surfaces and clipped to both requested boxes.
 
 Two cases fail closed:
 
