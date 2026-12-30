@@ -452,15 +452,60 @@ struct Hulls {
     return line.front();
 }
 
-/// The net's homogeneous value at enclosed parameters of its stretch.
+/// One step of de Casteljau's algorithm, a (1 - t) + b t, at a t that many
+/// steps share.
+class Blender {
+public:
+    explicit Blender(const Interval& t)
+        : m_T(t)
+        , m_Rest(Interval{1.0} - t)
+        , m_Convex(m_T.GetLower() >= 0.0 && m_Rest.GetLower() >= 0.0)
+    {}
+
+    /// The value of a line of `count` poles, `stride` apart, left in its
+    /// first; the line is overwritten.
+    void Reduce(const std::span<HPoint> line, const std::size_t count,
+                const std::size_t stride) const
+    {
+        for (std::size_t r = count - 1; r > 0; --r) {
+            for (std::size_t i = 0; i < r; ++i) {
+                HPoint& a = line[i * stride];
+                a = Between(a, line[(i + 1) * stride]);
+            }
+        }
+    }
+
+private:
+    [[nodiscard]] HPoint Between(const HPoint& a, const HPoint& b) const
+    {
+        return {Between(a.X, b.X), Between(a.Y, b.Y), Between(a.Z, b.Z), Between(a.W, b.W)};
+    }
+    /// At an end of the stretch rounding may put a weight's bound below zero;
+    /// only the general product then encloses.
+    [[nodiscard]] Interval Between(const Interval& a, const Interval& b) const
+    {
+        return m_Convex ? Weighted(a, m_Rest) + Weighted(b, m_T) : a * m_Rest + b * m_T;
+    }
+
+    Interval m_T;
+    Interval m_Rest;
+    bool m_Convex;
+};
+
+/// The net's homogeneous value at enclosed parameters of its stretch: each
+/// line of the net reduced along v, then their values along u, in one copy
+/// of the poles.
 [[maybe_unused]] [[nodiscard]] inline HPoint ValueOf(const Net& net, const Box2& stretch,
                                                      const Interval& u, const Interval& v)
 {
-    std::vector<HPoint> across;
+    std::vector<HPoint> work = net.Poles;
+    const std::span<HPoint> all{work};
+    const Blender alongV{FractionOf(stretch.Y, v)};
     for (std::size_t i = 0; i < net.CountU; ++i) {
-        across.push_back(Reduced(LineOf(net, false, i), FractionOf(stretch.Y, v)));
+        alongV.Reduce(all.subspan(i * net.CountV), net.CountV, 1);
     }
-    return Reduced(std::move(across), FractionOf(stretch.X, u));
+    Blender{FractionOf(stretch.X, u)}.Reduce(all, net.CountU, net.CountV);
+    return work.front();
 }
 
 [[maybe_unused]] [[nodiscard]] inline Bounds CartesianOf(const HPoint& h)

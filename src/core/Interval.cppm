@@ -214,8 +214,9 @@ public:
             const double lu = a.m_Lower * b.m_Upper;
             const double ul = a.m_Upper * b.m_Lower;
             const double uu = a.m_Upper * b.m_Upper;
-            return {Detail::NextDown(Detail::Lesser(Detail::Lesser(ll, lu), Detail::Lesser(ul, uu))),
-                    Detail::NextUp(Detail::Greater(Detail::Greater(ll, lu), Detail::Greater(ul, uu)))};
+            return {
+                Detail::NextDown(Detail::Lesser(Detail::Lesser(ll, lu), Detail::Lesser(ul, uu))),
+                Detail::NextUp(Detail::Greater(Detail::Greater(ll, lu), Detail::Greater(ul, uu)))};
         }
         // Otherwise each end product is rounded outward by itself, so that
         // one with a zero factor, which is exact, is not widened.
@@ -227,6 +228,20 @@ public:
                           Detail::MultiplyUp(a.m_Lower, b.m_Upper),
                           Detail::MultiplyUp(a.m_Upper, b.m_Lower),
                           Detail::MultiplyUp(a.m_Upper, b.m_Upper)})};
+    }
+
+    /// x * w for a factor w proved non-negative, as a convex combination's
+    /// weights are. The signs of x's bounds then tell which of w's bounds
+    /// each end product takes, so two products give the bounds that x * w
+    /// takes from four.
+    [[nodiscard]] friend constexpr Interval Weighted(const Interval& x, const Interval& w)
+        STEREON_HOT_PRE(w.IsEmpty() || w.m_Lower >= 0.0)
+    {
+        if (x.IsEmpty() || w.IsEmpty()) {
+            return {};
+        }
+        return {Detail::MultiplyDown(x.m_Lower, x.m_Lower < 0.0 ? w.m_Upper : w.m_Lower),
+                Detail::MultiplyUp(x.m_Upper, x.m_Upper < 0.0 ? w.m_Lower : w.m_Upper)};
     }
 
     /// Division by an interval containing zero has no finite enclosure, so it
