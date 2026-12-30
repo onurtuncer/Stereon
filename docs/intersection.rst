@@ -1953,6 +1953,15 @@ a rational sphere, which meets it at 2.56 degrees in a circle of radius
 0.0447, is resolved this way; at a ten-thousandth (0.81 degrees, radius
 0.0141) the search still fails closed.
 
+*Where the edges are halved.* A root an edge leaves undecided may settle on
+half of it, and on half of that, up to eight times. On a large pair it seldom
+does: on the ``nurbs-cylinder-cylinder`` benchmark 83 % of the edge tests went
+into pairs that were cut anyway. A pair is therefore cut at once, unless all
+its sides are within :math:`2^{-10}` of their surface's domain, or one of its
+patches is within :math:`2^{10}` tolerances in space. Two cuts of the two
+surfaces nearer than the tolerance, which no cut of the pair parts, are left to
+those small pairs. The rule decides where the work goes, not what is proved.
+
 *An isolated touch*, of polynomial or rational surfaces: the surfaces share a
 tangent plane at a point and their relative second form there is definite,
 so near it they part on every side (``src/intersect/TouchPoint.hpp``). It is

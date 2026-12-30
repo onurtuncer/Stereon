@@ -302,6 +302,7 @@ struct PairView {
     const Hulls& OnA;
     const Hulls& OnB;
     double Join;
+    int Halvings; ///< How often a piece of an edge may be halved.
 };
 
 void AddSeed(std::vector<Seed>& seeds, const Seed& seed, const double join)
@@ -455,7 +456,8 @@ void AddSeed(std::vector<Seed>& seeds, const Seed& seed, const double join)
     return EdgeRoot(edge, along, other, theirs);
 }
 
-/// How often a piece of an edge is halved while its root is not settled.
+/// How often a piece of an edge is halved while its root is not settled, on
+/// a small cell (HalvingsFor).
 constexpr int EdgeHalvings = 8;
 
 /// One edge of a pair's carrier patch: the patch, or a piece of it along
@@ -492,7 +494,7 @@ struct EdgePiece {
     if (root.Outcome != Isolation::Unsettled) {
         return true;
     }
-    const auto halves = e.Depth < EdgeHalvings
+    const auto halves = e.Depth < v.Halvings
                             ? Split(e.Carrier, e.AlongU, Midpoint(StretchOf(e.Carrier, e.AlongU)))
                             : std::nullopt;
     if (!halves) {
@@ -717,6 +719,46 @@ struct SearchSettings {
     /// (RecutFromAtlas).
     bool TransverseOnly = false;
 };
+
+/// The widest a cell may be, as a fraction of its surface's domain, for its
+/// edges to be halved.
+constexpr double SmallCell = 0x1p-10;
+/// And how large it may be in space whatever its fraction, in tolerances: a
+/// pair is refused, not cut, once it is within the tolerance.
+constexpr double NearTolerance = 0x1p10;
+
+/// How often the pair's edges may be halved. An edge left undecided on a
+/// large cell seldom settles by halving, which narrows only the unknown
+/// along the edge; cutting the pair narrows all of them, and costs less
+/// than the halvings that fail. Two cuts of the two surfaces within the
+/// tolerance of each other, which no cut of the pair parts, are left to the
+/// halvings once every side of the cells is small, or one of them is within
+/// NearTolerance in space. It decides where work goes, never what is proved. A search without its
+/// atlases halves always.
+[[nodiscard]] int HalvingsFor(const PatchPair& pair, const SearchSettings& s)
+{
+    if (s.OnA == nullptr || s.OnB == nullptr) {
+        return EdgeHalvings;
+    }
+    const auto near = [&](const Patch& patch) {
+        return std::ranges::all_of(patch.Extent, [&](const Interval& side) {
+            return Width(side) <= NearTolerance * s.Tolerance;
+        });
+    };
+    if (near(pair.A) || near(pair.B)) {
+        return EdgeHalvings;
+    }
+    const auto small = [](const Interval& side, const Interval& domain) {
+        return Width(side) <= SmallCell * Width(domain);
+    };
+    const Box2& a = pair.A.Parameters;
+    const Box2& b = pair.B.Parameters;
+    const Box2& domainA = s.OnA->Domain;
+    const Box2& domainB = s.OnB->Domain;
+    const bool all = small(a.X, domainA.X) && small(a.Y, domainA.Y) && small(b.X, domainB.X) &&
+                     small(b.Y, domainB.Y);
+    return all ? EdgeHalvings : 0;
+}
 
 [[nodiscard]] std::string Describe(const Box2& b)
 {
@@ -1813,7 +1855,8 @@ namespace {
 /// partials in world axes wrap a tilted patch's. Roots are parameters, the
 /// same in any frame; positions are evaluated back on A in world axes.
 [[nodiscard]] std::optional<std::vector<Seed>> SeedsInFrame(const PatchPair& pair, const Hulls& a,
-                                                            const Hulls& b, const double join)
+                                                            const Hulls& b, const double join,
+                                                            const int halvings)
 {
     for (const Hulls* h : {&b, &a}) {
         const std::optional<NodeFrame> f = FrameOfPatch(*h);
@@ -1822,7 +1865,7 @@ namespace {
         }
         const PatchPair turned{InFrame(pair.A, *f), InFrame(pair.B, *f)};
         std::optional<std::vector<Seed>> seeds =
-            SeedsOf({turned, LocalHullsOf(turned.A), LocalHullsOf(turned.B), join});
+            SeedsOf({turned, LocalHullsOf(turned.A), LocalHullsOf(turned.B), join, halvings});
         if (!seeds) {
             continue;
         }
@@ -1876,9 +1919,10 @@ namespace {
         direction = AdvanceInFrame(pair, a, b);
     }
     if (direction) {
-        std::optional<std::vector<Seed>> seeds = SeedsOf({pair, a, b, s.Join});
+        const int halvings = HalvingsFor(pair, s);
+        std::optional<std::vector<Seed>> seeds = SeedsOf({pair, a, b, s.Join, halvings});
         if (!seeds) {
-            seeds = SeedsInFrame(pair, a, b, s.Join);
+            seeds = SeedsInFrame(pair, a, b, s.Join, halvings);
         }
         return SettleTransverse(pair, seeds, *direction, found);
     }
