@@ -2468,7 +2468,12 @@ a large part of the radius is not proved convex in one box. A step not
 proved over the wider band is tried over the band of eight tolerances before
 it is halved. The width is a choice of box, not part of what is proved. The
 wide boxes' sides are widened outward to a dyadic grid of each searched
-domain, so that consecutive regions share most of their sides. The boxes
+domain, so that consecutive regions share most of their sides. A side within a
+quarter of a step short of the grid is moved a step further: on a line of
+symmetry the sides fall exactly on it, and the last bit of a guess would
+otherwise decide the region's width, and with it how much is left for the
+search beside the valley. The guesses themselves are Newton's method in
+doubles, on the patches' poles; they prove nothing. The boxes
 become arcs, recorded where the search has found nothing yet, and settled
 regions, which the search carves away as it does a node's, cutting the larger
 patch of a pair first (as it splits): a long region of thin boxes would
@@ -2650,8 +2655,9 @@ a valley of some two hundred and fifty regions took about a hundred thousand
 visits at a band of eight tolerances, and thirty thousand at thirty-two,
 against a budget of :math:`2^{14}`. The budget is therefore
 :math:`2^{14} + 2^{9} R` visits, :math:`R` the number of regions settled so
-far. An axial chart of proportional weights on a rational cylinder takes the
-most measured, about 430 visits a region. The budget bounds work only; what a
+far. A quadric that touches another along a line through its knot line takes the
+most measured, about 450 visits a region; the valleys on rational cylinders
+take 270 to 340. The budget bounds work only; what a
 visit proves is unchanged, and the search still ends, a trace settling
 finitely many regions.
 
