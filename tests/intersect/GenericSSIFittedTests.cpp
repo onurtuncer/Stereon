@@ -405,6 +405,18 @@ TEST_CASE("a transverse generic SSI loop is a certified periodic cubic",
     }
 }
 
+/// ADR-0066: the samples are spaced for the cubic they carry. Spaced so that
+/// their chords met the bound, the loop took 1161 poles, not 292.
+TEST_CASE("a fitted SSI loop takes the samples a cubic needs, not a polyline's",
+          "[intersect][generic][fitted][spacing]")
+{
+    for (const auto& result : BothWays(Surface{Flat(0.1)}, Surface{Paraboloid()}, 1)) {
+        const auto* space = result.Branches.front().Curve3d.Target<BSplineCurve>();
+        REQUIRE(space != nullptr);
+        CHECK(space->Poles.size() <= 400);
+    }
+}
+
 /// MR: knot insertion leaves the fitted branch on the same closed form.
 TEST_CASE("a fitted SSI branch is the same across inserted knot lines",
           "[intersect][generic][fitted][knot]")
