@@ -37,7 +37,7 @@
   \node[box,right=22mm of arcs] (join) {Join arcs whose crossings agree on a shared edge};
   \node[box,below=of join] (guide) {Chord-length guide through each branch};
   \node[box,below=of guide] (onto) {Move guide points onto $f = 0$; cut at the implicit side's seams};
-  \node[box,below=of onto] (fit) {Fit curve and pcurves on one parameter; double the samples};
+  \node[box,below=of onto] (fit) {Fit curve and pcurves on one parameter; add samples where it is off};
   \node[stop,below=of fit] (cert) {\texttt{CertifyDeviation} on both surfaces};
   \draw[->,dashed] (arcs) -- node[above,align=center] {stack\\empty} (join);
   \draw[->] (join) -- (guide);

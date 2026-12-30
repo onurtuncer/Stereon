@@ -18,6 +18,7 @@ module;
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <numbers>
@@ -2178,11 +2179,31 @@ WithoutSlivers(const Guide& guide, const std::vector<double>& cuts, const double
     return WithoutSlivers(guide, cuts, resolution);
 }
 
+/// Points of the branch over a piece [g0, g1] of the guide, at increasing
+/// fractions of it: dyadic, so that a halved interval's midpoint is exact.
 struct Samples {
+    std::vector<double> At;
     std::vector<Point3> Points;
     std::vector<Point2> OnCarrier;
     std::vector<Point2> OnImplicit;
+
+    /// One more sample, past the last.
+    void Add(const double at, const BranchPoint& p)
+    {
+        At.push_back(at);
+        Points.push_back(p.X);
+        OnCarrier.push_back(p.OnCarrier);
+        OnImplicit.push_back(p.OnImplicit);
+    }
 };
+
+/// The branch at the fraction `at` of the piece [g0, g1].
+[[nodiscard]] Result<BranchPoint> PointAlong(const Roles& r, const Guide& guide, const double g0,
+                                             const double g1, const double at,
+                                             const BranchPoint& near)
+{
+    return PointOf(r, guide, g0 + (g1 - g0) * at, near);
+}
 
 /// count + 1 points of the branch at even guide parameters over [g0, g1].
 [[nodiscard]] Result<Samples> SamplePiece(const Roles& r, const Guide& guide, const double g0,
@@ -2190,16 +2211,11 @@ struct Samples {
                                           const BranchPoint& start)
 {
     Samples s;
-    s.Points.reserve(count + 1);
-    s.OnCarrier.reserve(count + 1);
-    s.OnImplicit.reserve(count + 1);
     BranchPoint near = start;
     for (std::size_t i = 0; i <= count; ++i) {
-        const double g = g0 + (g1 - g0) * static_cast<double>(i) / static_cast<double>(count);
-        STEREON_TRY(near, PointOf(r, guide, g, near));
-        s.Points.push_back(near.X);
-        s.OnCarrier.push_back(near.OnCarrier);
-        s.OnImplicit.push_back(near.OnImplicit);
+        const double at = static_cast<double>(i) / static_cast<double>(count);
+        STEREON_TRY(near, PointAlong(r, guide, g0, g1, at, near));
+        s.Add(at, near);
     }
     return s;
 }
@@ -2232,35 +2248,115 @@ void Chart(std::vector<Point2>& uv, const std::array<bool, 2>& periodic)
 [[nodiscard]] Result<IntersectionBranch> FitPiece(const Roles& r, Samples s, const Interval& range)
 {
     Chart(s.OnImplicit, ImplicitPeriodic(r));
-    STEREON_TRY(const CurveFit fit, Interpolate(s.Points, 3, Parametrization::Uniform));
-    STEREON_TRY(BSplineCurve curve, Reparametrized(fit.Curve, range));
-    STEREON_TRY(const CurveFit2d fitC, Interpolate(s.OnCarrier, 3, Parametrization::Uniform));
-    STEREON_TRY(BSplineCurve2d onC, Reparametrized(fitC.Curve, range));
-    STEREON_TRY(const CurveFit2d fitI, Interpolate(s.OnImplicit, 3, Parametrization::Uniform));
-    STEREON_TRY(BSplineCurve2d onI, Reparametrized(fitI.Curve, range));
+    const std::vector<double> knots = AveragedKnots(s.At, 3);
+    const auto inPlane = [&](const std::vector<Point2>& points) {
+        std::vector<Point3> lifted;
+        lifted.reserve(points.size());
+        for (const Point2& p : points) {
+            lifted.push_back({p.X, p.Y, 0.0});
+        }
+        std::vector<Point2> poles;
+        poles.reserve(points.size());
+        for (const Point3& p : InterpolatingPoles(lifted, s.At, knots, 3)) {
+            poles.push_back({p.X, p.Y});
+        }
+        return Reparametrized(BSplineCurve2d{3, knots, std::move(poles), {}}, range);
+    };
+    STEREON_TRY(
+        BSplineCurve curve,
+        Reparametrized(BSplineCurve{3, knots, InterpolatingPoles(s.Points, s.At, knots, 3), {}},
+                       range));
+    STEREON_TRY(BSplineCurve2d onC, inPlane(s.OnCarrier));
+    STEREON_TRY(BSplineCurve2d onI, inPlane(s.OnImplicit));
     return Crossing(Curve(std::move(curve)), Curve2d(std::move(onC)), Curve2d(std::move(onI)),
                     range);
 }
 
-/// The largest deviation at the midpoints between the samples, of the fit
-/// from the branch: a guide to the sample count; the certificate proves.
-[[nodiscard]] Result<double> MidpointDeviation(const Roles& r, const Guide& guide, const double g0,
-                                               const double g1, const IntersectionBranch& branch,
-                                               const std::size_t count, const BranchPoint& start)
+/// The branch midway between each two neighbouring samples, and how far the
+/// fit is from it there: a guide to where samples are missing; the
+/// certificate proves.
+struct Midpoints {
+    Samples Between;
+    std::vector<double> Deviations;
+};
+
+/// The midpoints of the samples' intervals, on the branch and against the fit.
+[[nodiscard]] Result<Midpoints> MidpointsOf(const Roles& r, const Guide& guide, const double g0,
+                                            const double g1, const IntersectionBranch& branch,
+                                            const std::vector<double>& at, const BranchPoint& start)
 {
-    double worst = 0.0;
+    Midpoints m;
     BranchPoint near = start;
     const double width = Extent(branch.Range);
-    for (std::size_t i = 0; i < count; ++i) {
-        const double s = (static_cast<double>(i) + 0.5) / static_cast<double>(count);
-        STEREON_TRY(near, PointOf(r, guide, g0 + (g1 - g0) * s, near));
+    for (std::size_t i = 1; i < at.size(); ++i) {
+        const double s = 0.5 * (at[i - 1] + at[i]);
+        STEREON_TRY(near, PointAlong(r, guide, g0, g1, s, near));
         const double t = branch.Range.GetLower() + width * s;
         const Point3 on = Eval(branch.Curve3d, t);
-        worst = std::max({worst, Distance(on, near.X),
-                          Distance(on, Eval(*r.CarrierErased, Eval(branch.OnA, t))),
-                          Distance(on, Eval(*r.ImplicitErased, Eval(branch.OnB, t)))});
+        m.Between.Add(s, near);
+        m.Deviations.push_back(std::max(
+            {Distance(on, near.X), Distance(on, Eval(*r.CarrierErased, Eval(branch.OnA, t))),
+             Distance(on, Eval(*r.ImplicitErased, Eval(branch.OnB, t)))}));
     }
-    return worst;
+    return m;
+}
+
+/// The samples' intervals to halve: those whose midpoint deviates by more
+/// than `allowed`, and then any more than twice as wide as a neighbour will
+/// be, so that the spacing, and with it the fit's knots, stays graded.
+[[nodiscard]] std::vector<bool> IntervalsToHalve(const std::vector<double>& at,
+                                                 const std::vector<double>& deviations,
+                                                 const double allowed)
+{
+    std::vector<bool> halve(deviations.size());
+    for (std::size_t i = 0; i < halve.size(); ++i) {
+        halve[i] = !(deviations[i] <= allowed);
+    }
+    const auto width = [&](const std::size_t i) {
+        return (at[i + 1] - at[i]) * (halve[i] ? 0.5 : 1.0);
+    };
+    // One interval's halving can only ask for a wider neighbour's, so a
+    // sweep each way settles all of them.
+    const auto grade = [&](const std::size_t i, const std::size_t neighbour) {
+        halve[i] = halve[i] || width(i) > 2.0 * width(neighbour);
+    };
+    for (std::size_t i = 1; i < halve.size(); ++i) {
+        grade(i, i - 1);
+    }
+    for (std::size_t i = halve.size() - 1; i > 0; --i) {
+        grade(i - 1, i);
+    }
+    return halve;
+}
+
+/// Whether halving these intervals keeps every one at least the piece over
+/// SampleBudget wide, which bounds their number too.
+[[nodiscard]] bool WithinSampleBudget(const std::vector<double>& at, const std::vector<bool>& halve)
+{
+    constexpr double Narrowest = 1.0 / static_cast<double>(SampleBudget);
+    for (std::size_t i = 0; i < halve.size(); ++i) {
+        if (halve[i] && 0.5 * (at[i + 1] - at[i]) < Narrowest) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// The samples with the midpoints of the intervals to halve among them.
+[[nodiscard]] Samples Refined(const Samples& s, const Samples& between,
+                              const std::vector<bool>& halve)
+{
+    const auto point = [](const Samples& from, const std::size_t i) {
+        return BranchPoint{from.Points[i], from.OnCarrier[i], from.OnImplicit[i]};
+    };
+    Samples refined;
+    for (std::size_t i = 0; i < s.At.size(); ++i) {
+        refined.Add(s.At[i], point(s, i));
+        if (i < halve.size() && halve[i]) {
+            refined.Add(between.At[i], point(between, i));
+        }
+    }
+    return refined;
 }
 
 [[nodiscard]] Result<void> CheckSizeBox(const Samples& s)
@@ -2288,7 +2384,6 @@ void Chart(std::vector<Point2>& uv, const std::array<bool, 2>& periodic)
 {
     std::vector<double> cuts;
     const auto periodic = ImplicitPeriodic(r);
-    const double count = static_cast<double>(samples.OnImplicit.size() - 1);
     for (std::size_t axis = 0; axis < periodic.size(); ++axis) {
         if (!periodic[axis]) {
             continue;
@@ -2300,8 +2395,8 @@ void Chart(std::vector<Point2>& uv, const std::array<bool, 2>& periodic)
             if (PeriodOf(angle(i - 1)) == PeriodOf(angle(i))) {
                 continue;
             }
-            const Followed from{g0 + (g1 - g0) * static_cast<double>(i - 1) / count, angle(i - 1)};
-            const Followed to{g0 + (g1 - g0) * static_cast<double>(i) / count, angle(i)};
+            const Followed from{g0 + (g1 - g0) * samples.At[i - 1], angle(i - 1)};
+            const Followed to{g0 + (g1 - g0) * samples.At[i], angle(i)};
             STEREON_TRY(const double cut, SeamBetween(r, guide, static_cast<int>(axis), from, to));
             const Point3 point = Eval(guide.Curve, cut);
             if (g0 < cut && cut < g1 && Distance(point, Eval(guide.Curve, g0)) > resolution &&
@@ -2320,26 +2415,30 @@ struct PieceFit {
     std::vector<double> Cuts;
 };
 
-/// The certified branch over the guide's parameters [g0, g1]: the samples
-/// doubled until the midpoints agree with the branch and the certificate
-/// holds, within the sample budget.
+/// The certified branch over the guide's parameters [g0, g1]. The samples
+/// start even and are doubled only where the midpoints show the fit off the
+/// branch, since most of a branch is smooth and a few short stretches are
+/// not; everywhere, where the midpoints agree and the certificate does not.
+/// No interval is halved below the piece over SampleBudget, and there are at
+/// most SampleBudget of them.
 [[nodiscard]] Result<PieceFit> FitCertified(const Roles& r, const Guide& guide, const double g0,
                                             const double g1, const BranchPoint& start,
                                             const Context& ctx)
 {
     const double target = ctx.GetResolution();
     const Interval range{guide.Length * g0, guide.Length * g1};
-    for (std::size_t count = InitialSamples;; count *= 2) {
-        STEREON_TRY(Samples samples, SamplePiece(r, guide, g0, g1, count, start));
+    STEREON_TRY(Samples samples, SamplePiece(r, guide, g0, g1, InitialSamples, start));
+    while (true) {
         STEREON_TRY_VOID(CheckSizeBox(samples));
         STEREON_TRY(std::vector<double> cuts, SampleCuts(r, guide, g0, g1, samples, target));
         if (!cuts.empty()) {
             return PieceFit{std::nullopt, std::move(cuts)};
         }
-        STEREON_TRY(IntersectionBranch branch, FitPiece(r, std::move(samples), range));
-        STEREON_TRY(const double deviation,
-                    MidpointDeviation(r, guide, g0, g1, branch, count, start));
-        if (deviation <= target / 4.0) {
+        STEREON_TRY(IntersectionBranch branch, FitPiece(r, samples, range));
+        STEREON_TRY(const Midpoints middle,
+                    MidpointsOf(r, guide, g0, g1, branch, samples.At, start));
+        std::vector<bool> halve = IntervalsToHalve(samples.At, middle.Deviations, target / 4.0);
+        if (std::ranges::none_of(halve, std::identity{})) {
             const Result<void> certified =
                 Certify(branch, *r.CarrierErased, *r.ImplicitErased, ctx);
             if (certified) {
@@ -2348,13 +2447,15 @@ struct PieceFit {
             if (certified.error().GetCode() != ErrorCode::CertificationFailed) {
                 return std::unexpected(certified.error());
             }
+            halve.assign(halve.size(), true);
         }
-        if (count >= SampleBudget) {
+        if (!WithinSampleBudget(samples.At, halve)) {
             return Fail(ErrorCode::CertificationFailed,
                         "Intersect: a traced branch exceeds the sample budget before it "
                         "certifies within the resolution " +
                             Number(target) + " mm");
         }
+        samples = Refined(samples, middle.Between, halve);
     }
 }
 

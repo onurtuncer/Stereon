@@ -261,6 +261,30 @@ TEST_CASE("a cylinder and a cone with skew axes, the cylinder's box bounded", "[
     REQUIRE_FALSE(result->Branches.empty());
 }
 
+/// The cylinder lies beside the cone's apex, so each closed branch has a short
+/// sharp stretch near it and is smooth elsewhere. Samples are added at the
+/// stretch alone: evenly spaced, the whole branch took thousands.
+TEST_CASE("a branch with one sharp stretch is sampled closely only there", "[intersect][trace]")
+{
+    for (const double scale : {1.0, 10.0}) {
+        CAPTURE(scale);
+        const Surface cylinder{Cylinder{Point3{scale, 0.0, 0.0}, 0.9 * scale, X, Y, true}};
+        const Surface cone{Cone{Point3{}, 0.0, pi / 6.0, X, Y, true}};
+        const Box2 around{Interval{0.0, 2.0 * pi}, Interval{-9.0 * scale, 9.0 * scale}};
+        const auto result = Intersect(cylinder, around, cone, around, ctx);
+        INFO(IntersectTest::ErrorText(result));
+        REQUIRE(result);
+        REQUIRE_FALSE(result->Branches.empty());
+        RequireCertified(*result, cylinder, cone);
+        for (const Stereon::IntersectionBranch& branch : result->Branches) {
+            const auto* curve = branch.Curve3d.Target<Stereon::BSplineCurve>();
+            REQUIRE(curve != nullptr);
+            CAPTURE(curve->Poles.size());
+            CHECK(curve->Poles.size() < 512); // 1025 to 8193 when evenly spaced
+        }
+    }
+}
+
 TEST_CASE("a cone against a sphere off its axis", "[intersect][trace]")
 {
     const Surface cone{Cone{Point3{}, 1.0, pi / 6.0, X, Y, true}};
