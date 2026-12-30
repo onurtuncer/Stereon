@@ -678,11 +678,18 @@ function of the guide's parameter. Where the implicit side's angle,
 followed continuously with steps refined below an eighth of a turn, crosses
 a whole number of periods, the branch is cut, so that each pcurve keeps to
 one chart. A branch through a pole, where the angle turns a half turn in no
-distance, is refused. The pieces are fitted uniformly on the guide's
-parameter, scaled to arc length, with the samples doubled from 32 until the
-midpoints agree with the branch and ``CertifyDeviation`` proves the curve
-within the resolution of both surfaces. Beyond :math:`2^{14}` samples the
-result is ``CertificationFailed``.
+distance, is refused. The pieces are fitted on the guide's parameter,
+scaled to arc length, through 32 even intervals at first. An interval is
+halved where the fit's midpoint is more than a quarter of the resolution off
+the branch, and where it would be more than twice as wide as a neighbour:
+most of a branch is smooth, and the stretches that need close samples, as
+beside a near tangency, are short. Once every midpoint agrees,
+``CertifyDeviation`` proves the curve within the resolution of both surfaces,
+or every interval is halved. The implicit side's angles are held to the base
+turn, control points included, so a fit that slips over the seam between two
+samples is refused there, and the closer samples find the crossing and cut the
+branch. A piece that would need an interval narrower
+than :math:`2^{-14}` of it is ``CertificationFailed``.
 
 *Cost.* Pruning makes the number of boxes grow with the length of the
 intersection over the box size at which arcs certify, not with the area of
