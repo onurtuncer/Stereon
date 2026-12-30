@@ -685,7 +685,10 @@ the branch, and where it would be more than twice as wide as a neighbour:
 most of a branch is smooth, and the stretches that need close samples, as
 beside a near tangency, are short. Once every midpoint agrees,
 ``CertifyDeviation`` proves the curve within the resolution of both surfaces,
-or every interval is halved. A piece that would need an interval narrower
+or every interval is halved. The implicit side's angles are held to the base
+turn, control points included, so a fit that slips over the seam between two
+samples is refused there, and the closer samples find the crossing and cut the
+branch. A piece that would need an interval narrower
 than :math:`2^{-14}` of it is ``CertificationFailed``.
 
 *Cost.* Pruning makes the number of boxes grow with the length of the

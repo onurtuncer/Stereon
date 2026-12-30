@@ -2245,11 +2245,16 @@ void Chart(std::vector<Point2>& uv, const std::array<bool, 2>& periodic)
 }
 
 /// The fitted branch over a piece, on the parameter range given.
+/// The implicit side's angles are held in the base turn, control points and
+/// all (HoldInBaseTurn says why): a fit that leaves it between two samples, at
+/// a seam crossing they missed, is then off the branch there, so the midpoints
+/// or the certificate refuse it and the closer samples find the crossing.
 [[nodiscard]] Result<IntersectionBranch> FitPiece(const Roles& r, Samples s, const Interval& range)
 {
-    Chart(s.OnImplicit, ImplicitPeriodic(r));
+    const std::array<bool, 2> periodic = ImplicitPeriodic(r);
+    Chart(s.OnImplicit, periodic);
     const std::vector<double> knots = AveragedKnots(s.At, 3);
-    const auto inPlane = [&](const std::vector<Point2>& points) {
+    const auto inPlane = [&](const std::vector<Point2>& points, const std::array<bool, 2>& held) {
         std::vector<Point3> lifted;
         lifted.reserve(points.size());
         for (const Point2& p : points) {
@@ -2258,7 +2263,10 @@ void Chart(std::vector<Point2>& uv, const std::array<bool, 2>& periodic)
         std::vector<Point2> poles;
         poles.reserve(points.size());
         for (const Point3& p : InterpolatingPoles(lifted, s.At, knots, 3)) {
-            poles.push_back({p.X, p.Y});
+            const auto kept = [](const double x, const bool hold) {
+                return hold ? std::clamp(x, 0.0, CirclePeriod - TurnRounding) : x;
+            };
+            poles.push_back({kept(p.X, held[0]), kept(p.Y, held[1])});
         }
         return Reparametrized(BSplineCurve2d{3, knots, std::move(poles), {}}, range);
     };
@@ -2266,8 +2274,8 @@ void Chart(std::vector<Point2>& uv, const std::array<bool, 2>& periodic)
         BSplineCurve curve,
         Reparametrized(BSplineCurve{3, knots, InterpolatingPoles(s.Points, s.At, knots, 3), {}},
                        range));
-    STEREON_TRY(BSplineCurve2d onC, inPlane(s.OnCarrier));
-    STEREON_TRY(BSplineCurve2d onI, inPlane(s.OnImplicit));
+    STEREON_TRY(BSplineCurve2d onC, inPlane(s.OnCarrier, {false, false}));
+    STEREON_TRY(BSplineCurve2d onI, inPlane(s.OnImplicit, periodic));
     return Crossing(Curve(std::move(curve)), Curve2d(std::move(onC)), Curve2d(std::move(onI)),
                     range);
 }

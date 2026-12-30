@@ -517,3 +517,55 @@ TEST_CASE("MR audit narrow sphere seam excursions remain complete certified circ
         }
     }
 }
+
+/// The sphere's chart is turned until its seam only just cuts the circle, or
+/// just misses it, on either side: the crossings then lie closer together than
+/// the first samples. Every pcurve stays in [0, 2 pi], between samples too.
+TEST_CASE("a traced branch that grazes the seam stays in the base turn",
+          "[intersect][trace][regression]")
+{
+    const Vec3 normal{-2.5, -4.875, -3.0};
+    const Point3 center{-5.0, -5.0, -5.0};
+    const Vec3 axis = normal / Length(normal);
+    const Surface plane{IntersectTest::PlaneWithNormal(center + (-5.0 / 8.0) * axis, normal)};
+    // The circle's extreme longitudes, from the section answered in closed form.
+    double least = 10.0;
+    double most = -10.0;
+    const auto section = Intersect(plane, Surface{Sphere{center, 1.0, X, Y}}, ctx);
+    REQUIRE(section);
+    for (const Stereon::IntersectionBranch& branch : section->Branches) {
+        for (const double t : IntersectTest::SamplesOf(branch.Range, 100000)) {
+            const Vec3 d = Eval(branch.Curve3d, t) - center;
+            const double u = std::atan2(d.Y, d.X);
+            least = std::min(least, u);
+            most = std::max(most, u);
+        }
+    }
+    for (const double edge : {least, most}) {
+        for (int k = 4; k <= 40; k += 2) {
+            for (const double sign : {1.0, -1.0}) {
+                CAPTURE(edge, k, sign);
+                const double a = edge + sign * std::ldexp(1.0, -k);
+                const Vec3 x{std::cos(a), std::sin(a), 0.0};
+                const Vec3 y{-std::sin(a), std::cos(a), 0.0};
+                const Surface sphere{Sphere{center, 1.0, x, y}};
+                const auto result = Stereon::Detail::ImplicitTrace(plane, Domain(plane), sphere,
+                                                                   Domain(sphere), ctx);
+                INFO(IntersectTest::ErrorText(result));
+                REQUIRE(result);
+                RequireCertified(*result, plane, sphere);
+                double lo = 0.0;
+                double hi = 2.0 * pi;
+                for (const Stereon::IntersectionBranch& branch : result->Branches) {
+                    for (const double t : IntersectTest::SamplesOf(branch.Range, 4096)) {
+                        const double u = Eval(branch.OnB, t).X;
+                        lo = std::min(lo, u);
+                        hi = std::max(hi, u);
+                    }
+                }
+                CHECK(lo == 0.0);
+                CHECK(hi == 2.0 * pi);
+            }
+        }
+    }
+}
