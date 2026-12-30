@@ -1154,6 +1154,7 @@ struct SurfaceEnclosure {
         return Narrowed(hull, at, slopeU, slopeV, OffsetOver(u, mu), OffsetOver(v, mv));
     }
 
+    /// The value of a net above the degree.
     [[nodiscard]] static Homogeneous4 Zero()
     {
         return {Interval{0.0}, Interval{0.0}, Interval{0.0}, Interval{0.0}};
@@ -1176,59 +1177,97 @@ struct SurfaceEnclosure {
         return hull;
     }
 
-    /// Every net up to the order `top` over a box, as OverNet gives each. In
-    /// one knot span each way the nets share the work: a net differentiated
-    /// i times along u has the surface's span less i, its basis there serves
-    /// every net of that i, and its hull is also the slope of the nets below.
+    /// Nets by their orders along u and v.
     using Orders = std::array<std::array<Homogeneous4, Top + 1>, Top + 1>;
-    [[nodiscard]] Orders NetsOver(const Interval& u, const Interval& v, const std::size_t top) const
+
+    /// The basis functions at the middle of a box in the surface's cell, for
+    /// the nets differentiated k times along that direction, k up to `top`:
+    /// such a net has the surface's span less k.
+    struct CellBases {
+        std::array<ActiveBasis, Top + 1> AlongU{};
+        std::array<ActiveBasis, Top + 1> AlongV{};
+    };
+
+    /// The bases a cell's nets share.
+    [[nodiscard]] CellBases BasesIn(const ActiveSpans& cell, const double mu, const double mv,
+                                    const std::size_t top) const
     {
-        Orders a{};
-        const ActiveSpans cell = SpansOver(*Nets[0][0], u, v);
-        if (cell.U0 != cell.U1 || cell.V0 != cell.V1) {
-            for (std::size_t n = 0; n <= top; ++n) {
-                for (std::size_t i = 0; i <= n; ++i) {
-                    a[i][n - i] = OverNet(i, n - i, u, v);
-                }
-            }
-            return a;
-        }
-        Orders hulls{};
-        for (std::size_t n = 0; n <= std::min(top + 1, Top); ++n) {
-            for (std::size_t i = 0; i <= n; ++i) {
-                const TensorSpline* net = Net(i, n - i);
-                hulls[i][n - i] = net != nullptr
-                                      ? PoleHull(*net, {cell.U0 - i, cell.U0 - i, cell.V0 - (n - i),
-                                                        cell.V0 - (n - i)})
-                                      : Zero();
-            }
-        }
-        const double mu = 0.5 * (u.GetLower() + u.GetUpper());
-        const double mv = 0.5 * (v.GetLower() + v.GetUpper());
-        std::array<ActiveBasis, Top + 1> alongU{};
-        std::array<ActiveBasis, Top + 1> alongV{};
+        CellBases bases;
         for (std::size_t k = 0; k <= top; ++k) {
             if (const TensorSpline* net = Net(k, 0)) {
-                alongU[k] = BasisIn(net->KnotsU, net->DegreeU, net->CountU, cell.U0 - k, mu);
+                bases.AlongU[k] = BasisIn(net->KnotsU, net->DegreeU, net->CountU, cell.U0 - k, mu);
             }
             if (const TensorSpline* net = Net(0, k)) {
-                alongV[k] = BasisIn(net->KnotsV, net->DegreeV, net->CountV, cell.V0 - k, mv);
+                bases.AlongV[k] = BasisIn(net->KnotsV, net->DegreeV, net->CountV, cell.V0 - k, mv);
             }
         }
-        const Interval offsetU = OffsetOver(u, mu);
-        const Interval offsetV = OffsetOver(v, mv);
+        return bases;
+    }
+
+    /// The hull of each net's active poles in the surface's cell; zero for a
+    /// net above the degree.
+    [[nodiscard]] Orders HullsIn(const ActiveSpans& cell, const std::size_t top) const
+    {
+        Orders hulls{};
         for (std::size_t n = 0; n <= top; ++n) {
             for (std::size_t i = 0; i <= n; ++i) {
                 const std::size_t j = n - i;
                 const TensorSpline* net = Net(i, j);
-                a[i][j] = hulls[i][j];
-                const bool slopes = net != nullptr &&
-                                    (net->DegreeU == 0 || Net(i + 1, j) != nullptr) &&
-                                    (net->DegreeV == 0 || Net(i, j + 1) != nullptr);
-                if (slopes) {
-                    a[i][j] = Narrowed(hulls[i][j], ValueAt(*net, alongU[i], alongV[j]),
-                                       hulls[i + 1][j], hulls[i][j + 1], offsetU, offsetV);
+                hulls[i][j] =
+                    net != nullptr
+                        ? PoleHull(*net, {cell.U0 - i, cell.U0 - i, cell.V0 - j, cell.V0 - j})
+                        : Zero();
+            }
+        }
+        return hulls;
+    }
+
+    /// Whether the net is there with the nets that hold its slopes.
+    [[nodiscard]] bool HasSlopes(const std::size_t i, const std::size_t j) const
+    {
+        const TensorSpline* net = Net(i, j);
+        return net != nullptr && (net->DegreeU == 0 || Net(i + 1, j) != nullptr) &&
+               (net->DegreeV == 0 || Net(i, j + 1) != nullptr);
+    }
+
+    /// Every net up to the order `top` over a box in one cell of the surface,
+    /// each as OverNet gives it, from one set of bases and hulls: a net's hull
+    /// is also the slope of the nets below it.
+    [[nodiscard]] Orders NetsIn(const ActiveSpans& cell, const Interval& u, const Interval& v,
+                                const std::size_t top) const
+    {
+        const Orders hulls = HullsIn(cell, std::min(top + 1, Top));
+        const double mu = 0.5 * (u.GetLower() + u.GetUpper());
+        const double mv = 0.5 * (v.GetLower() + v.GetUpper());
+        const CellBases bases = BasesIn(cell, mu, mv, top);
+        const Interval offsetU = OffsetOver(u, mu);
+        const Interval offsetV = OffsetOver(v, mv);
+        Orders a = hulls;
+        for (std::size_t n = 0; n <= top; ++n) {
+            for (std::size_t i = 0; i <= n; ++i) {
+                const std::size_t j = n - i;
+                if (HasSlopes(i, j)) {
+                    a[i][j] =
+                        Narrowed(hulls[i][j], ValueAt(*Net(i, j), bases.AlongU[i], bases.AlongV[j]),
+                                 hulls[i + 1][j], hulls[i][j + 1], offsetU, offsetV);
                 }
+            }
+        }
+        return a;
+    }
+
+    /// Every net up to the order `top` over a box, sharing the work where the
+    /// box lies in one cell of the surface.
+    [[nodiscard]] Orders NetsOver(const Interval& u, const Interval& v, const std::size_t top) const
+    {
+        const ActiveSpans cell = SpansOver(*Nets[0][0], u, v);
+        if (cell.U0 == cell.U1 && cell.V0 == cell.V1) {
+            return NetsIn(cell, u, v, top);
+        }
+        Orders a{};
+        for (std::size_t n = 0; n <= top; ++n) {
+            for (std::size_t i = 0; i <= n; ++i) {
+                a[i][n - i] = OverNet(i, n - i, u, v);
             }
         }
         return a;

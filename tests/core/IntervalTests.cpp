@@ -235,6 +235,38 @@ TEST_CASE("an exact zero operand leaves the result exact", "[core][interval][adr
     STATIC_REQUIRE(component == zero);
 }
 
+/// Each bound of a rounded product is the next double outward, on either side
+/// of zero, and stays put at infinity.
+TEST_CASE("the bounds step by one unit in the last place either side of zero",
+          "[core][interval][adr-0002]")
+{
+    for (const double x : {1.0, 1.5, 3.0, 0x1p-1000, 0x1p1000}) {
+        for (const double sign : {1.0, -1.0}) {
+            const Interval product = Interval{sign * x} * Interval{1.0};
+            CHECK(product.GetLower() == std::nextafter(sign * x, -Inf));
+            CHECK(product.GetUpper() == std::nextafter(sign * x, Inf));
+        }
+    }
+    const double largest = std::numeric_limits<double>::max();
+    CHECK((Interval{largest} * Interval{2.0}).GetUpper() == Inf);
+    CHECK((Interval{largest} * Interval{2.0}).GetLower() == Inf);
+    CHECK((Interval{-Inf, 1.0} * Interval{1.0}).GetLower() == -Inf);
+}
+
+/// Weighted gives the general product's bounds, for zero, unbounded and empty
+/// operands too.
+TEST_CASE("a product with a non-negative weight", "[core][interval][adr-0002]")
+{
+    CHECK(Weighted(Interval{-2.0, 3.0}, Interval{0.25, 0.5}) ==
+          Interval{-2.0, 3.0} * Interval{0.25, 0.5});
+    CHECK(Weighted(Interval{-3.0, -2.0}, Interval{0.0, 0.5}) ==
+          Interval{-3.0, -2.0} * Interval{0.0, 0.5});
+    CHECK(Weighted(Interval{2.0, 3.0}, Interval{0.0}) == Interval{0.0});
+    CHECK(Weighted(Interval::Everything(), Interval{0.0, 1.0}) == Interval::Everything());
+    CHECK(Weighted(Interval{}, Interval{1.0}).IsEmpty());
+    CHECK(Weighted(Interval{1.0}, Interval{}).IsEmpty());
+}
+
 TEST_CASE("squaring and square roots", "[core][interval][adr-0002]")
 {
     // Squared knows both factors are the same value; i * i does not.
@@ -286,6 +318,12 @@ TEST_CASE("interval arithmetic encloses every real result", "[core][interval][ad
         RC_ASSERT(Contains(-a, -x));
     });
 
+    rc::prop("a non-negative weight's product is the product", [] {
+        const Interval x = *SmallInterval();
+        const Interval w = *rc::gen::suchThat(
+            SmallInterval(), [](const Interval& i) { return i.GetLower() >= 0.0; });
+        RC_ASSERT(Weighted(x, w) == x * w);
+    });
     rc::prop("quotients and square roots", [] {
         const Interval a = *SmallInterval();
         const Interval b = *SmallInterval();

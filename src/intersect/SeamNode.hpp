@@ -1238,6 +1238,8 @@ struct GuessSystem {
     DoubleMatrix<4> J;
 };
 
+/// Newton's system for a common tangency, e . (S - C) = 0 and S_u, S_v
+/// normal to N_C, at the two jets.
 [[nodiscard]] GuessSystem GuessSystemOf(const PointJet& s, const PointJet& c, const Vec3& e1,
                                         const Vec3& e2)
 {

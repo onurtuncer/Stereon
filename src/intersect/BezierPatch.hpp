@@ -456,6 +456,7 @@ struct Hulls {
 /// steps share.
 class Blender {
 public:
+    /// The two weights, enclosed once.
     explicit Blender(const Interval& t)
         : m_T(t)
         , m_Rest(Interval{1.0} - t)
@@ -476,6 +477,7 @@ public:
     }
 
 private:
+    /// The step on each homogeneous coordinate.
     [[nodiscard]] HPoint Between(const HPoint& a, const HPoint& b) const
     {
         return {Between(a.X, b.X), Between(a.Y, b.Y), Between(a.Z, b.Z), Between(a.W, b.W)};
