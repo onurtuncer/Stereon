@@ -653,8 +653,16 @@ struct ValleyGuesses {
     return ValleyGuesses{*first, *middle, *last};
 }
 
+/// How far short of a side of its grid, in the grid's steps, an end is still
+/// moved a step on. A valley on a line of symmetry puts the ends exactly on
+/// the grid. Without a margin they stayed there, the settled region as narrow
+/// as its band, or moved a whole step on, as the guess's last bit fell; and
+/// the narrow regions leave a strip beside the valley where the surfaces are
+/// so near that the search cuts it finely.
+constexpr double SnapMargin = 0.25;
+
 /// The interval widened outward to a dyadic grid of its stretch: each end
-/// moved to the nearest multiple, from the stretch's lower end, of the
+/// moved to the nearest multiple at least SnapMargin steps on, from the stretch's lower end, of the
 /// largest power of two no more than half the interval's width, and kept in
 /// the stretch. The regions of consecutive steps then share most of their
 /// sides, which the search cuts patches along: sides a rounding apart would
@@ -667,8 +675,8 @@ struct ValleyGuesses {
     }
     const double grid = std::ldexp(1.0, std::ilogb(width) - 1);
     const double origin = stretch.GetLower();
-    const double lower = origin + std::floor((x.GetLower() - origin) / grid) * grid;
-    const double upper = origin + std::ceil((x.GetUpper() - origin) / grid) * grid;
+    const double lower = origin + std::floor((x.GetLower() - origin) / grid - SnapMargin) * grid;
+    const double upper = origin + std::ceil((x.GetUpper() - origin) / grid + SnapMargin) * grid;
     return Intersection(Interval{std::min(lower, x.GetLower()), std::max(upper, x.GetUpper())},
                         stretch);
 }

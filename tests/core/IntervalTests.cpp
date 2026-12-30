@@ -249,7 +249,7 @@ TEST_CASE("the bounds step by one unit in the last place either side of zero",
     }
     const double largest = std::numeric_limits<double>::max();
     CHECK((Interval{largest} * Interval{2.0}).GetUpper() == Inf);
-    CHECK((Interval{largest} * Interval{2.0}).GetLower() == Inf);
+    CHECK((Interval{largest} * Interval{2.0}).GetLower() == largest);
     CHECK((Interval{-Inf, 1.0} * Interval{1.0}).GetLower() == -Inf);
 }
 

@@ -2031,9 +2031,10 @@ namespace {
 /// once. The allowance is per region, so a search that settles nothing
 /// keeps the fixed budget, and the whole stays bounded by the proofs' own
 /// limits on their boxes. A valley across a rational cylinder's knot line
-/// takes about 81 000 visits for 256 regions, and about 148 000 for 341
-/// across its seam in an axial chart of proportional weights
-/// (GenericSSITangentSeamTests.cpp).
+/// takes up to about 86 000 visits for 256 regions, one across its seam in an
+/// axial chart of proportional weights about 92 000 for 341
+/// (GenericSSITangentSeamTests.cpp), and one along a quadric through a knot
+/// line about 104 000 for 229 (GenericSSINodeTests.cpp).
 constexpr std::size_t RegionAllowance = std::size_t{1} << 9;
 
 /// The budget of a search with what it has settled so far: PairBudget and
