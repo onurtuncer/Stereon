@@ -728,7 +728,9 @@ as the trace fits its pcurves (ADR-0009, D3). The section is cut where it
 crosses the chart's seam, the half-plane :math:`y = 0, x > 0` of the
 frame, found in closed form, so each branch's pcurve stays in the base
 turn :math:`[0, 2\pi]`: a section round the axis is one branch over the
-whole turn, one beside it zero or two. Each branch is certified on both
+whole turn, one beside it zero or two. The fitted control points are held
+to the base turn before the pcurve is certified, so a section that only
+grazes the seam stays in it too. Each branch is certified on both
 surfaces and clipped to both requested boxes.
 
 Two cases fail closed:
