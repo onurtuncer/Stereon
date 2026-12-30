@@ -1238,27 +1238,26 @@ struct GuessSystem {
     DoubleMatrix<4> J;
 };
 
-[[nodiscard]] GuessSystem GuessSystemOf(const Jet& s, const Jet& c, const Vec3& e1, const Vec3& e2)
+[[nodiscard]] GuessSystem GuessSystemOf(const PointJet& s, const PointJet& c, const Vec3& e1,
+                                        const Vec3& e2)
 {
-    const auto v = [](const Bounds& b) { return MiddleVec(b); };
-    const Vec3 r = v(s.P) - v(c.P);
-    const Vec3 n = Cross(v(c.Pu), v(c.Pv));
-    const Vec3 nu = Cross(v(c.Puu), v(c.Pv)) + Cross(v(c.Pu), v(c.Puv));
-    const Vec3 nv = Cross(v(c.Puv), v(c.Pv)) + Cross(v(c.Pu), v(c.Pvv));
-    return {{Dot(e1, r), Dot(e2, r), Dot(v(s.Pu), n), Dot(v(s.Pv), n)},
-            {{{Dot(e1, v(s.Pu)), Dot(e1, v(s.Pv)), -Dot(e1, v(c.Pu)), -Dot(e1, v(c.Pv))},
-              {Dot(e2, v(s.Pu)), Dot(e2, v(s.Pv)), -Dot(e2, v(c.Pu)), -Dot(e2, v(c.Pv))},
-              {Dot(v(s.Puu), n), Dot(v(s.Puv), n), Dot(v(s.Pu), nu), Dot(v(s.Pu), nv)},
-              {Dot(v(s.Puv), n), Dot(v(s.Pvv), n), Dot(v(s.Pv), nu), Dot(v(s.Pv), nv)}}}};
+    const Vec3 r = s.P - c.P;
+    const Vec3 n = Cross(c.Pu, c.Pv);
+    const Vec3 nu = Cross(c.Puu, c.Pv) + Cross(c.Pu, c.Puv);
+    const Vec3 nv = Cross(c.Puv, c.Pv) + Cross(c.Pu, c.Pvv);
+    return {{Dot(e1, r), Dot(e2, r), Dot(s.Pu, n), Dot(s.Pv, n)},
+            {{{Dot(e1, s.Pu), Dot(e1, s.Pv), -Dot(e1, c.Pu), -Dot(e1, c.Pv)},
+              {Dot(e2, s.Pu), Dot(e2, s.Pv), -Dot(e2, c.Pu), -Dot(e2, c.Pv)},
+              {Dot(s.Puu, n), Dot(s.Puv, n), Dot(s.Pu, nu), Dot(s.Pu, nv)},
+              {Dot(s.Puv, n), Dot(s.Pvv, n), Dot(s.Pv, nu), Dot(s.Pv, nv)}}}};
 }
 
 /// Newton's step from x, or nothing where the system cannot be formed.
 [[nodiscard]] std::optional<std::array<double, 4>>
-GuessStep(const PatchPair& pair, const SecondNets& a, const SecondNets& b,
-          const std::array<Vec3, 2>& e, const std::array<double, 4>& x)
+GuessStep(const PatchPair& pair, const std::array<Vec3, 2>& e, const std::array<double, 4>& x)
 {
-    const std::optional<Jet> s = JetAt(pair.A, a, Interval{x[0]}, Interval{x[1]});
-    const std::optional<Jet> c = JetAt(pair.B, b, Interval{x[2]}, Interval{x[3]});
+    const std::optional<PointJet> s = PointJetAt(pair.A, x[0], x[1]);
+    const std::optional<PointJet> c = PointJetAt(pair.B, x[2], x[3]);
     if (!s || !c) {
         return std::nullopt;
     }
@@ -1311,19 +1310,21 @@ constexpr int GuessLimit = 12;
 [[nodiscard]] std::optional<std::array<double, 4>> NodeGuess(const PatchPair& pair,
                                                              const double tolerance)
 {
-    const SecondNets a = SecondNetsOf(pair.A);
-    const SecondNets b = SecondNetsOf(pair.B);
     const std::array<Interval, 4> box{pair.A.Parameters.X, pair.A.Parameters.Y, pair.B.Parameters.X,
                                       pair.B.Parameters.Y};
     std::array<double, 4> x = MidpointsOf<4>(box);
-    const std::optional<NodeFrame> frame = FrameAbout(NormalAt(pair.B, b, x[2], x[3]));
+    const std::optional<PointJet> middle = PointJetAt(pair.B, x[2], x[3]);
+    if (!middle) {
+        return std::nullopt;
+    }
+    const std::optional<NodeFrame> frame = FrameAbout(Cross(middle->Pu, middle->Pv));
     if (!frame) {
         return std::nullopt;
     }
     const std::array<Vec3, 2> e{MiddleVec(frame->E1), MiddleVec(frame->E2)};
     bool near = false;
     for (int k = 0; k < GuessLimit; ++k) {
-        const std::optional<std::array<double, 4>> step = GuessStep(pair, a, b, e, x);
+        const std::optional<std::array<double, 4>> step = GuessStep(pair, e, x);
         if (!step) {
             return std::nullopt;
         }

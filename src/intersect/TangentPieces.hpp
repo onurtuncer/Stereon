@@ -397,6 +397,14 @@ struct PatchAtPoint {
     return p ? JetAt(*p->P, *p->Nets, Interval{at.X}, Interval{at.Y}) : std::nullopt;
 }
 
+/// A surface's jet at a point of its atlas, in doubles: a guess's.
+[[nodiscard]] std::optional<PointJet> PointJetAt(const Atlas& a, const Point2& at)
+{
+    const auto p = std::ranges::find_if(
+        a.Patches, [&](const Patch& patch) { return Contains(patch.Parameters, at); });
+    return p != a.Patches.end() ? PointJetAt(*p, at.X, at.Y) : std::nullopt;
+}
+
 /// One piece of a box: an atlas patch clipped to it, its nets and its jet
 /// over the piece.
 struct BoxPiece {

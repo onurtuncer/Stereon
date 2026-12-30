@@ -177,21 +177,19 @@ struct ValleyJets {
 [[nodiscard]] std::optional<std::array<double, 3>>
 ValleyStep(const ValleyTrace& t, const std::array<Vec3, 2>& e, const ValleyPoint& p)
 {
-    const std::optional<ValleyJets> at = JetsAt(t, p);
-    if (!at) {
+    const std::optional<PointJet> s = PointJetAt(t.S.Of, OnSmall(t.AcrossU, p.Across, p.Along));
+    const std::optional<PointJet> c = s ? PointJetAt(t.C.Of, p.OnC) : std::nullopt;
+    if (!c) {
         return std::nullopt;
     }
-    const auto m = [](const Bounds& b) { return MiddleVec(b); };
-    const Jet& s = at->S;
-    const Jet& c = at->C;
-    const Vec3 sa = m(t.AcrossU ? s.Pu : s.Pv);
-    const Vec3 saa = m(t.AcrossU ? s.Puu : s.Pvv);
-    const Vec3 r = m(s.P) - m(c.P);
-    const Vec3 n = Cross(m(c.Pu), m(c.Pv));
-    const Vec3 nu = Cross(m(c.Puu), m(c.Pv)) + Cross(m(c.Pu), m(c.Puv));
-    const Vec3 nv = Cross(m(c.Puv), m(c.Pv)) + Cross(m(c.Pu), m(c.Pvv));
-    const DoubleMatrix<3> j{{{Dot(e[0], sa), -Dot(e[0], m(c.Pu)), -Dot(e[0], m(c.Pv))},
-                             {Dot(e[1], sa), -Dot(e[1], m(c.Pu)), -Dot(e[1], m(c.Pv))},
+    const Vec3 sa = t.AcrossU ? s->Pu : s->Pv;
+    const Vec3 saa = t.AcrossU ? s->Puu : s->Pvv;
+    const Vec3 r = s->P - c->P;
+    const Vec3 n = Cross(c->Pu, c->Pv);
+    const Vec3 nu = Cross(c->Puu, c->Pv) + Cross(c->Pu, c->Puv);
+    const Vec3 nv = Cross(c->Puv, c->Pv) + Cross(c->Pu, c->Pvv);
+    const DoubleMatrix<3> j{{{Dot(e[0], sa), -Dot(e[0], c->Pu), -Dot(e[0], c->Pv)},
+                             {Dot(e[1], sa), -Dot(e[1], c->Pu), -Dot(e[1], c->Pv)},
                              {Dot(saa, n), Dot(sa, nu), Dot(sa, nv)}}};
     const std::array<double, 3> f{Dot(e[0], r), Dot(e[1], r), Dot(sa, n)};
     const std::optional<DoubleMatrix<3>> inverse = Inverted<3>(j);

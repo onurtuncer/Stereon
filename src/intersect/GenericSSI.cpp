@@ -1036,6 +1036,93 @@ struct HomogeneousJet {
                  CartesianOf(h));
 }
 
+/// A patch's point and partials to second order in doubles, for Newton's
+/// iterations towards a guess: nothing is proved with it.
+struct PointJet {
+    Vec3 P;
+    Vec3 Pu;
+    Vec3 Pv;
+    Vec3 Puu;
+    Vec3 Puv;
+    Vec3 Pvv;
+};
+
+/// The Bernstein polynomials of a degree at a fraction of a stretch, and
+/// their first and second derivatives by the stretch's parameter.
+struct BernsteinJet {
+    std::array<std::array<double, BSplineMaxDegree + 1>, 3> Order{};
+};
+
+/// The Bernstein jet for `count` poles at x of the stretch. The polynomials
+/// of each degree come from those of the degree below, and a derivative is a
+/// degree times differences of the degree below.
+[[nodiscard]] BernsteinJet BernsteinAt(const std::size_t count, const Interval& stretch,
+                                       const double x)
+{
+    const double width = Width(stretch);
+    const double t = (x - stretch.GetLower()) / width;
+    BernsteinJet jet;
+    jet.Order[0][0] = 1.0;
+    for (std::size_t n = 1; n < count; ++n) {
+        const double rate = static_cast<double>(n) / width;
+        for (std::size_t order = 2; order > 0; --order) {
+            const auto& below = jet.Order[order - 1];
+            for (std::size_t i = n + 1; i-- > 0;) {
+                const double before = i > 0 ? below[i - 1] : 0.0;
+                jet.Order[order][i] = rate * (before - (i < n ? below[i] : 0.0));
+            }
+        }
+        for (std::size_t i = n + 1; i-- > 0;) {
+            const double before = i > 0 ? jet.Order[0][i - 1] : 0.0;
+            jet.Order[0][i] = t * before + (1.0 - t) * (i < n ? jet.Order[0][i] : 0.0);
+        }
+    }
+    return jet;
+}
+
+/// A homogeneous value in doubles.
+struct WeightedPoint {
+    Vec3 Xyz{0.0, 0.0, 0.0};
+    double W = 0.0;
+};
+
+/// The patch's jet at parameters, from the middles of its enclosed poles;
+/// nothing where the weight is not positive.
+[[nodiscard]] std::optional<PointJet> PointJetAt(const Patch& p, const double u, const double v)
+{
+    const Net& net = p.Poles;
+    const BernsteinJet alongU = BernsteinAt(net.CountU, p.Parameters.X, u);
+    const BernsteinJet alongV = BernsteinAt(net.CountV, p.Parameters.Y, v);
+    std::array<std::array<WeightedPoint, 3>, 3> h{};
+    for (std::size_t i = 0; i < net.CountU; ++i) {
+        for (std::size_t j = 0; j < net.CountV; ++j) {
+            const HPoint& pole = net.Poles[i * net.CountV + j];
+            const Vec3 xyz = MiddleVec(XyzOf(pole));
+            const double w = Midpoint(pole.W);
+            for (std::size_t a = 0; a < 3; ++a) {
+                for (std::size_t b = 0; a + b < 3; ++b) {
+                    const double basis = alongU.Order[a][i] * alongV.Order[b][j];
+                    h[a][b].Xyz = h[a][b].Xyz + basis * xyz;
+                    h[a][b].W += basis * w;
+                }
+            }
+        }
+    }
+    const double w = h[0][0].W;
+    if (!(w > 0.0) || !std::isfinite(w)) {
+        return std::nullopt;
+    }
+    const Vec3 point = h[0][0].Xyz / w;
+    const Vec3 pu = (h[1][0].Xyz - h[1][0].W * point) / w;
+    const Vec3 pv = (h[0][1].Xyz - h[0][1].W * point) / w;
+    return PointJet{point,
+                    pu,
+                    pv,
+                    (h[2][0].Xyz - 2.0 * h[1][0].W * pu - h[2][0].W * point) / w,
+                    (h[1][1].Xyz - h[0][1].W * pu - h[1][0].W * pv - h[1][1].W * point) / w,
+                    (h[0][2].Xyz - 2.0 * h[0][1].W * pv - h[0][2].W * point) / w};
+}
+
 /// The normal N = P_u x P_v of a jet and its partials.
 [[nodiscard]] NormalJet NormalOf(const Jet& j)
 {
