@@ -211,8 +211,7 @@ void EvalKernel(const std::span<const double> knots, const int degree, const std
             ++end;
         }
         for (; end - k >= LaneCount; k += LaneCount) {
-            PointsInLanes<D, Fixed, Rational>(p, current, parameters.data() + k,
-                                               points.data() + k);
+            PointsInLanes<D, Fixed, Rational>(p, current, parameters.data() + k, points.data() + k);
         }
         for (; k < end; ++k) {
             points[k] = PointAt<D, Fixed, Rational>(p, current, parameters[k]);

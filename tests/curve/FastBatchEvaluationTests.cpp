@@ -429,15 +429,23 @@ TEST_CASE("span polynomials hold the Taylor coefficients of each span",
     });
 }
 
+/// Evaluates sorted, reversed and out-of-order parameters over a cubic with a
+/// repeated knot, polynomial and rational, and requires the batch, the
+/// converting overload and one-parameter calls to return the same bits. The
+/// parameters cross spans both ways, with the final endpoint among them.
 TEST_CASE("EvalAllFast span runs agree bitwise with individual evaluation",
           "[curve][bspline][batch]")
 {
-    const BSplineCurve base{
-        3,
-        {0.0, 0.0, 0.0, 0.0, 0.25, 0.25, 0.75, 1.0, 1.0, 1.0, 1.0},
-        {{0.0, 0.0, 0.0}, {1.0, 2.0, -1.0}, {2.0, -1.0, 0.5}, {3.0, 1.0, 2.0},
-         {4.0, 0.0, 1.0}, {5.0, 2.0, -0.5}, {6.0, 1.0, 0.0}},
-        {1.0, 2.0, 0.5, 1.5, 3.0, 1.0, 2.0}};
+    const BSplineCurve base{3,
+                            {0.0, 0.0, 0.0, 0.0, 0.25, 0.25, 0.75, 1.0, 1.0, 1.0, 1.0},
+                            {{0.0, 0.0, 0.0},
+                             {1.0, 2.0, -1.0},
+                             {2.0, -1.0, 0.5},
+                             {3.0, 1.0, 2.0},
+                             {4.0, 0.0, 1.0},
+                             {5.0, 2.0, -0.5},
+                             {6.0, 1.0, 0.0}},
+                            {1.0, 2.0, 0.5, 1.5, 3.0, 1.0, 2.0}};
     for (const bool rational : {false, true}) {
         BSplineCurve c = base;
         if (!rational) {
