@@ -481,8 +481,16 @@ Stopped(const double x, const double step, const Range& r)
     return 1.0;
 }
 
-/// The step from z along (ds, dt), cut where it first meets an end, so that
-/// it keeps its direction, then halved until it is acceptable. Near the
+/// The step cut where it first leaves a range at a real end, so that it keeps
+/// its direction.
+[[nodiscard]] std::array<double, 2> CutAtEnds(const std::array<double, 2>& step, const Refined& z,
+                                              const Range& rs, const Range& rt)
+{
+    const double part = std::min(WithinEnds(z.S, step[0], rs), WithinEnds(z.T, step[1], rt));
+    return {part * step[0], part * step[1]};
+}
+
+/// The step from z along (ds, dt), halved until it is acceptable. Near the
 /// minimiser a step of size h lowers phi by about h^2, below phi's rounding
 /// once h is near sqrt(eps): a descent test alone then stops the parameters at
 /// sqrt(eps). The gradient is still computed to rounding there, so a step that
@@ -500,7 +508,7 @@ Stopped(const double x, const double step, const Range& r)
     const double reach =
         Length(a.Origin - b.Origin) + Length(a.Offset(z.S)) + Length(b.Offset(z.T));
     const double slack = 64.0 * Epsilon * (l.Phi + Length(l.Gap) * reach);
-    double alpha = std::min(WithinEnds(z.S, step[0], rs), WithinEnds(z.T, step[1], rt));
+    double alpha = 1.0;
     Refined next = z;
     for (int halving = 0; halving < 60; ++halving, alpha *= 0.5) {
         std::tie(next.S, next.EndS) = Clamp(z.S + alpha * step[0], rs);
@@ -523,7 +531,8 @@ Stopped(const double x, const double step, const Range& r)
         const Local l = LocalAt(a, b, z.S, z.T);
         z.EndS = Released(z.EndS, l.Grad[0]);
         z.EndT = Released(z.EndT, l.Grad[1]);
-        const std::array<double, 2> step = HeldStep(l, rs, rt, z);
+        const std::array<double, 2> held = HeldStep(l, rs, rt, z);
+        const std::array<double, 2> step = CutAtEnds(held, z, rs, rt);
         const Refined next = Backtracked(a, b, rs, rt, z, l, step);
         // A step that lands a parameter on an end changes the active set:
         // the other may still have to move, so it is not the minimiser yet.
