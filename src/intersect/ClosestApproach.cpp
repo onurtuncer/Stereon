@@ -482,11 +482,12 @@ Stopped(const double x, const double step, const Range& r)
 }
 
 /// The step from z along (ds, dt), cut where it first meets an end, so that
-/// it keeps its direction, then halved until it is acceptable. Near the minimiser a step of size h
-/// lowers phi by about h^2, below phi's rounding once h is near sqrt(eps): a
-/// descent test alone then stops the parameters at sqrt(eps). The gradient
-/// is still computed to rounding there, so a step that shrinks the free
-/// gradient and raises phi by no more than its rounding is taken too.
+/// it keeps its direction, then halved until it is acceptable. Near the
+/// minimiser a step of size h lowers phi by about h^2, below phi's rounding
+/// once h is near sqrt(eps): a descent test alone then stops the parameters at
+/// sqrt(eps). The gradient is still computed to rounding there, so a step that
+/// shrinks the free gradient and raises phi by no more than its rounding is
+/// taken too.
 [[nodiscard]] Refined Backtracked(const ApproachSide& a, const ApproachSide& b, const Range& rs,
                                   const Range& rt, const Refined& z, const Local& l,
                                   const std::array<double, 2>& step)
