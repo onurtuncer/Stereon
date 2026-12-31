@@ -837,6 +837,10 @@ TEST_CASE("two B-spline patches' branch moves with a pole as its closed form say
     }
 }
 
+/// Moves the cylinder's radius under certified, adaptively sampled
+/// cylinder-cone branches, in both operand orders. The forward products must
+/// satisfy both differentiated implicit equations and the normal-plane
+/// condition at each sample; the reverse product must match their transpose.
 TEST_CASE("adaptive cylinder-cone traces retain physical branch sensitivities",
           "[intersect][linearization][branch][trace]")
 {
