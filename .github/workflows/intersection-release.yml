@@ -3,6 +3,7 @@
 name: Intersection release evidence
 on:
   push:
+    branches: ['release/v0.2*']
     tags: ['v0.2*']
   workflow_dispatch:
   pull_request:

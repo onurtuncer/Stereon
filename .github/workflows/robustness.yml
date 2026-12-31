@@ -11,8 +11,12 @@
 name: Robustness
 
 on:
+  push:
+    branches: ['release/v0.2*']
   schedule:
     - cron: "41 3 * * 1"
+  pull_request:
+    paths: ['.github/workflows/robustness.yml']
   workflow_dispatch:
 
 permissions:

@@ -24,7 +24,7 @@ name: OCCT reference run
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'release/v0.2*']
     tags: ["v*"]
   pull_request:
     paths:
@@ -234,7 +234,7 @@ jobs:
         run: ./build/bench/bench/stereon_b13_convergence --cases 10000 --out build/reference/convergence.json
       - name: Check the release gates
         env:
-          ENFORCE: ${{ inputs.release_candidate && '--enforce' || '' }}
+          ENFORCE: ${{ (inputs.release_candidate || startsWith(github.ref, 'refs/heads/release/v0.2') || startsWith(github.ref, 'refs/tags/v0.2')) && '--enforce' || '' }}
         run: |
           CONVERGENCE=""
           if [ -f build/reference/convergence.json ]; then
@@ -246,6 +246,11 @@ jobs:
             --candidate "${{ github.sha }}" $CONVERGENCE --json build/reference/gates.json \
             --out build/reference/gates.md $ENFORCE || status=$?
           { echo; cat build/reference/gates.md; } >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "$ENFORCE" ] && ! grep -Eq '^cpu=AMD EPYC 7763([[:space:]]|$)' build/reference/machine.txt; then
+            echo "::error::Release qualification requires AMD EPYC 7763 (owner decision, 2026-12-28)."
+            echo "Reference hardware mismatch; this run is diagnostic only." >> "$GITHUB_STEP_SUMMARY"
+            status=1
+          fi
           exit $status
       - name: Upload the run
         if: always()
