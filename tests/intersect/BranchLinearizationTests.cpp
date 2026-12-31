@@ -836,3 +836,71 @@ TEST_CASE("two B-spline patches' branch moves with a pole as its closed form say
         CHECK_THAT(values[Values * k + 6], WithinAbs(0.25 * y, 1e-12));
     }
 }
+
+TEST_CASE("adaptive cylinder-cone traces retain physical branch sensitivities",
+          "[intersect][linearization][branch][trace]")
+{
+    // The sharp-stretch fixture from ImplicitTraceTests.cpp. The derivative
+    // is of the geometric intersection, not of the fitted control points.
+    const Vec3 x{1.0, 0.0, 0.0};
+    const Vec3 y{0.0, 1.0, 0.0};
+    const Cylinder cylinder{Point3{1.0, 0.0, 0.0}, 0.9, x, y, true};
+    const Stereon::Cone cone{Point3{}, 0.0, std::numbers::pi / 6.0, x, y, true};
+    const Stereon::Box2 box{Stereon::Interval{0.0, tau}, Stereon::Interval{-9.0, 9.0}};
+    const Surface a{cylinder};
+    const Surface b{cone};
+    ParameterSet set;
+    const ParameterId radius = *set.Add("radius", ParameterQuantity::Length, 1.0);
+    SensitivityContext sensitivity(std::move(set));
+    REQUIRE(sensitivity.SetSeed(std::vector<double>{1.0}).has_value());
+    const std::vector<SurfaceBinding> binding{{radius, SurfaceComponent::Radius}};
+    const std::vector<SurfaceBinding> none;
+    for (const bool swapped : {false, true}) {
+        CAPTURE(swapped);
+        const Surface& first = swapped ? b : a;
+        const Surface& second = swapped ? a : b;
+        const auto at = Stereon::Intersect(first, box, second, box, ctx);
+        REQUIRE(at.has_value());
+        REQUIRE_FALSE(at->Branches.empty());
+        const auto samples = SamplesOf(*at);
+        const auto& bindA = swapped ? none : binding;
+        const auto& bindB = swapped ? binding : none;
+        const auto jvp =
+            Stereon::IntersectJvp(first, bindA, second, bindB, *at, samples, sensitivity);
+        REQUIRE(jvp.has_value());
+        REQUIRE(jvp->GetStatus() == DerivativeStatus::Valid);
+        const auto values = *jvp->GetValues();
+        REQUIRE(values.size() == Values * samples.size());
+        for (std::size_t k = 0; k < samples.size(); ++k) {
+            const auto& sample = samples[k];
+            const auto& branch = at->Branches[sample.Branch];
+            REQUIRE(branch.IsCertified());
+            const auto lin = Stereon::Linearize(first, second, branch, sample.Parameter);
+            REQUIRE(lin.has_value());
+            REQUIRE(lin->Status == DerivativeStatus::Valid);
+            const Point3 p = lin->Position;
+            const Vec3 d{values[Values * k], values[Values * k + 1], values[Values * k + 2]};
+            // Differentiate the independent implicit equations:
+            // (x-1)^2+y^2=r^2 and x^2+y^2-z^2/3=0, with the normal-plane
+            // tracking condition. No fitted spline derivative is an oracle.
+            CHECK_THAT(Dot(Vec3{p.X - 1.0, p.Y, 0.0}, d), WithinAbs(0.9, 1e-9));
+            CHECK_THAT(Dot(Vec3{p.X, p.Y, -p.Z / 3.0}, d), WithinAbs(0.0, 1e-9));
+            CHECK_THAT(Dot(lin->Tangent, d), WithinAbs(0.0, 1e-9));
+        }
+        const std::vector<double> adjoint(values.size(), 0.25);
+        REQUIRE(sensitivity.SetAdjoint(adjoint).has_value());
+        const auto vjp =
+            Stereon::IntersectVjp(first, bindA, second, bindB, *at, samples, sensitivity);
+        REQUIRE(vjp.has_value());
+        REQUIRE(vjp->GetStatus() == DerivativeStatus::Valid);
+        const auto reverse = *vjp->GetValues();
+        REQUIRE(reverse.size() == 1);
+        double expected = 0.0;
+        double scale = 1.0;
+        for (const double value : values) {
+            expected += 0.25 * value;
+            scale += 0.25 * std::abs(value);
+        }
+        CHECK_THAT(reverse[0], WithinAbs(expected, 1e-12 * scale));
+    }
+}
