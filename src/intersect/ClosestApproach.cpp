@@ -428,8 +428,61 @@ struct Refined {
     return {freeS ? one(hs, l.Grad[0]) : 0.0, freeT ? one(ht, l.Grad[1]) : 0.0};
 }
 
-/// The step from z along (ds, dt), halved until it is acceptable, each
-/// parameter clamped to its range. Near the minimiser a step of size h
+/// Whether x is on the end of its range that `step` leads past, to
+/// rounding; that end.
+[[nodiscard]] std::optional<std::pair<double, ApproachEnd>>
+Stopped(const double x, const double step, const Range& r)
+{
+    const auto on = [&](const double end) {
+        return std::abs(x - end) <= 4.0 * Epsilon * (1.0 + std::abs(end));
+    };
+    if (step < 0.0 && r.LoIsEnd && on(r.Lo)) {
+        return std::pair{r.Lo, ApproachEnd::Lower};
+    }
+    if (step > 0.0 && r.HiIsEnd && on(r.Hi)) {
+        return std::pair{r.Hi, ApproachEnd::Upper};
+    }
+    return std::nullopt;
+}
+
+/// The step on the free parameters, a parameter on an end the step leads
+/// past held there and the other's step taken alone. The gradient may pull a
+/// parameter off its end while the joint step, which counts on the other
+/// moving too, pushes it back past it: clamping that one parameter would
+/// leave a direction in which phi need not fall.
+[[nodiscard]] std::array<double, 2> HeldStep(const Local& l, const Range& rs, const Range& rt,
+                                             Refined& z)
+{
+    const bool freeS = z.EndS == ApproachEnd::Interior;
+    const bool freeT = z.EndT == ApproachEnd::Interior;
+    const std::array<double, 2> step = Step(l, freeS, freeT);
+    if (!freeS || !freeT) {
+        return step;
+    }
+    if (const auto s = Stopped(z.S, step[0], rs)) {
+        std::tie(z.S, z.EndS) = *s;
+    } else if (const auto t = Stopped(z.T, step[1], rt)) {
+        std::tie(z.T, z.EndT) = *t;
+    } else {
+        return step;
+    }
+    return Step(l, z.EndS == ApproachEnd::Interior, z.EndT == ApproachEnd::Interior);
+}
+
+/// The fraction of a step that stays within the range's real ends.
+[[nodiscard]] double WithinEnds(const double x, const double step, const Range& r)
+{
+    if (step < 0.0 && r.LoIsEnd && x + step < r.Lo) {
+        return (r.Lo - x) / step;
+    }
+    if (step > 0.0 && r.HiIsEnd && x + step > r.Hi) {
+        return (r.Hi - x) / step;
+    }
+    return 1.0;
+}
+
+/// The step from z along (ds, dt), cut where it first meets an end, so that
+/// it keeps its direction, then halved until it is acceptable. Near the minimiser a step of size h
 /// lowers phi by about h^2, below phi's rounding once h is near sqrt(eps): a
 /// descent test alone then stops the parameters at sqrt(eps). The gradient
 /// is still computed to rounding there, so a step that shrinks the free
@@ -446,7 +499,7 @@ struct Refined {
     const double reach =
         Length(a.Origin - b.Origin) + Length(a.Offset(z.S)) + Length(b.Offset(z.T));
     const double slack = 64.0 * Epsilon * (l.Phi + Length(l.Gap) * reach);
-    double alpha = 1.0;
+    double alpha = std::min(WithinEnds(z.S, step[0], rs), WithinEnds(z.T, step[1], rt));
     Refined next = z;
     for (int halving = 0; halving < 60; ++halving, alpha *= 0.5) {
         std::tie(next.S, next.EndS) = Clamp(z.S + alpha * step[0], rs);
@@ -469,9 +522,8 @@ struct Refined {
         const Local l = LocalAt(a, b, z.S, z.T);
         z.EndS = Released(z.EndS, l.Grad[0]);
         z.EndT = Released(z.EndT, l.Grad[1]);
-        const Refined next =
-            Backtracked(a, b, rs, rt, z, l,
-                        Step(l, z.EndS == ApproachEnd::Interior, z.EndT == ApproachEnd::Interior));
+        const std::array<double, 2> step = HeldStep(l, rs, rt, z);
+        const Refined next = Backtracked(a, b, rs, rt, z, l, step);
         // A step that lands a parameter on an end changes the active set:
         // the other may still have to move, so it is not the minimiser yet.
         const bool still = std::abs(next.S - z.S) <= 4.0 * Epsilon * (1.0 + std::abs(z.S)) &&

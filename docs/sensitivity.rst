@@ -495,6 +495,15 @@ was proved about the minimiser:
 
 ``Meets`` says the distance is within the resolution.
 
+Two lines that are not parallel have a strictly convex :math:`\phi = |d|^2/2`,
+so one minimiser, found by Newton steps on the parameters not held at an end
+of their domains. A step that would leave a domain is cut where it first
+meets the end, which keeps its direction, and a parameter already on that end
+is held there while the other moves alone. Clamping the one parameter and not
+the other is not enough: on nearly parallel segments :math:`\phi` is a long
+narrow valley, and the clamped step need not descend. The same steps refine
+the minimiser of every other pair.
+
 Polynomial B-spline curves (and rational ones whose weights are all equal)
 take part in the same branch and bound. Their bounds on the first three
 derivatives' lengths are the largest poles of the derivative B-splines,
