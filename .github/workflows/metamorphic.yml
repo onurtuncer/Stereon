@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: MPL-2.0
 name: Intersection metamorphic evidence
 on:
+  push:
+    branches: ['release/v0.2*']
   pull_request:
     paths:
       - 'src/intersect/**'

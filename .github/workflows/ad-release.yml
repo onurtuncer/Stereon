@@ -18,19 +18,8 @@ on:
       - 'CMakeLists.txt'
       - 'CMakePresets.json'
   push:
-    branches: [main]
+    branches: [main, 'release/v0.2*']
     tags: ['v*']
-    paths:
-      - '.github/workflows/ad-release.yml'
-      - 'tools/check_ad_release.py'
-      - 'tools/ad_release_inventory.json'
-      - 'tools/check_capabilities.py'
-      - 'tools/check_dependencies.py'
-      - 'src/**'
-      - 'tests/**'
-      - 'cmake/**'
-      - 'CMakeLists.txt'
-      - 'CMakePresets.json'
   workflow_dispatch:
 
 permissions:
