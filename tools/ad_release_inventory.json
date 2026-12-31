@@ -45,7 +45,8 @@
         "intersect: branch points: second-order Taylor decay and the transpose",
         "intersect: a branch point without a derivative says so and carries none",
         "intersect: branch products refuse bad input and other surfaces",
-        "intersect: two B-spline patches' branch moves with a pole as its closed form says"
+        "intersect: two B-spline patches' branch moves with a pole as its closed form says",
+        "intersect: adaptive cylinder-cone traces retain physical branch sensitivities"
       ]
     },
     {
