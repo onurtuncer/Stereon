@@ -19,10 +19,12 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <limits>
 #include <random>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -425,4 +427,46 @@ TEST_CASE("span polynomials hold the Taylor coefficients of each span",
             }
         }
     });
+}
+
+/// Evaluates sorted, reversed and out-of-order parameters over a cubic with a
+/// repeated knot, polynomial and rational, and requires the batch, the
+/// converting overload and one-parameter calls to return the same bits. The
+/// parameters cross spans both ways, with the final endpoint among them.
+TEST_CASE("EvalAllFast span runs agree bitwise with individual evaluation",
+          "[curve][bspline][batch]")
+{
+    const BSplineCurve base{3,
+                            {0.0, 0.0, 0.0, 0.0, 0.25, 0.25, 0.75, 1.0, 1.0, 1.0, 1.0},
+                            {{0.0, 0.0, 0.0},
+                             {1.0, 2.0, -1.0},
+                             {2.0, -1.0, 0.5},
+                             {3.0, 1.0, 2.0},
+                             {4.0, 0.0, 1.0},
+                             {5.0, 2.0, -0.5},
+                             {6.0, 1.0, 0.0}},
+                            {1.0, 2.0, 0.5, 1.5, 3.0, 1.0, 2.0}};
+    for (const bool rational : {false, true}) {
+        BSplineCurve c = base;
+        if (!rational) {
+            c.Weights.clear();
+        }
+        const auto prepared = Stereon::ToSpanPolynomials(c);
+        auto t = SortedParameters(c, 127);
+        // Visit several spans in each direction, including repeated knots
+        // and the exact upper endpoint, with runs of different lengths.
+        const auto sorted = t;
+        t.insert(t.end(), sorted.rbegin(), sorted.rend());
+        t.insert(t.end(), {1.0, 0.25, 0.75, 0.0, 1.0});
+        std::vector<Point3> batch(t.size());
+        std::vector<Point3> converting(t.size());
+        Stereon::EvalAllFast(prepared, t, batch);
+        Stereon::EvalAllFast(c, t, converting);
+        REQUIRE(batch == converting);
+        for (std::size_t k = 0; k < t.size(); ++k) {
+            std::array<Point3, 1> single;
+            Stereon::EvalAllFast(prepared, std::span<const double>{t.data() + k, 1}, single);
+            REQUIRE(single[0] == batch[k]);
+        }
+    }
 }

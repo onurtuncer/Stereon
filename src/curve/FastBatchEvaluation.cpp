@@ -199,25 +199,23 @@ void EvalKernel(const std::span<const double> knots, const int degree, const std
     const auto p = static_cast<std::size_t>(degree);
     std::size_t guess = p; // the first span's index or below
     std::size_t k = 0;
-    for (; k + LaneCount <= parameters.size(); k += LaneCount) {
-        const double* t = parameters.data() + k;
-        guess = SpanOf(knots, degree, poles, t[0], guess);
-        bool shared = true;
-        for (std::size_t lane = 1; lane < LaneCount && shared; ++lane) {
-            shared = SpanOf(knots, degree, poles, t[lane], guess) == guess;
-        }
-        if (shared) {
-            PointsInLanes<D, Fixed, Rational>(p, form(guess), t, points.data() + k);
-            continue;
-        }
-        for (std::size_t lane = 0; lane < LaneCount; ++lane) {
-            guess = SpanOf(knots, degree, poles, t[lane], guess);
-            points[k + lane] = PointAt<D, Fixed, Rational>(p, form(guess), t[lane]);
-        }
-    }
-    for (; k < parameters.size(); ++k) {
+    while (k < parameters.size()) {
         guess = SpanOf(knots, degree, poles, parameters[k], guess);
-        points[k] = PointAt<D, Fixed, Rational>(p, form(guess), parameters[k]);
+        const SpanForm current = form(guess);
+        const double low = knots[guess];
+        const double high = knots[guess + 1];
+        // Find a contiguous run in this half-open knot span. Its first point
+        // was located by FindSpan, which also handles the final endpoint.
+        std::size_t end = k + 1;
+        while (end < parameters.size() && low <= parameters[end] && parameters[end] < high) {
+            ++end;
+        }
+        for (; end - k >= LaneCount; k += LaneCount) {
+            PointsInLanes<D, Fixed, Rational>(p, current, parameters.data() + k, points.data() + k);
+        }
+        for (; k < end; ++k) {
+            points[k] = PointAt<D, Fixed, Rational>(p, current, parameters[k]);
+        }
     }
 }
 
