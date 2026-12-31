@@ -50,7 +50,9 @@ inline constexpr double Infinity = std::numeric_limits<double>::infinity();
         return std::numeric_limits<double>::denorm_min();
     }
     const auto bits = std::bit_cast<std::uint64_t>(x);
-    return std::bit_cast<double>(x > 0.0 ? bits + 1 : bits - 1);
+    // One up for a positive x, one down for a negative one, without a branch
+    // on the sign, which in interval arithmetic is hard to predict.
+    return std::bit_cast<double>(bits + 1 - 2 * (bits >> 63U));
 }
 
 [[nodiscard]] constexpr double NextDown(const double x) noexcept
@@ -114,6 +116,19 @@ inline constexpr double Infinity = std::numeric_limits<double>::infinity();
 [[nodiscard]] constexpr double MultiplyDown(const double x, const double y) noexcept
 {
     return (x == 0.0 || y == 0.0) ? 0.0 : NextDown(x * y);
+}
+
+/// The lesser of two numbers. By value and in this form it is one machine
+/// instruction and no branch, unlike std::min over a list.
+[[nodiscard]] constexpr double Lesser(const double x, const double y) noexcept
+{
+    return x < y ? x : y;
+}
+
+/// The greater of two numbers; see Lesser.
+[[nodiscard]] constexpr double Greater(const double x, const double y) noexcept
+{
+    return x > y ? x : y;
 }
 
 /// x * y for an upper bound: as MultiplyDown, stepped up.
@@ -199,8 +214,9 @@ public:
             const double lu = a.m_Lower * b.m_Upper;
             const double ul = a.m_Upper * b.m_Lower;
             const double uu = a.m_Upper * b.m_Upper;
-            return {Detail::NextDown(std::min({ll, lu, ul, uu})),
-                    Detail::NextUp(std::max({ll, lu, ul, uu}))};
+            return {
+                Detail::NextDown(Detail::Lesser(Detail::Lesser(ll, lu), Detail::Lesser(ul, uu))),
+                Detail::NextUp(Detail::Greater(Detail::Greater(ll, lu), Detail::Greater(ul, uu)))};
         }
         // Otherwise each end product is rounded outward by itself, so that
         // one with a zero factor, which is exact, is not widened.
@@ -212,6 +228,20 @@ public:
                           Detail::MultiplyUp(a.m_Lower, b.m_Upper),
                           Detail::MultiplyUp(a.m_Upper, b.m_Lower),
                           Detail::MultiplyUp(a.m_Upper, b.m_Upper)})};
+    }
+
+    /// x * w for a factor w proved non-negative, as a convex combination's
+    /// weights are. The signs of x's bounds then tell which of w's bounds
+    /// each end product takes, so two products give the bounds that x * w
+    /// takes from four.
+    [[nodiscard]] friend constexpr Interval Weighted(const Interval& x, const Interval& w)
+        STEREON_HOT_PRE(w.IsEmpty() || w.m_Lower >= 0.0)
+    {
+        if (x.IsEmpty() || w.IsEmpty()) {
+            return {};
+        }
+        return {Detail::MultiplyDown(x.m_Lower, x.m_Lower < 0.0 ? w.m_Upper : w.m_Lower),
+                Detail::MultiplyUp(x.m_Upper, x.m_Upper < 0.0 ? w.m_Lower : w.m_Upper)};
     }
 
     /// Division by an interval containing zero has no finite enclosure, so it

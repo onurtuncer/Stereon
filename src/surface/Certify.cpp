@@ -1015,9 +1015,8 @@ struct ActiveSpans {
 
 /// The hull of the poles active over the box: the convex hull property,
 /// per knot span, so it also holds across knot lines.
-[[nodiscard]] Homogeneous4 PoleHull(const TensorSpline& s, const Interval& u, const Interval& v)
+[[nodiscard]] Homogeneous4 PoleHull(const TensorSpline& s, const ActiveSpans& spans)
 {
-    const ActiveSpans spans = SpansOver(s, u, v);
     Homogeneous4 hull;
     for (std::size_t i = spans.U0 - static_cast<std::size_t>(s.DegreeU); i <= spans.U1; ++i) {
         for (std::size_t j = spans.V0 - static_cast<std::size_t>(s.DegreeV); j <= spans.V1; ++j) {
@@ -1030,7 +1029,26 @@ struct ActiveSpans {
     return hull;
 }
 
-/// The spline's value at (u, v). The interval sum encloses the combination
+/// The basis functions active at a parameter, of one direction of a net, and
+/// their span.
+struct ActiveBasis {
+    std::size_t Span;
+    std::array<double, BSplineMaxDegree + 1> Values;
+};
+
+/// The active basis functions at t, its span known.
+[[nodiscard]] ActiveBasis BasisIn(const std::vector<double>& knots, const int degree,
+                                  const std::size_t count, const std::size_t span, const double t)
+{
+    // BasisFunctions fills the active prefix, including for degree-zero partials.
+    ActiveBasis basis{span, {}};
+    BasisFunctions(knots, degree, span,
+                   std::clamp(t, knots[static_cast<std::size_t>(degree)], knots[count]),
+                   basis.Values);
+    return basis;
+}
+
+/// The spline's value at the parameters of the two bases. The interval sum encloses the combination
 /// of the poles by the computed basis functions, which are rounded doubles:
 /// A2.2 reaches each through one recurrence step per degree, of at most six
 /// rounded operations on non-negative numbers, so a product of two is
@@ -1044,17 +1062,15 @@ struct ActiveSpans {
 /// under a unit each. The magnitude is the spline's own: a partial's poles
 /// are a degree over a knot span times the differences of the surface's,
 /// and may be far larger than those.
-[[nodiscard]] Homogeneous4 ValueAt(const TensorSpline& s, const double u, const double v)
+[[nodiscard]] Homogeneous4 ValueAt(const TensorSpline& s, const ActiveBasis& alongU,
+                                   const ActiveBasis& alongV)
 {
     const auto p = static_cast<std::size_t>(s.DegreeU);
     const auto q = static_cast<std::size_t>(s.DegreeV);
-    const std::size_t su = SpanIn(s.KnotsU, s.DegreeU, s.CountU, u);
-    const std::size_t sv = SpanIn(s.KnotsV, s.DegreeV, s.CountV, v);
-    // BasisFunctions fills the active prefix, including for degree-zero partials.
-    std::array<double, BSplineMaxDegree + 1> nu{};
-    std::array<double, BSplineMaxDegree + 1> nv{};
-    BasisFunctions(s.KnotsU, s.DegreeU, su, std::clamp(u, s.KnotsU[p], s.KnotsU[s.CountU]), nu);
-    BasisFunctions(s.KnotsV, s.DegreeV, sv, std::clamp(v, s.KnotsV[q], s.KnotsV[s.CountV]), nv);
+    const std::size_t su = alongU.Span;
+    const std::size_t sv = alongV.Span;
+    const std::array<double, BSplineMaxDegree + 1>& nu = alongU.Values;
+    const std::array<double, BSplineMaxDegree + 1>& nv = alongV.Values;
     Homogeneous4 sum{Interval{0.0}, Interval{0.0}, Interval{0.0}, Interval{0.0}};
     std::array<double, 4> magnitude{};
     for (std::size_t i = 0; i <= p; ++i) {
@@ -1073,6 +1089,14 @@ struct ActiveSpans {
         sum[c] = Inflated(sum[c], 8.0 * terms * terms * 0x1p-53 * magnitude[c]);
     }
     return sum;
+}
+
+/// The spline's value at (u, v), its spans and bases found there.
+[[nodiscard]] Homogeneous4 ValueAt(const TensorSpline& s, const double u, const double v)
+{
+    return ValueAt(
+        s, BasisIn(s.KnotsU, s.DegreeU, s.CountU, SpanIn(s.KnotsU, s.DegreeU, s.CountU, u), u),
+        BasisIn(s.KnotsV, s.DegreeV, s.CountV, SpanIn(s.KnotsV, s.DegreeV, s.CountV, v), v));
 }
 
 /// A B-spline surface and its partial derivatives up to the order
@@ -1114,8 +1138,8 @@ struct SurfaceEnclosure {
                                     const TensorSpline* dv, const Interval& u,
                                     const Interval& v) const
     {
-        Homogeneous4 hull = PoleHull(f, u, v);
         const ActiveSpans spans = SpansOver(f, u, v);
+        const Homogeneous4 hull = PoleHull(f, spans);
         if (&f != &*Nets[0][0] && (spans.U0 != spans.U1 || spans.V0 != spans.V1)) {
             return hull;
         }
@@ -1125,14 +1149,24 @@ struct SurfaceEnclosure {
         const double mu = 0.5 * (u.GetLower() + u.GetUpper());
         const double mv = 0.5 * (v.GetLower() + v.GetUpper());
         const Homogeneous4 at = ValueAt(f, mu, mv);
-        const Homogeneous4 slopeU = du != nullptr ? PoleHull(*du, u, v)
-                                                  : Homogeneous4{Interval{0.0}, Interval{0.0},
-                                                                 Interval{0.0}, Interval{0.0}};
-        const Homogeneous4 slopeV = dv != nullptr ? PoleHull(*dv, u, v)
-                                                  : Homogeneous4{Interval{0.0}, Interval{0.0},
-                                                                 Interval{0.0}, Interval{0.0}};
-        const Interval offsetU = OffsetOver(u, mu);
-        const Interval offsetV = OffsetOver(v, mv);
+        const Homogeneous4 slopeU = du != nullptr ? PoleHull(*du, SpansOver(*du, u, v)) : Zero();
+        const Homogeneous4 slopeV = dv != nullptr ? PoleHull(*dv, SpansOver(*dv, u, v)) : Zero();
+        return Narrowed(hull, at, slopeU, slopeV, OffsetOver(u, mu), OffsetOver(v, mv));
+    }
+
+    /// The value of a net above the degree.
+    [[nodiscard]] static Homogeneous4 Zero()
+    {
+        return {Interval{0.0}, Interval{0.0}, Interval{0.0}, Interval{0.0}};
+    }
+
+    /// The hull met with the mean-value form: the value at the middle plus
+    /// each slope times the offset from it.
+    [[nodiscard]] static Homogeneous4 Narrowed(Homogeneous4 hull, const Homogeneous4& at,
+                                               const Homogeneous4& slopeU,
+                                               const Homogeneous4& slopeV, const Interval& offsetU,
+                                               const Interval& offsetV)
+    {
         for (std::size_t c = 0; c < hull.size(); ++c) {
             const Interval met =
                 Intersection(hull[c], at[c] + slopeU[c] * offsetU + slopeV[c] * offsetV);
@@ -1143,15 +1177,109 @@ struct SurfaceEnclosure {
         return hull;
     }
 
+    /// Nets by their orders along u and v.
+    using Orders = std::array<std::array<Homogeneous4, Top + 1>, Top + 1>;
+
+    /// The basis functions at the middle of a box in the surface's cell, for
+    /// the nets differentiated k times along that direction, k up to `top`:
+    /// such a net has the surface's span less k.
+    struct CellBases {
+        std::array<ActiveBasis, Top + 1> AlongU{};
+        std::array<ActiveBasis, Top + 1> AlongV{};
+    };
+
+    /// The bases a cell's nets share.
+    [[nodiscard]] CellBases BasesIn(const ActiveSpans& cell, const double mu, const double mv,
+                                    const std::size_t top) const
+    {
+        CellBases bases;
+        for (std::size_t k = 0; k <= top; ++k) {
+            if (const TensorSpline* net = Net(k, 0)) {
+                bases.AlongU[k] = BasisIn(net->KnotsU, net->DegreeU, net->CountU, cell.U0 - k, mu);
+            }
+            if (const TensorSpline* net = Net(0, k)) {
+                bases.AlongV[k] = BasisIn(net->KnotsV, net->DegreeV, net->CountV, cell.V0 - k, mv);
+            }
+        }
+        return bases;
+    }
+
+    /// The hull of each net's active poles in the surface's cell; zero for a
+    /// net above the degree.
+    [[nodiscard]] Orders HullsIn(const ActiveSpans& cell, const std::size_t top) const
+    {
+        Orders hulls{};
+        for (std::size_t n = 0; n <= top; ++n) {
+            for (std::size_t i = 0; i <= n; ++i) {
+                const std::size_t j = n - i;
+                const TensorSpline* net = Net(i, j);
+                hulls[i][j] =
+                    net != nullptr
+                        ? PoleHull(*net, {cell.U0 - i, cell.U0 - i, cell.V0 - j, cell.V0 - j})
+                        : Zero();
+            }
+        }
+        return hulls;
+    }
+
+    /// Whether the net is there with the nets that hold its slopes.
+    [[nodiscard]] bool HasSlopes(const std::size_t i, const std::size_t j) const
+    {
+        const TensorSpline* net = Net(i, j);
+        return net != nullptr && (net->DegreeU == 0 || Net(i + 1, j) != nullptr) &&
+               (net->DegreeV == 0 || Net(i, j + 1) != nullptr);
+    }
+
+    /// Every net up to the order `top` over a box in one cell of the surface,
+    /// each as OverNet gives it, from one set of bases and hulls: a net's hull
+    /// is also the slope of the nets below it.
+    [[nodiscard]] Orders NetsIn(const ActiveSpans& cell, const Interval& u, const Interval& v,
+                                const std::size_t top) const
+    {
+        const Orders hulls = HullsIn(cell, std::min(top + 1, Top));
+        const double mu = 0.5 * (u.GetLower() + u.GetUpper());
+        const double mv = 0.5 * (v.GetLower() + v.GetUpper());
+        const CellBases bases = BasesIn(cell, mu, mv, top);
+        const Interval offsetU = OffsetOver(u, mu);
+        const Interval offsetV = OffsetOver(v, mv);
+        Orders a = hulls;
+        for (std::size_t n = 0; n <= top; ++n) {
+            for (std::size_t i = 0; i <= n; ++i) {
+                const std::size_t j = n - i;
+                if (HasSlopes(i, j)) {
+                    a[i][j] =
+                        Narrowed(hulls[i][j], ValueAt(*Net(i, j), bases.AlongU[i], bases.AlongV[j]),
+                                 hulls[i + 1][j], hulls[i][j + 1], offsetU, offsetV);
+                }
+            }
+        }
+        return a;
+    }
+
+    /// Every net up to the order `top` over a box, sharing the work where the
+    /// box lies in one cell of the surface.
+    [[nodiscard]] Orders NetsOver(const Interval& u, const Interval& v, const std::size_t top) const
+    {
+        const ActiveSpans cell = SpansOver(*Nets[0][0], u, v);
+        if (cell.U0 == cell.U1 && cell.V0 == cell.V1) {
+            return NetsIn(cell, u, v, top);
+        }
+        Orders a{};
+        for (std::size_t n = 0; n <= top; ++n) {
+            for (std::size_t i = 0; i <= n; ++i) {
+                a[i][n - i] = OverNet(i, n - i, u, v);
+            }
+        }
+        return a;
+    }
+
     /// A net over the box, narrowed by the nets one order above it; zero for
     /// a net above the degree.
     [[nodiscard]] Homogeneous4 OverNet(const std::size_t i, const std::size_t j, const Interval& u,
                                        const Interval& v) const
     {
         const TensorSpline* net = Net(i, j);
-        return net != nullptr
-                   ? Over(*net, Net(i + 1, j), Net(i, j + 1), u, v)
-                   : Homogeneous4{Interval{0.0}, Interval{0.0}, Interval{0.0}, Interval{0.0}};
+        return net != nullptr ? Over(*net, Net(i + 1, j), Net(i, j + 1), u, v) : Zero();
     }
 
     /// The jet to the order `top` over a box that SmoothOver accepts. With
@@ -1163,12 +1291,7 @@ struct SurfaceEnclosure {
     /// everything unbounded, as in JetAt.
     [[nodiscard]] SurfaceJet SmoothJetAt(const IPoint2& uv, const std::size_t top) const
     {
-        std::array<std::array<Homogeneous4, Top + 1>, Top + 1> a{};
-        for (std::size_t n = 0; n <= top; ++n) {
-            for (std::size_t i = 0; i <= n; ++i) {
-                a[i][n - i] = OverNet(i, n - i, uv.X.Value, uv.Y.Value);
-            }
-        }
+        const Orders a = NetsOver(uv.X.Value, uv.Y.Value, top);
         const Homogeneous4& h = a[0][0];
         const bool positive = h[3].GetLower() > 0.0;
         const IntervalScalar wide{Interval::Everything()};
@@ -2074,27 +2197,21 @@ struct SpanBounds {
     }
     const CurveJet<3> curveAt = Coefficients(curve.AtMidpoint);
     const CurveJet<2> pcurveAt = Coefficients(pcurve.AtMidpoint);
-    const int midpointOrder = s.HasTaylor ? TaylorOrder - 1 : 0;
-    SurfaceJet at = s.Jet(ToPoint(pcurveAt[0]), midpointOrder);
+    const CurveJet<2> pcurveOver = Coefficients(pcurve.Over);
+    // The higher partials are asked for at once where the surface has them:
+    // the mean-value form alone seldom meets the target there, and asking
+    // twice would enclose the lower ones twice (ADR-0066).
+    const bool smooth = s.HasTaylor || (s.SmoothOver && s.SmoothOver(ToPoint(pcurveOver[0])));
+    const SurfaceJet at = s.Jet(ToPoint(pcurveAt[0]), smooth ? TaylorOrder - 1 : 0);
     const IVec3 f0 = curveAt[0] - ToVec(at.Point);
     const CurveJet<3> curveOver = Coefficients(curve.Over);
-    const CurveJet<2> pcurveOver = Coefficients(pcurve.Over);
-    SurfaceJet over = s.Jet(ToPoint(pcurveOver[0]), s.HasTaylor ? TaylorOrder : 1);
+    const SurfaceJet over = s.Jet(ToPoint(pcurveOver[0]), smooth ? TaylorOrder : 1);
     const IVec3 slope = curveOver[1] - (over.Partial[1][0] * pcurveOver[1].X +
                                         over.Partial[0][1] * pcurveOver[1].Y);
     SpanBounds bounds{Length(f0 + slope * IntervalScalar{offset}).GetUpper(),
                       Length(f0).GetLower()};
-    if (bounds.Upper <= target) {
+    if (bounds.Upper <= target || !smooth) {
         return bounds;
-    }
-    if (!s.HasTaylor) {
-        // The higher partials cost more than the first, so they are asked
-        // for only here, where the mean-value form has missed the target.
-        if (!s.SmoothOver || !s.SmoothOver(ToPoint(pcurveOver[0]))) {
-            return bounds;
-        }
-        at = s.Jet(ToPoint(pcurveAt[0]), TaylorOrder - 1);
-        over = s.Jet(ToPoint(pcurveOver[0]), TaylorOrder);
     }
     const std::array<IVec3, TaylorOrder + 1> surfaceAt = Composed(at, pcurveAt, 1, order - 1);
     const IVec3 remainder = curveOver[order] - Composed(over, pcurveOver, order, order)[order];

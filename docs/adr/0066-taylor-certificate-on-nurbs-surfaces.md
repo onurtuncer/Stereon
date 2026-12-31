@@ -38,7 +38,7 @@ The row misses the v0.2 speed gate. In elapsed time OCCT / Stereon is 0.029 on t
 - "In one knot span" means that both ends of the box find the same active span in each direction. A box that touches the next span does not qualify.
 - Every other box keeps the mean-value form alone. A pcurve that crosses a knot line is bisected towards the crossing, as today. The bisection is not seeded at the crossings in this decision.
 - The partials up to the fourth order come from the derivative nets of the homogeneous surface (w S, w), enclosed as the first and second are now, and from Leibniz's rule for the quotient. Nets beyond the degree are zero; the quotient's partials need not be.
-- The mean-value form is tried first, from the point and first partials only. The higher partials are evaluated only where it misses the target.
+- The mean-value form is tried first, from the point and first partials only. The higher partials are evaluated only where it misses the target. *(Changed on 2026-12-31, see the amendment.)*
 - The bound stays the smaller of the two forms. The target, the span budget and the refutation by a witness do not change.
 
 ### 2. Sample spacing for fitted branches
@@ -82,3 +82,7 @@ Pass criteria for the implementation:
 4. **Completeness.** Every case that main answers still answers, the node beside a knot line above included. The NURBS release evidence, the higher-order scope fixtures and the B2 correctness counts are unchanged.
 5. **Determinism.** Serial and parallel results stay byte-identical (ADR-0007).
 6. **Speed.** At most 1.2 visited spans per piece on `nurbs-cylinder-cylinder`, and no B2.2 row slower by more than 10 % in a reference run on the gate's CPU.
+
+## Amendment (2026-12-31)
+
+Where the surface is smooth over a span, the higher partials are now evaluated at once, with the lower ones. The order in part 1 of the decision was meant to save them where the mean-value form suffices. Measured on `nurbs-cylinder-cylinder`, it suffices on 4 % of the spans (11 402 of 292 304), and on the rest the lower partials were enclosed twice. The bound does not change: it is still the mean-value form's where that meets the target, and the smaller of the two otherwise.
