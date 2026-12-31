@@ -29,6 +29,7 @@ on:
   pull_request:
     paths:
       - bench/occt/**
+      - src/curve/FastBatchEvaluation.cpp
       - src/intersect/BezierPatch.hpp
       - src/surface/AnalyticOval.cpp
       - src/surface/AnalyticOval.cppm
