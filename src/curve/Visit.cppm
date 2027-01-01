@@ -129,3 +129,17 @@ template <std::size_t D>
 }
 
 } // namespace Stereon
+
+export namespace Stereon::Detail {
+
+/// Whether every stored value of a built-in curve is finite: points,
+/// directions, radii, knots and poles. The public operations that decide or
+/// prove something ask this of the geometry they are given (ADR-0006),
+/// because a comparison with a NaN is false and a minimum or maximum drops
+/// it, so that a decision can come out plausible and wrong. A B-spline's
+/// weights are left to CheckWeights and its counterparts, which also need
+/// their sign. True for an empty curve and for a type that is not built in.
+[[nodiscard]] bool HasFiniteData(const Curve& curve);
+[[nodiscard]] bool HasFiniteData(const Curve2d& curve);
+
+} // namespace Stereon::Detail

@@ -176,10 +176,14 @@ IntervalScalar cos(const IntervalScalar& x)
     return IntervalScalar{CosOver(x.Value)};
 }
 
+/// A radicand with no non-negative value has no root. It gives [0, inf],
+/// which bounds nothing, rather than the exact zero, which would pass for a
+/// root, or the empty interval, whose upper end -inf would pass any test
+/// against a target.
 IntervalScalar sqrt(const IntervalScalar& x)
 {
     const Interval nonNegative = Intersection(x.Value, Interval{0.0, Infinity});
-    return nonNegative.IsEmpty() ? IntervalScalar{} : IntervalScalar{Sqrt(nonNegative)};
+    return IntervalScalar{nonNegative.IsEmpty() ? Interval{0.0, Infinity} : Sqrt(nonNegative)};
 }
 
 /// sinh is increasing: the values at the ends.
@@ -2870,11 +2874,19 @@ ResidualImage(const Surface& surface, const BSplineCurve2d& p, const std::size_t
     return spline == nullptr || Contains(Domain(*spline), range);
 }
 
-/// CertifyDeviation's InvalidInput cases: an empty or unbounded range, a
-/// target not finite and positive, a range leaving a B-spline's domain.
-[[nodiscard]] Result<void> CheckDeviationInput(const Curve& curve, const Curve2d& pcurve,
-                                               const Interval& range, const double target)
+/// CertifyDeviation's InvalidInput cases: geometry that is not finite, an
+/// empty or unbounded range, a target not finite and positive, a range
+/// leaving a B-spline's domain. The bounds below are maxima, which drop a
+/// NaN: without the first check a rational curve of NaN poles was certified
+/// on a plane with the bound 0.
+[[nodiscard]] Result<void> CheckDeviationInput(const Curve& curve, const Surface& surface,
+                                               const Curve2d& pcurve, const Interval& range,
+                                               const double target)
 {
+    if (!Detail::HasFiniteData(curve) || !Detail::HasFiniteData(surface) ||
+        !Detail::HasFiniteData(pcurve)) {
+        return Fail(ErrorCode::InvalidInput, "CertifyDeviation: the geometry must be finite");
+    }
     if (range.IsEmpty() || !range.IsBounded()) {
         return Fail(ErrorCode::InvalidInput, "CertifyDeviation: the range must be bounded");
     }
@@ -2896,7 +2908,7 @@ Result<DeviationCertificate> CertifyDeviation(const Curve& curve, const Surface&
                                               const double target)
 {
     STEREON_PROFILE_SCOPE("Deviation: full certificate");
-    STEREON_TRY_VOID(CheckDeviationInput(curve, pcurve, range, target));
+    STEREON_TRY_VOID(CheckDeviationInput(curve, surface, pcurve, range, target));
     // A coefficient proof uses the actual stored rational curves and surfaces.
     if (const auto bound = RationalBezierBound(curve, surface, pcurve); bound && *bound <= target) {
         return DeviationCertificate{*bound, 1};
@@ -2934,7 +2946,7 @@ std::optional<DeviationCertificate>
 TryClosedFormDeviation(const Curve& curve, const Surface& surface, const Curve2d& pcurve,
                        const Interval& range, const double target)
 {
-    if (range.IsEmpty() || !range.IsBounded() || !(std::isfinite(target) && target > 0.0)) {
+    if (!CheckDeviationInput(curve, surface, pcurve, range, target)) {
         return std::nullopt;
     }
     // The coefficient sum alone, as before: a fit's analytical parallel is

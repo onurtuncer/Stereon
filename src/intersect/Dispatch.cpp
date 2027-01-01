@@ -48,6 +48,18 @@ namespace {
     return {};
 }
 
+/// Both operands' stored values finite (ADR-0006). The handlers decide by
+/// comparisons, which a NaN fails, so that one reached "no intersection"
+/// instead of an error.
+template <typename A, typename B>
+[[nodiscard]] Result<void> CheckGeometry(const A& a, const B& b)
+{
+    if (!Detail::HasFiniteData(a) || !Detail::HasFiniteData(b)) {
+        return Fail(ErrorCode::InvalidInput, "Intersect: the geometry must be finite");
+    }
+    return {};
+}
+
 /// The pair tolerance: finite and not negative.
 [[nodiscard]] Result<void> CheckTolerance(const double tolerance)
 {
@@ -56,6 +68,18 @@ namespace {
                     "Intersect: the pair tolerance must be finite and not negative");
     }
     return {};
+}
+
+/// What a pair of surfaces is asked with: the domains, the geometry and the
+/// pair tolerance.
+[[nodiscard]] Result<void> CheckSurfaces(const Surface& a, const Box2& domainA, const Surface& b,
+                                         const Box2& domainB, const double tolerance)
+{
+    const bool valid =
+        IsDomain(domainA.X) && IsDomain(domainA.Y) && IsDomain(domainB.X) && IsDomain(domainB.Y);
+    return CheckDomains(valid, "surface")
+        .and_then([&] { return CheckGeometry(a, b); })
+        .and_then([&] { return CheckTolerance(tolerance); });
 }
 
 } // namespace
@@ -68,6 +92,9 @@ Result<CurveCurveIntersection> Intersect(const Curve& a, const Interval& domainA
     }
     if (const Result<void> ok = CheckDomains(IsDomain(domainA) && IsDomain(domainB), "curve");
         !ok) {
+        return std::unexpected(ok.error());
+    }
+    if (const Result<void> ok = CheckGeometry(a, b); !ok) {
         return std::unexpected(ok.error());
     }
     const std::size_t i = BuiltinIndexOf(a);
@@ -85,6 +112,9 @@ Result<CurveCurveIntersection> Intersect(const Curve& a, const Curve& b, const C
     if (a.IsEmpty() || b.IsEmpty()) {
         return Fail(ErrorCode::InvalidInput, "cannot intersect an empty curve");
     }
+    if (const Result<void> ok = CheckGeometry(a, b); !ok) {
+        return std::unexpected(ok.error()); // Before Domain reads the knots.
+    }
     return Intersect(a, Domain(a), b, Domain(b), ctx);
 }
 
@@ -96,6 +126,9 @@ Result<PlanarIntersection> Intersect(const Curve2d& a, const Interval& domainA, 
     }
     if (const Result<void> ok = CheckDomains(IsDomain(domainA) && IsDomain(domainB), "plane curve");
         !ok) {
+        return std::unexpected(ok.error());
+    }
+    if (const Result<void> ok = CheckGeometry(a, b); !ok) {
         return std::unexpected(ok.error());
     }
     const std::size_t i = BuiltinIndexOf(a);
@@ -113,6 +146,9 @@ Result<PlanarIntersection> Intersect(const Curve2d& a, const Curve2d& b, const C
     if (a.IsEmpty() || b.IsEmpty()) {
         return Fail(ErrorCode::InvalidInput, "cannot intersect an empty plane curve");
     }
+    if (const Result<void> ok = CheckGeometry(a, b); !ok) {
+        return std::unexpected(ok.error()); // Before Domain reads the knots.
+    }
     return Intersect(a, Domain(a), b, Domain(b), ctx);
 }
 
@@ -125,6 +161,9 @@ Result<CurveSurfaceIntersection> Intersect(const Curve& curve, const Interval& d
     }
     const bool valid = IsDomain(domain) && IsDomain(box.X) && IsDomain(box.Y);
     if (const Result<void> ok = CheckDomains(valid, "curve and surface"); !ok) {
+        return std::unexpected(ok.error());
+    }
+    if (const Result<void> ok = CheckGeometry(curve, surface); !ok) {
         return std::unexpected(ok.error());
     }
     const std::size_t i = BuiltinIndexOf(curve);
@@ -143,6 +182,9 @@ Result<CurveSurfaceIntersection> Intersect(const Curve& curve, const Surface& su
     if (curve.IsEmpty() || surface.IsEmpty()) {
         return Fail(ErrorCode::InvalidInput, "cannot intersect an empty curve or surface");
     }
+    if (const Result<void> ok = CheckGeometry(curve, surface); !ok) {
+        return std::unexpected(ok.error()); // Before Domain reads the knots.
+    }
     return Intersect(curve, Domain(curve), surface, Domain(surface), ctx);
 }
 
@@ -154,12 +196,7 @@ Result<SurfaceSurfaceIntersection> Intersect(const Surface& a, const Box2& domai
     if (a.IsEmpty() || b.IsEmpty()) {
         return Fail(ErrorCode::InvalidInput, "cannot intersect an empty surface");
     }
-    const bool valid =
-        IsDomain(domainA.X) && IsDomain(domainA.Y) && IsDomain(domainB.X) && IsDomain(domainB.Y);
-    if (const Result<void> ok = CheckDomains(valid, "surface"); !ok) {
-        return std::unexpected(ok.error());
-    }
-    if (const Result<void> ok = CheckTolerance(tolerance); !ok) {
+    if (const Result<void> ok = CheckSurfaces(a, domainA, b, domainB, tolerance); !ok) {
         return std::unexpected(ok.error());
     }
     const std::size_t i = BuiltinIndexOf(a);
@@ -183,6 +220,9 @@ Result<SurfaceSurfaceIntersection> Intersect(const Surface& a, const Surface& b,
 {
     if (a.IsEmpty() || b.IsEmpty()) {
         return Fail(ErrorCode::InvalidInput, "cannot intersect an empty surface");
+    }
+    if (const Result<void> ok = CheckGeometry(a, b); !ok) {
+        return std::unexpected(ok.error()); // Before Domain reads the knots.
     }
     return Intersect(a, Domain(a), b, Domain(b), ctx);
 }

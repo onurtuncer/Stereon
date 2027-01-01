@@ -144,6 +144,33 @@ and on a rational quarter-cylinder patch; a rational pcurve shifted off
 the arc, refuted at the tight target and bounded above the shift at the
 loose one; and weights 0, -0.5 and NaN refused on either operand.
 
+Assumptions on the input and on the math library
+------------------------------------------------
+
+*Finite geometry.* Every bound above is a maximum or a hull, and a maximum
+formed by comparisons drops a NaN. So ``CertifyDeviation`` first asks that
+every stored value of the curve, the surface and the pcurve be finite
+(``Detail::HasFiniteData``) and answers ``InvalidInput`` otherwise, as ADR-0006
+requires of data from outside. Before the check, a rational curve of NaN
+poles was certified on a plane with the bound 0. ``Intersect`` and
+``ClosestApproach`` ask the same. On finite input no interval operation forms a
+NaN: a lower bound is never :math:`+\infty` nor an upper one
+:math:`-\infty`, and zero times infinity is zero.
+
+*The math library.* Sums, products, quotients and square roots rely only on
+IEEE 754's correct rounding. The enclosures of sine and cosine widen the
+library's value by two units in the last place each way, and those of sinh and
+cosh by four, so they hold only where the library is at least that accurate,
+which no standard promises. ``tests/surface/CertifyTests.cpp`` holds each
+platform's library to it on values computed with ``mpmath`` at 2400 bits
+(``tools/generate_trigonometry_reference.py``): about the multiples of
+:math:`\pi/2`, where the relative error is largest, over random turns, and for
+large arguments up to the hardest double for argument reduction.
+
+*Roots.* A radicand enclosed below zero throughout has no root. Its enclosure
+is :math:`[0, \infty)`, which no certificate can rest on; the empty interval
+would not do, since its upper end :math:`-\infty` is below every target.
+
 B-spline surfaces: the Taylor form within a knot span
 -----------------------------------------------------
 

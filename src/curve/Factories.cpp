@@ -14,8 +14,10 @@ module;
 #include <Stereon/Core/Contracts.hpp>
 #include <Stereon/Core/Try.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <string_view>
+#include <type_traits>
 
 module Stereon.Curve;
 
@@ -107,3 +109,99 @@ Result<Ellipse2d> MakeEllipse(const Point2& center, const double majorRadius,
 }
 
 } // namespace Stereon
+
+namespace Stereon::Detail {
+
+namespace {
+
+/// Whether each of a point's or a vector's D coordinates is finite.
+template <std::size_t D, typename V>
+[[nodiscard]] bool FiniteCoordinates(const V& v)
+{
+    for (std::size_t k = 0; k < D; ++k) {
+        if (!IsFiniteValue(v[k])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// Finite values of a line: its origin and direction.
+template <std::size_t D>
+[[nodiscard]] bool FiniteFields(const BasicLine<double, D>& g)
+{
+    return FiniteCoordinates<D>(g.Origin) && FiniteCoordinates<D>(g.Direction);
+}
+
+/// Finite values of a circle: its centre, radius and axes.
+template <std::size_t D>
+[[nodiscard]] bool FiniteFields(const BasicCircle<double, D>& g)
+{
+    return FiniteCoordinates<D>(g.Center) && IsFiniteValue(g.Radius) &&
+           FiniteCoordinates<D>(g.XAxis) && FiniteCoordinates<D>(g.YAxis);
+}
+
+/// Finite values of an ellipse: its centre, radii and axes.
+template <std::size_t D>
+[[nodiscard]] bool FiniteFields(const BasicEllipse<double, D>& g)
+{
+    return FiniteCoordinates<D>(g.Center) && IsFiniteValue(g.MajorRadius) &&
+           IsFiniteValue(g.MinorRadius) && FiniteCoordinates<D>(g.XAxis) &&
+           FiniteCoordinates<D>(g.YAxis);
+}
+
+/// Finite values of a hyperbola: its centre, radii and axes.
+template <std::size_t D>
+[[nodiscard]] bool FiniteFields(const BasicHyperbola<double, D>& g)
+{
+    return FiniteCoordinates<D>(g.Center) && IsFiniteValue(g.MajorRadius) &&
+           IsFiniteValue(g.MinorRadius) && FiniteCoordinates<D>(g.XAxis) &&
+           FiniteCoordinates<D>(g.YAxis);
+}
+
+/// Finite values of a parabola: its vertex, focal length and axes.
+template <std::size_t D>
+[[nodiscard]] bool FiniteFields(const BasicParabola<double, D>& g)
+{
+    return FiniteCoordinates<D>(g.Vertex) && IsFiniteValue(g.FocalLength) &&
+           FiniteCoordinates<D>(g.XAxis) && FiniteCoordinates<D>(g.YAxis);
+}
+
+/// Finite values of a B-spline: its knots and poles.
+template <std::size_t D>
+[[nodiscard]] bool FiniteFields(const BasicBSplineCurve<double, D>& g)
+{
+    return std::ranges::all_of(g.Knots, IsFiniteValue) &&
+           std::ranges::all_of(g.Poles,
+                               [](const auto& pole) { return FiniteCoordinates<D>(pole); });
+}
+
+/// HasFiniteData for either dimension.
+template <std::size_t D>
+[[nodiscard]] bool FiniteCurve(const BasicErasedCurve<D>& curve)
+{
+    return curve.IsEmpty() || VisitBuiltin(curve, [](const auto& g) {
+               if constexpr (std::is_same_v<std::remove_cvref_t<decltype(g)>,
+                                            BasicErasedCurve<D>>) {
+                   return true;
+               } else {
+                   return FiniteFields(g);
+               }
+           });
+}
+
+} // namespace
+
+/// Visits the built-in type once.
+bool HasFiniteData(const Curve& curve)
+{
+    return FiniteCurve(curve);
+}
+
+/// As for a curve in space.
+bool HasFiniteData(const Curve2d& curve)
+{
+    return FiniteCurve(curve);
+}
+
+} // namespace Stereon::Detail
