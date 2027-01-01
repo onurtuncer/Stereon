@@ -30,6 +30,15 @@ therefore a **proved** separation, never "no seeds found". Anything less is a
    // Over the whole domains.
    const auto whole = Stereon::Intersect(surfaceA, surfaceB, ctx);
 
+.. note::
+
+   **NURBS surfaces that touch are often refused.** Two B-spline surfaces
+   that touch without crossing, such as two cylinders side by side or a ball
+   on a plane given as NURBS, often fail with ``IntersectionFailed``. They are
+   never reported apart. Give such shapes as ``Cylinder``, ``Sphere``,
+   ``Torus`` or ``Plane`` where you can: those pairs answer. Files from other
+   systems often hold them as NURBS, and v0.2 does not convert them back.
+
 A ``SurfaceSurfaceIntersection`` holds points and branches, which may
 coexist:
 
