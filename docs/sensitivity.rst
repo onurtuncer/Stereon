@@ -684,8 +684,10 @@ Which pairs of types have both products is tested as a matrix
 (``tests/intersect/SensitivityMatrixTests.cpp``): the six curve types
 against the seven surface types, and the 49 ordered pairs of surface types
 at a branch point, each on a regular crossing and in every binding either
-operand has. The forward product is compared with the primal result on
-moved geometry, and the reverse product with the forward one's transpose.
+operand has. ``tests/intersect/PlanarSensitivityMatrixTests.cpp`` does the
+same for the 36 ordered pairs of plane curve types. The forward product is
+compared with the primal result on moved geometry, and the reverse product
+with the forward one's transpose.
 
 A *node* is a point where the surfaces are tangent and two branches cross.
 The handlers end four branches there: two equal cylinders whose axes meet

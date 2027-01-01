@@ -30,6 +30,7 @@ Implementation notes
    bench/Memory.hpp
    bench/ModellingReady.hpp
    bench/RobustBench.cpp
+   bench/SensitivityBench.cpp
    bench/SimdBench.cpp
    bench/SurfaceDerivativeBench.cpp
    bench/TopoBench.cpp
