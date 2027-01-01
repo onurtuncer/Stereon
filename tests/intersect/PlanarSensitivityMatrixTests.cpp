@@ -174,8 +174,7 @@ Kind EllipseKind()
             [](const double direction) {
                 const double t = 0.9;
                 return Curve2d{Through(Ellipse2d{Point2{}, 2.0, 1.25, Vec2{}, Vec2{}},
-                                       &Ellipse2d::Center,
-                                       {2.0 * std::cos(t), 1.25 * std::sin(t)},
+                                       &Ellipse2d::Center, {2.0 * std::cos(t), 1.25 * std::sin(t)},
                                        {-2.0 * std::sin(t), 1.25 * std::cos(t)}, direction)};
             },
             [](const Curve2d& curve, const Slot& slot, const double d) {
@@ -269,8 +268,7 @@ Kind SplineKind()
 /// The six curve types, in the order of the matrix.
 std::vector<Kind> Kinds()
 {
-    return {LineKind(),      CircleKind(),   EllipseKind(),
-            HyperbolaKind(), ParabolaKind(), SplineKind()};
+    return {LineKind(), CircleKind(), EllipseKind(), HyperbolaKind(), ParabolaKind(), SplineKind()};
 }
 
 /// The quantity a slot's parameter has.

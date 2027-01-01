@@ -74,8 +74,7 @@ decltype(auto) Must(R&& result)
 /// products under `sensitivity`, `points` the points they answer at.
 template <typename Primal, typename Forward, typename Reverse>
 void Time(benchmark::State& state, const Product product, SensitivityContext& sensitivity,
-          const std::size_t points, const Primal& intersect, const Forward& jvp,
-          const Reverse& vjp)
+          const std::size_t points, const Primal& intersect, const Forward& jvp, const Reverse& vjp)
 {
     const std::vector<double> ones(sensitivity.GetParameters().GetSize(), 1.0);
     Must(sensitivity.SetSeed(ones).transform([] { return true; }));
@@ -194,10 +193,8 @@ void CircleEllipse(benchmark::State& state, const Product product)
 {
     using C = Stereon::PlaneCurveComponent;
     const Context ctx = Context::Default();
-    const Curve2d circle{
-        Stereon::Circle2d{Point2{0.1, 0.05}, 1.5, Vec2{1.0, 0.0}, Vec2{0.0, 1.0}}};
-    const Curve2d ellipse{
-        Stereon::Ellipse2d{Point2{}, 2.0, 1.0, Vec2{1.0, 0.0}, Vec2{0.0, 1.0}}};
+    const Curve2d circle{Stereon::Circle2d{Point2{0.1, 0.05}, 1.5, Vec2{1.0, 0.0}, Vec2{0.0, 1.0}}};
+    const Curve2d ellipse{Stereon::Ellipse2d{Point2{}, 2.0, 1.0, Vec2{1.0, 0.0}, Vec2{0.0, 1.0}}};
     ParameterSet set;
     std::vector<Stereon::PlaneCurveBinding> bindings;
     for (const C component : {C::CenterX, C::CenterY, C::Radius}) {
