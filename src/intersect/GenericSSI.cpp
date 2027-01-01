@@ -676,9 +676,20 @@ struct NodeRegion {
     std::vector<Box2> OnB;
 };
 
+/// The one seed of a transverse pair, and a bound on how far from it the
+/// pair's intersection reaches: the surfaces meet in that point of the pair, or
+/// in an arc whose two ends are within the join.
+struct LoneSeed {
+    Seed At;
+    double Reach;
+};
+
 struct Findings {
     std::vector<Arc> Arcs;
     std::vector<IntersectionPoint> Touches;
+    /// Settled when the whole graph of arcs is known (AddLoneSeeds): most are
+    /// where a branch passes through a corner of the pair's cells.
+    std::vector<LoneSeed> Lone;
     /// Proved transverse nodes, where four arcs end.
     std::vector<Point3> Nodes;
     /// What the nodes on knot lines and seams, and the traces of tangencies
@@ -795,24 +806,6 @@ constexpr double NearTolerance = 0x1p10;
 /// it would read or write what other pairs have found.
 enum class Settled : std::uint8_t { Done, Cut, Deferred };
 
-/// A pair with a proved advance direction: its branches enter and leave
-/// through the boundary, so no seed means none, and one, a pair whose cells
-/// meet only in that point, holds no arc longer than the join; two are one
-/// arc; more need a smaller pair.
-[[nodiscard]] Settled SettleTransverse(const PatchPair& pair,
-                                       const std::optional<std::vector<Seed>>& seeds,
-                                       const Vec3& direction, Findings& found)
-{
-    if (!seeds || seeds->size() > 2) {
-        return Settled::Cut;
-    }
-    if (seeds->size() == 2) {
-        found.Arcs.push_back(
-            {(*seeds)[0], (*seeds)[1], direction, pair.A.Parameters, pair.B.Parameters});
-    }
-    return Settled::Done;
-}
-
 /// The largest distance a pair of enclosed points can be apart, and the
 /// smallest.
 [[nodiscard]] Interval DistanceBetween(const Bounds& r)
@@ -821,6 +814,51 @@ enum class Settled : std::uint8_t { Done, Cut, Deferred };
     const double upper = std::sqrt(squares.GetUpper());
     const double lower = std::sqrt(std::max(0.0, squares.GetLower()));
     return {std::nextafter(lower, 0.0), std::nextafter(upper, Infinity)};
+}
+
+/// How far from its single seed the intersection of a transverse pair
+/// reaches. Its arc, if any, has both ends within `join` of the seed and
+/// advances along L at a rate of at least the least L . T / |T| over the pair,
+/// T = n_A x n_B, so it is no longer than twice the join over that rate. Where
+/// no rate is proved in these axes, the smaller patch's size.
+[[nodiscard]] double LoneReach(const PatchPair& pair, const Hulls& a, const Hulls& b,
+                               const Vec3& direction, const double join)
+{
+    const auto diagonal = [](const Bounds& box) {
+        return (Sqrt(Squared(WidthOf(box[0])) + Squared(WidthOf(box[1])) +
+                     Squared(WidthOf(box[2]))))
+            .GetUpper();
+    };
+    const double size = std::min(diagonal(pair.A.Extent), diagonal(pair.B.Extent));
+    const Bounds tangent = TangentCone(a, b);
+    const Bounds l{Interval{direction.X}, Interval{direction.Y}, Interval{direction.Z}};
+    const double advance = DotOf(l, tangent).GetLower();
+    const double speed = DistanceBetween(tangent).GetUpper();
+    if (!(advance > 0.0 && std::isfinite(speed))) {
+        return size;
+    }
+    return std::min(size, (Interval{2.0 * join} * Interval{speed} / Interval{advance}).GetUpper());
+}
+
+/// A pair with a proved advance direction: its branches enter and leave
+/// through the boundary, so no seed means none; one, the cells meeting only in
+/// that point or in an arc no longer than `reach`; two are one arc; more need
+/// a smaller pair.
+[[nodiscard]] Settled SettleTransverse(const PatchPair& pair,
+                                       const std::optional<std::vector<Seed>>& seeds,
+                                       const Vec3& direction, const double reach, Findings& found)
+{
+    if (!seeds || seeds->size() > 2) {
+        return Settled::Cut;
+    }
+    if (seeds->size() == 1) {
+        found.Lone.push_back({seeds->front(), reach});
+    }
+    if (seeds->size() == 2) {
+        found.Arcs.push_back(
+            {(*seeds)[0], (*seeds)[1], direction, pair.A.Parameters, pair.B.Parameters});
+    }
+    return Settled::Done;
 }
 
 [[nodiscard]] double SideSlack(const Interval& domain)
@@ -2012,7 +2050,8 @@ namespace {
         if (!seeds) {
             seeds = SeedsInFrame(pair, a, b, s.Join, halvings);
         }
-        return SettleTransverse(pair, seeds, *direction, found);
+        return SettleTransverse(pair, seeds, *direction, LoneReach(pair, a, b, *direction, s.Join),
+                                found);
     }
     if (s.TransverseOnly) {
         return Settled::Cut;
@@ -2178,6 +2217,7 @@ struct IsolatedWalk {
                    walk.Found.Regions.empty() && !walk.Found.Tangent &&
                    walk.Found.FailedTraces.empty());
     visited += walk.Visited;
+    found.Lone.insert(found.Lone.end(), walk.Found.Lone.begin(), walk.Found.Lone.end());
     found.Arcs.insert(found.Arcs.end(), std::make_move_iterator(walk.Found.Arcs.begin()),
                       std::make_move_iterator(walk.Found.Arcs.end()));
     return true;
@@ -3505,6 +3545,37 @@ struct AssembledChain {
     Result<void> Outcome;
 };
 
+/// The lone seeds no arc and no touch accounts for, into the result as points
+/// of contact: the surfaces meet there in a point, such as a corner of one on
+/// the other, or in a piece of a branch too short to trace. Dropped, they
+/// would leave an empty result claiming a separation (ADR-0029), as the
+/// parametric-implicit trace's slivers would (SliverPoint). A seed within the
+/// resolution of an arc's end or a touch is that one's. Any other lies on a
+/// boundary of the domains, or the arcs do not fit.
+[[nodiscard]] Result<void> AddLoneSeeds(SurfaceSurfaceIntersection& result, const Findings& found,
+                                        const ArcGraph& graph, const Box2& domainA,
+                                        const Box2& domainB, const double resolution)
+{
+    for (const LoneSeed& lone : found.Lone) {
+        const Point3& at = lone.At.Position;
+        const bool onArc = std::ranges::any_of(
+            graph.Nodes, [&](const Point3& p) { return Distance(p, at) <= resolution; });
+        const bool known = std::ranges::any_of(result.Points, [&](const IntersectionPoint& p) {
+            return Distance(p.Position, at) <= resolution + p.Bound;
+        });
+        if (onArc || known) {
+            continue;
+        }
+        if (!OnBoundary(lone.At, domainA, domainB) || !(lone.Reach <= resolution)) {
+            return Fail(ErrorCode::IntersectionFailed,
+                        "BSpline x BSpline: a piece of a branch too short to trace at (" +
+                            Number(at.X) + ", " + Number(at.Y) + ", " + Number(at.Z) + ")");
+        }
+        result.Points.push_back({at, lone.At.OnA, lone.At.OnB, lone.Reach});
+    }
+    return {};
+}
+
 /// Arcs and touches into a result. Each chain is marched, fitted and
 /// certified on its own (AddChain reads only the arcs and writes only its
 /// branches), so with a pool the chains run in parallel, each on a serial
@@ -3520,6 +3591,7 @@ Assembled(const Findings& found, const Marcher& marcher, const Box2& domainA, co
     result.Points = found.Touches;
     const ArcGraph graph = GraphOf(found, s.Join);
     STEREON_TRY_VOID(CheckGraph(graph, found.Arcs, domainA, domainB));
+    STEREON_TRY_VOID(AddLoneSeeds(result, found, graph, domainA, domainB, ctx.GetResolution()));
     for (IntersectionPoint& touch : result.Points) {
         touch.Position = touch.Position + marcher.Shift;
     }
