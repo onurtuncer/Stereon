@@ -149,6 +149,7 @@ Kind LineKind()
             }};
 }
 
+/// A circle crossed at the angle 0.8.
 Kind CircleKind()
 {
     return {"circle",
@@ -167,6 +168,7 @@ Kind CircleKind()
             }};
 }
 
+/// An ellipse crossed at the angle 0.9.
 Kind EllipseKind()
 {
     return {"ellipse",
@@ -186,6 +188,7 @@ Kind EllipseKind()
             }};
 }
 
+/// A hyperbola's branch crossed at t = 0.4.
 Kind HyperbolaKind()
 {
     return {"hyperbola",
