@@ -428,7 +428,7 @@ PR-301, PR-322 and PR-323 follow the eight. Their faults cannot all be put back 
   - MR-02: both orders.
   - MR-03: scales 1/4 and 4, with the context.
 - **Oracle:** the direct regression's long double oracle puts the minimum at the corner where both arcs end. The MR test requires that corner: both ends `Upper`, and the distance equal to the corner's closed-form distance to 1e-12 relative. It also checks independently that the corner is a first-order minimum on the box: phi does not decrease into either domain.
-- **Fault:** the active-set clause removed from the convergence test.
+- **Fault:** the active-set clause removed from the convergence test. Since #519 a step is also held or cut at an end before it is taken, and either keeps the corner without that clause, so the fault now removes all three: the refinement as it was before #312.
 
 #### PR-315
 

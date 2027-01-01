@@ -24,6 +24,7 @@
 #include <limits>
 #include <numbers>
 #include <optional>
+#include <random>
 #include <string>
 #include <utility>
 #include <vector>
@@ -415,6 +416,83 @@ TEST_CASE("the closest approach of two skew lines is its closed form",
                  Vec3{1.0, 0.0, 0.0}, 1.0, 0.0, 0.0);
     RequireRates(Rate(a, Whole, b, Whole, true, LineComponent::DirectionZ, {}), Vec3{2.0, 0.0, 0.0},
                  Vec3{}, 2.0, 0.0, 0.0);
+}
+
+/// Two nearly parallel segments: phi is a long narrow valley, and the Newton
+/// step from an end often leaves the domain. The minimum is the best of the
+/// interior critical point and the four edges, each in closed form; the
+/// approach must reach it. The first pair is the one a random run found held
+/// 0.12 short of its minimiser on B (a distance of 0.4894 for 0.4743).
+TEST_CASE("the closest approach of nearly parallel segments reaches their ends",
+          "[intersect][closest-approach]")
+{
+    const auto least = [](const Line& a, const Interval& da, const Line& b, const Interval& db) {
+        const Vec3 w = a.Origin - b.Origin;
+        const auto at = [&](const double s, const double t) {
+            return Length(w + (s * a.Direction - t * b.Direction));
+        };
+        // The nearest point on one segment to a point of the other's.
+        const auto onB = [&](const double s) {
+            const Vec3 p = w + s * a.Direction;
+            return std::clamp(Dot(p, b.Direction) / Dot(b.Direction, b.Direction), db.GetLower(),
+                              db.GetUpper());
+        };
+        const auto onA = [&](const double t) {
+            const Vec3 p = t * b.Direction - w;
+            return std::clamp(Dot(p, a.Direction) / Dot(a.Direction, a.Direction), da.GetLower(),
+                              da.GetUpper());
+        };
+        double best = std::numeric_limits<double>::infinity();
+        for (const double s : {da.GetLower(), da.GetUpper()}) {
+            best = std::min(best, at(s, onB(s)));
+        }
+        for (const double t : {db.GetLower(), db.GetUpper()}) {
+            best = std::min(best, at(onA(t), t));
+        }
+        const Vec3 n = Cross(a.Direction, b.Direction);
+        const double nn = Dot(n, n);
+        const double s = -Dot(Cross(w, b.Direction), n) / nn;
+        const double t = -Dot(Cross(w, a.Direction), n) / nn;
+        if (s >= da.GetLower() && s <= da.GetUpper() && t >= db.GetLower() && t <= db.GetUpper()) {
+            best = std::min(best, at(s, t));
+        }
+        return best;
+    };
+    const auto check = [&](const Line& a, const Interval& da, const Line& b, const Interval& db) {
+        const ClosestApproachResult r = Approach(Curve{a}, da, Curve{b}, db);
+        CHECK(r.Uniqueness == ApproachUniqueness::Unique);
+        return std::abs(r.Distance - least(a, da, b, db));
+    };
+    const Line a{Point3{-1.625, -1.625, -1.75},
+                 Vec3{0.34630962847488711, 0.034108521304589801, -0.9375}};
+    const Line b{Point3{-2.0, -2.0, -1.75}, Vec3{0.34798527267687634, 0.0, -0.9375}};
+    const Interval da{-1.75, -1.0};
+    const Interval db{-2.0, -1.0};
+    CHECK(check(a, da, b, db) <= 1e-13);
+    CHECK(check(b, db, a, da) <= 1e-13);
+    const ClosestApproachResult r = Approach(Curve{a}, da, Curve{b}, db);
+    CHECK(r.EndA == ApproachEnd::Lower);
+    CHECK(r.EndB == ApproachEnd::Interior);
+
+    std::mt19937_64 random{20261231};
+    std::uniform_real_distribution<double> unit{-1.0, 1.0};
+    double worst = 0.0;
+    int wrong = 0;
+    for (int k = 0; k < 20000; ++k) {
+        const double tilt = std::pow(10.0, -1.5 + 1.5 * unit(random)); // 1e-3 to 1
+        const Vec3 d{unit(random), unit(random), 1.0};
+        const Vec3 e = d + tilt * Vec3{unit(random), unit(random), unit(random)};
+        const Line p{Point3{unit(random), unit(random), unit(random)}, d};
+        const Line q{Point3{unit(random), unit(random), unit(random)}, e};
+        const double lo = 2.0 * unit(random);
+        const double from = 2.0 * unit(random);
+        const double off = check(p, Interval{lo, lo + 1.1 + unit(random)}, q,
+                                 Interval{from, from + 1.1 + unit(random)});
+        worst = std::max(worst, off);
+        wrong += off > 1e-12 ? 1 : 0;
+    }
+    CAPTURE(worst);
+    CHECK(wrong == 0);
 }
 
 TEST_CASE("the closest approach of a line and a circle is its closed form",
