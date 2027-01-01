@@ -90,6 +90,9 @@ jobs:
     runs-on: ubuntu-24.04
     container: gcc:16.2
     timeout-minutes: 240
+    env:
+      # Set when the run qualifies a release: its machine and gates are enforced.
+      ENFORCE: ${{ (inputs.release_candidate || startsWith(github.ref, 'refs/heads/release/v0.2') || startsWith(github.ref, 'refs/tags/v0.2')) && '--enforce' || '' }}
     steps:
       - name: Install CMake, Ninja and Python
         run: |
@@ -97,6 +100,21 @@ jobs:
           apt-get install -y -qq --no-install-recommends cmake ninja-build zstd python3
           g++ --version | head -1; cmake --version | head -1; ninja --version
       - uses: actions/checkout@v7
+      # GitHub assigns the hosted CPU. A qualifying run on another CPU cannot
+      # pass, so it stops here and not after an hour of benchmarks; re-run the
+      # job until it lands on the reference CPU. The CPU is uploaded as the
+      # run's record. Every other run goes on and reports what it measures, and
+      # the gate check below still looks at the machine for itself.
+      - name: Check the machine (release qualification only)
+        if: env.ENFORCE != ''
+        run: |
+          mkdir -p build/reference
+          echo "cpu=$(sed -n 's/^model name[[:space:]]*: //p' /proc/cpuinfo | head -1)" | tee build/reference/machine.txt
+          if ! grep -Eq '^cpu=AMD EPYC 7763([[:space:]]|$)' build/reference/machine.txt; then
+            echo "::error::Release qualification requires AMD EPYC 7763 (owner decision, 2026-12-28). Nothing was measured; re-run the job."
+            echo "Reference hardware mismatch ($(cat build/reference/machine.txt)); nothing was measured. Re-run the job until it lands on an AMD EPYC 7763." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
       - name: Restore the OCCT build
         id: cache
         uses: actions/cache/restore@v6
@@ -234,8 +252,6 @@ jobs:
       - name: Measure projection convergence on the corpus (B1.3)
         run: ./build/bench/bench/stereon_b13_convergence --cases 10000 --out build/reference/convergence.json
       - name: Check the release gates
-        env:
-          ENFORCE: ${{ (inputs.release_candidate || startsWith(github.ref, 'refs/heads/release/v0.2') || startsWith(github.ref, 'refs/tags/v0.2')) && '--enforce' || '' }}
         run: |
           CONVERGENCE=""
           if [ -f build/reference/convergence.json ]; then
