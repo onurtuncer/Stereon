@@ -689,6 +689,14 @@ same for the 36 ordered pairs of plane curve types. The forward product is
 compared with the primal result on moved geometry, and the reverse product
 with the forward one's transpose.
 
+.. note::
+
+   The status does not warn about a badly parametrised surface. Where a
+   B-spline surface's :math:`S_u` and :math:`S_v` are almost parallel, a product
+   can be ``Valid`` although the rates of :math:`u` and :math:`v` are badly
+   conditioned, and ``Conditioning`` does not show it. This holds for
+   curve–surface points too. It is a known limit of v0.2.
+
 A *node* is a point where the surfaces are tangent and two branches cross.
 The handlers end four branches there: two equal cylinders whose axes meet
 (two ellipses through two nodes), and a transverse node of two B-spline
