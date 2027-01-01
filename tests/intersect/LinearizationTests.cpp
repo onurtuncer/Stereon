@@ -2127,3 +2127,67 @@ TEST_CASE("a turn is refused where there is no frame or as a length",
     REQUIRE(tangent.has_value());
     CHECK(tangent->GetStatus() == DerivativeStatus::Nondifferentiable);
 }
+
+TEST_CASE("skewed surface charts qualify curve-surface products",
+          "[intersect][linearization][regression]")
+{
+    // Exact bilinear chart S(u,v) = scale (u+v, epsilon v, 0).
+    // A perpendicular crossing has geometric sine 1 even as this chart
+    // loses rank. Supply the exact primal point to isolate AD qualification
+    // from the intersection solver's separate certification obligations.
+    for (const int exponent : {10, 21, 40, 51}) {
+        for (const double scale : {0x1p-10, 1.0, 0x1p10}) {
+            INFO("exponent=" << exponent << ", scale=" << scale);
+            const double epsilon = std::ldexp(1.0, -exponent);
+            const std::vector<double> knots{0.0, 0.0, 1.0, 1.0};
+            const auto patch = Stereon::MakeBSplineSurface(1, 1, knots, knots,
+                                                           {{0.0, 0.0, 0.0},
+                                                            {scale, scale * epsilon, 0.0},
+                                                            {scale, 0.0, 0.0},
+                                                            {2.0 * scale, scale * epsilon, 0.0}},
+                                                           {});
+            REQUIRE(patch.has_value());
+            const Point3 position{scale, 0.5 * scale * epsilon, 0.0};
+            const Line line{position, Vec3{0.0, 0.0, scale}};
+            const CurveSurfacePoint point{0.0, {0.5, 0.5}, position};
+            CurveSurfaceIntersection at;
+            at.Points.push_back(point);
+            const auto status = exponent == 51  ? DerivativeStatus::Indeterminate
+                                : exponent > 20 ? DerivativeStatus::NearEvent
+                                                : DerivativeStatus::Valid;
+            const auto linear = Stereon::Linearize(line, Surface{*patch}, point);
+            REQUIRE(linear.has_value());
+            CHECK(linear->Status == status);
+            CHECK(linear->Conditioning > 0.0);
+            CHECK(linear->Conditioning <= epsilon);
+            ParameterSet set;
+            const auto p = *set.Add("y", ParameterQuantity::Length, 1.0);
+            SensitivityContext sensitivity(std::move(set));
+            REQUIRE(sensitivity.SetSeed(std::vector<double>{1.0}).has_value());
+            REQUIRE(sensitivity.SetAdjoint(std::vector<double>{0, 0, 0, 0, 0, 1}).has_value());
+            const std::vector<LineBinding> move{{p, LineComponent::OriginY}};
+            const auto jvp =
+                Stereon::IntersectJvp(line, move, Surface{*patch}, {}, at, sensitivity);
+            const auto vjp =
+                Stereon::IntersectVjp(line, move, Surface{*patch}, {}, at, sensitivity);
+            REQUIRE(jvp.has_value());
+            REQUIRE(vjp.has_value());
+            CHECK(jvp->GetStatus() == status);
+            CHECK(vjp->GetStatus() == status);
+            if (status == DerivativeStatus::Indeterminate) {
+                CHECK_FALSE(jvp->GetValues().has_value());
+                CHECK_FALSE(vjp->GetValues().has_value());
+                continue;
+            }
+            const auto values = *jvp->GetValues();
+            const double gain = 1.0 / (scale * epsilon);
+            CHECK(values[0] == 0.0);
+            CHECK(values[1] == 1.0);
+            CHECK(values[2] == 0.0);
+            CHECK(values[3] == 0.0);
+            CHECK(std::abs(values[4] / gain + 1.0) < 1e-12);
+            CHECK(std::abs(values[5] / gain - 1.0) < 1e-12);
+            CHECK(std::abs((*vjp->GetValues())[0] / gain - 1.0) < 1e-12);
+        }
+    }
+}

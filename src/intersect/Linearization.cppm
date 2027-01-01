@@ -31,7 +31,7 @@ import :Dispatch;
 ///
 /// Whether a derivative exists is read from what the primal solver proved,
 /// not guessed again: a crossing the solver decided is Valid, or NearEvent
-/// when its angle is below NearEventSine; a Tangential point or an overlap
+/// when its angle or chart indicator is below NearEventSine; a Tangential point or an overlap
 /// is Nondifferentiable, the crossing being a branch event there; a point
 /// the solver left undecided is Indeterminate. A result with any point that
 /// carries no derivative carries none as a whole (ADR-0021, section 5).
@@ -161,7 +161,9 @@ inline constexpr std::size_t CurveSurfacePointValues = 6;
 /// Below this sine of the angle between curve and surface a derivative is
 /// NearEvent: its gain 1 / sin exceeds 2^20, so a relative change in a
 /// defining value of 2^-20 moves the point by its own distance from the
-/// tangency. An algorithm constant (ADR-0024), not a tolerance.
+/// tangency. The same threshold qualifies the dimensionless chart
+/// indicator below; a chart indicator <= 2^-50 is Indeterminate.
+/// An algorithm constant (ADR-0024), not a tolerance.
 inline constexpr double NearEventSine = 0x1p-20;
 
 /// The linearisation of one point where a curve meets a surface.
@@ -176,8 +178,9 @@ struct CurveSurfaceLinearization {
     Vec3 Tangent;
     Vec3 Su;
     Vec3 Sv;
-    /// |det F_z| / (|C'| |S_u x S_v|): the sine of the angle between the
-    /// curve and the surface, 0 at a tangency.
+    /// Minimum of the crossing sine and the chart indicator
+    /// |S_u x S_v| / max(|S_u|, |S_v|)^2. Zero at a singularity;
+    /// an indicator of regularity, not an estimate of the full matrix rcond.
     double Conditioning;
     /// Whether the point has a derivative, from what the solver proved and
     /// the conditioning.
@@ -330,8 +333,9 @@ struct BranchPointLinearization {
     Vec3 SvA;
     Vec3 SuB;
     Vec3 SvB;
-    /// |T . (n_A x n_B)| over unit normals: the sine of the angle between
-    /// the surfaces when T is the branch's direction, 0 at a tangency.
+    /// Minimum of |T . (n_A x n_B)| over unit normals and both chart
+    /// indicators |S_u x S_v| / max(|S_u|, |S_v|)^2. This detects chart
+    /// skew as well as grazing geometry; it is not a full matrix rcond.
     double Conditioning;
     DerivativeStatus Status;
 };

@@ -908,3 +908,80 @@ TEST_CASE("adaptive cylinder-cone traces retain physical branch sensitivities",
         CHECK_THAT(reverse[0], WithinAbs(expected, 1e-12 * scale));
     }
 }
+
+TEST_CASE("skewed surface charts qualify branch products in either operand order",
+          "[intersect][linearization][branch][regression]")
+{
+    // A(u,v) = (u+v, epsilon v, 0), B(s,t) = (s, epsilon/2, t).
+    // The exact straight branch has normal-plane constraint x = 1.
+    // Translating B in y gives x'=(0,1,0), (u',v')=(-1,1)/epsilon.
+    for (const int exponent : {10, 21, 40, 51}) {
+        for (const bool swapped : {false, true}) {
+            INFO("exponent=" << exponent << ", swapped=" << swapped);
+            const double epsilon = std::ldexp(1.0, -exponent);
+            const std::vector<double> knots{0.0, 0.0, 1.0, 1.0};
+            const auto patch = Stereon::MakeBSplineSurface(
+                1, 1, knots, knots,
+                {{0.0, 0.0, 0.0}, {1.0, epsilon, 0.0}, {1.0, 0.0, 0.0}, {2.0, epsilon, 0.0}}, {});
+            REQUIRE(patch.has_value());
+            Surface a{*patch};
+            Surface b{Plane{Point3{0.0, epsilon / 2.0, 0.0}, Vec3{1, 0, 0}, Vec3{0, 0, 1}}};
+            IntersectionBranch branch;
+            branch.Curve3d =
+                Stereon::Curve{Stereon::Line{Point3{0, epsilon / 2.0, 0}, Vec3{1, 0, 0}}};
+            branch.OnA = Stereon::Curve2d{Stereon::Line2d{{-0.5, 0.5}, {1, 0}}};
+            branch.OnB = Stereon::Curve2d{Stereon::Line2d{{0, 0}, {1, 0}}};
+            branch.Range = Stereon::Interval{0.75, 1.25};
+            branch.Bound = 0.0; // Exact substitution proves both pcurves and the 3D line.
+            ParameterSet set;
+            const auto p = *set.Add("y", ParameterQuantity::Length, 1.0);
+            SensitivityContext sensitivity(std::move(set));
+            REQUIRE(sensitivity.SetSeed(std::vector<double>{1.0}).has_value());
+            std::vector<SurfaceBinding> onA;
+            std::vector<SurfaceBinding> onB{{p, SurfaceComponent::OriginY}};
+            if (swapped) {
+                std::swap(a, b);
+                std::swap(branch.OnA, branch.OnB);
+                std::swap(onA, onB);
+            }
+            SurfaceSurfaceIntersection at;
+            at.Branches.push_back(branch);
+            const std::vector<BranchSample> samples{{0, 1.0}};
+            const std::size_t u = swapped ? 5 : 3;
+            std::vector<double> adjoint(Values, 0.0);
+            adjoint[u + 1] = 1.0;
+            REQUIRE(sensitivity.SetAdjoint(adjoint).has_value());
+            const auto status = exponent == 51  ? DerivativeStatus::Indeterminate
+                                : exponent > 20 ? DerivativeStatus::NearEvent
+                                                : DerivativeStatus::Valid;
+            const auto linear = Stereon::Linearize(a, b, branch, 1.0);
+            REQUIRE(linear.has_value());
+            CHECK(linear->Status == status);
+            CHECK(linear->Conditioning > 0.0);
+            CHECK(linear->Conditioning <= epsilon);
+            for (const double endpoint : {0.75, 1.25}) {
+                const auto end = Stereon::Linearize(a, b, branch, endpoint);
+                REQUIRE(end.has_value());
+                CHECK(end->Status == status);
+            }
+            const auto jvp = Stereon::IntersectJvp(a, onA, b, onB, at, samples, sensitivity);
+            const auto vjp = Stereon::IntersectVjp(a, onA, b, onB, at, samples, sensitivity);
+            REQUIRE(jvp.has_value());
+            REQUIRE(vjp.has_value());
+            CHECK(jvp->GetStatus() == status);
+            CHECK(vjp->GetStatus() == status);
+            if (status == DerivativeStatus::Indeterminate) {
+                CHECK_FALSE(jvp->GetValues().has_value());
+                CHECK_FALSE(vjp->GetValues().has_value());
+                continue;
+            }
+            const auto values = *jvp->GetValues();
+            CHECK_THAT(values[0], WithinAbs(0.0, 1e-12));
+            CHECK_THAT(values[1], WithinAbs(1.0, 1e-12));
+            CHECK_THAT(values[2], WithinAbs(0.0, 1e-12));
+            CHECK_THAT(epsilon * values[u], WithinAbs(-1.0, 1e-12));
+            CHECK_THAT(epsilon * values[u + 1], WithinAbs(1.0, 1e-12));
+            CHECK_THAT(epsilon * (*vjp->GetValues())[0], WithinAbs(1.0, 1e-12));
+        }
+    }
+}
