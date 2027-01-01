@@ -138,20 +138,26 @@ Side SplinePatch(const Point3& centre, const Vec3& u, const Vec3& v, const doubl
     return {Surface{*made}, Box2::Everything()};
 }
 
-/// The same shapes, native.
+/// A native cylinder of height 2.
 Side NativeCylinder(const double radius, const Point3& centre)
 {
     return {Surface{Cylinder{centre, radius, ex, ey}},
             Box2{Interval{0.0, 2.0 * Pi}, Interval{-1.0, 1.0}}};
 }
+
+/// A whole native sphere.
 Side NativeSphere(const double radius, const Point3& centre)
 {
     return {Surface{Sphere{centre, radius, ex, ey}}, Box2::Everything()};
 }
+
+/// A whole native torus about the origin.
 Side NativeTorus(const double major, const double minor)
 {
     return {Surface{Torus{Point3{}, major, minor, ex, ey}}, Box2::Everything()};
 }
+
+/// A native plane over a square of half width `half`.
 Side NativePatch(const Point3& centre, const Vec3& u, const Vec3& v, const double half)
 {
     return {Surface{Plane{centre, u, v}}, Box2{Interval{-half, half}, Interval{-half, half}}};
