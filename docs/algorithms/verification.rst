@@ -213,6 +213,7 @@ platform qualification, derivative performance or owner sign-off.
    tests/surface/AnalyticSurfaceTests.cpp
    tests/surface/BSplineSurfaceTests.cpp
    tests/surface/BorrowingTests.cpp
+   tests/surface/CertifyOracleTests.cpp
    tests/surface/CertifyTests.cpp
    tests/surface/ConversionTests.cpp
    tests/surface/DeterminismTests.cpp

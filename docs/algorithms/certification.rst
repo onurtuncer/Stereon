@@ -167,6 +167,30 @@ platform's library to it on values computed with ``mpmath`` at 2400 bits
 :math:`\pi/2`, where the relative error is largest, over random turns, and for
 large arguments up to the hardest double for argument reduction.
 
+*Repeated knots.* The Taylor form needs the derivatives up to the fourth over
+each knot span. A knot of multiplicity :math:`m` leaves basis functions of
+empty support in the derivative curves from order :math:`p + 1 - m` after the
+first on. Such a function is active in no knot span, so its pole is immaterial
+and set to zero; every other pole is computed as usual. A derivative curve that
+still cannot be formed, up to the degree or the fourth order, refuses the
+certificate. An absent curve once stood for a zero derivative: a polynomial
+spline with a corner could be certified far below its deviation. Rational
+splines with such knots are refused, as before.
+
+*The surface's domain.* A B-spline surface has no point beyond its domain, so a
+bound there would mean nothing. A B-spline pcurve whose poles lie in the domain
+stays there by the convex hull property. Any other is enclosed piece by piece
+until each piece lies within the domain widened by :math:`2^{-40}` of its width, which
+covers the enclosures' own rounding for a pcurve along an edge; a pcurve that
+does not is ``InvalidInput``. The charts of the analytic surfaces are defined at
+every parameter and need no such check.
+
+*The independent evaluator.* ``tests/surface/CertifyOracleTests.cpp`` evaluates
+random curves, surfaces of every type and pcurves from their definitions, in
+``long double`` and with no kernel code, and holds every certificate to the
+deviation it samples: a fixed set of cases on every pull request, and 40 000
+new ones in the weekly robustness run.
+
 *Roots.* A radicand enclosed below zero throughout has no root. Its enclosure
 is :math:`[0, \infty)`, which no certificate can rest on; the empty interval
 would not do, since its upper end :math:`-\infty` is below every target.

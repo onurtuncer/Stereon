@@ -39,9 +39,11 @@ jobs:
       - uses: actions/checkout@v7
       - name: Configure
         run: cmake --preset gcc16-release
-      - name: Build the robust and intersection tests
-        run: cmake --build --preset gcc16-release --target stereon_robust_tests stereon_intersect_tests
+      - name: Build the robust, surface and intersection tests
+        run: cmake --build --preset gcc16-release --target stereon_robust_tests stereon_surface_tests stereon_intersect_tests
       - name: Run the exhaustive suite
         run: ./build/gcc16-release/tests/stereon_robust_tests "[exhaustive]" --durations yes
+      - name: Hold the deviation certificate to an independent evaluator
+        run: ./build/gcc16-release/tests/stereon_surface_tests "[exhaustive]" --durations yes
       - name: Run the whole curved-ssi corpus (every placement and scale)
         run: ./build/gcc16-release/tests/stereon_intersect_tests "[exhaustive]" --durations yes
