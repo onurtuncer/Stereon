@@ -50,13 +50,13 @@ jobs:
       - name: Toolchain versions
         run: g++ --version | head -1; cmake --version | head -1; ninja --version
       # With the CppAD backend (ADR-0045), so that Windows has its own evidence
-      # for the AD release gate (ADR-0063). A later step fails if none of its
-      # tests is registered.
+      # for the AD release gate (ADR-0063). A later step fails if its
+      # tests are not registered.
       - name: Configure
         run: cmake --preset ${{ matrix.preset }} -DSTEREON_WARNINGS_AS_ERRORS=ON -DSTEREON_WITH_CPPAD=ON
       - name: Build
         run: cmake --build --preset ${{ matrix.preset }}
       - name: The CppAD tests are registered
-        run: ctest --preset ${{ matrix.preset }} -N -R '^ad. ' | tee /dev/stderr | grep -q 'CppAD'
+        run: ctest --preset ${{ matrix.preset }} -N -R '^ad. ' | grep 'CppAD'
       - name: Test
         run: ctest --preset ${{ matrix.preset }}
