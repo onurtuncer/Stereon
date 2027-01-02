@@ -1937,6 +1937,22 @@ curves against the other patch, isolated by Krawczyk's operator, are then all
 the branch ends: none proves that the pair holds no branch, two are one arc,
 and more need a smaller pair.
 
+*One branch end.* The pair's cells then meet only in that point, or in an arc
+whose two ends are within the join of each other. Such an arc is no longer than
+the join over the least rate :math:`L \cdot \mathbf{T} / \lvert \mathbf{T}
+\rvert` at which it advances, :math:`\mathbf{T} = \mathbf{n}_A \times
+\mathbf{n}_B`, enclosed over the pair. Mostly a branch passes there through a
+corner of the two cells, and the neighbouring pairs hold its arcs. So the point
+is kept until all arcs are known and dropped only within the resolution of an
+arc's end or of a touch. Left over, it is a meeting in one point, such as a
+corner of one patch on the other, or a sliver at a corner too short to trace. It
+is then reported as a point of contact, its ``Bound`` covering the arc, as the
+parametric–implicit trace reports its slivers; an empty result would claim a
+separation. A point left over inside both domains, or one whose bound exceeds
+the resolution, is ``IntersectionFailed``.
+``tests/intersect/GenericSSIOracleTests.cpp`` holds the search to points of
+the intersection found without it.
+
 The partials of a rational patch come from the quotient rule,
 :math:`\partial S = (D - P\,\partial w) / w`, on hulls of the homogeneous
 derivative :math:`D`, the weight's derivative :math:`\partial w` and the box
