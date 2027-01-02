@@ -117,9 +117,9 @@ struct DeviationCertificate {
 /// smooth, and the mean-value form alone elsewhere (ADR-0066); the
 /// derivatives are enclosed by the hulls of the poles active over a
 /// parameter box. InvalidInput for geometry with a value that is not finite,
-/// for an empty or unbounded range or a target that is not finite and
-/// positive. CertificationFailed when the span budget runs out before every
-/// span is within the target, with the message naming the span and the
+/// for a pcurve that leaves a B-spline surface's domain, for an empty or
+/// unbounded range or a target that is not finite and positive. CertificationFailed when the span
+/// budget runs out before every span is within the target, with the message naming the span and the
 /// bound it reached; nothing is sampled, so the failure is never a guess.
 [[nodiscard]] Result<DeviationCertificate> CertifyDeviation(const Curve& curve,
                                                             const Surface& surface,

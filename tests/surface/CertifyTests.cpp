@@ -1151,6 +1151,101 @@ TEST_CASE("repeated knots do not turn unavailable derivatives into zero",
     REQUIRE_FALSE(certificate.has_value());
 }
 
+/// Two halves of (2x - 1)^2, joined with a corner at t = 1/2: value and slope
+/// vanish at each half's middle, and the deviation from the x axis is exactly
+/// 1 at the ends. From the second order on, the derivative curves have a
+/// basis function of empty support; they were dropped and read as zero, and
+/// the spline was certified on the axis with a bound near 4e-14.
+TEST_CASE("a corner in a polynomial spline does not hide its deviation",
+          "[surface][certify][regression]")
+{
+    const Interval unit{0.0, 1.0};
+    for (int degree = 2; degree <= 5; ++degree) {
+        CAPTURE(degree);
+        const auto p = static_cast<std::size_t>(degree);
+        std::vector<double> knots(p + 1, 0.0);
+        knots.insert(knots.end(), p, 0.5);
+        knots.insert(knots.end(), p + 1, 1.0);
+        Stereon::BSplineCurve bumped{degree, knots, {}, {}};
+        Stereon::BSplineCurve flat = bumped;
+        Stereon::BSplineCurve2d bumpedPcurve{degree, knots, {}, {}};
+        Stereon::BSplineCurve2d flatPcurve = bumpedPcurve;
+        for (int i = 0; i <= 2 * degree; ++i) {
+            const int k = i <= degree ? i : i - degree;
+            const double x = i / (2.0 * degree);
+            // The Bernstein ordinates of 4 x^2 - 4 x + 1 at this degree.
+            const double y = 4.0 * k * (k - 1) / (degree * (degree - 1.0)) - 4.0 * k / degree + 1.0;
+            bumped.Poles.push_back({x, y, 0.0});
+            flat.Poles.push_back({x, 0.0, 0.0});
+            bumpedPcurve.Poles.push_back({x, y});
+            flatPcurve.Poles.push_back({x, 0.0});
+        }
+        for (const double target : {1e-6, 0.5, 0.99}) {
+            CHECK_FALSE(CertifyDeviation(Curve{bumped}, xy, Curve2d{flatPcurve}, unit, target));
+            CHECK_FALSE(CertifyDeviation(Curve{flat}, xy, Curve2d{bumpedPcurve}, unit, target));
+        }
+        // The corner itself is no obstacle: the same spline on its own image,
+        // and the deviation with a little room.
+        CHECK(CertifyDeviation(Curve{bumped}, xy, Curve2d{bumpedPcurve}, unit, 1e-9));
+        const auto above = CertifyDeviation(Curve{bumped}, xy, Curve2d{flatPcurve}, unit, 1.5);
+        REQUIRE(above);
+        CHECK(above->Bound >= 1.0);
+    }
+}
+
+/// A pcurve that runs beyond a B-spline patch has no image there. With the
+/// patch flat, or the curve resting on its edge, a bound was certified all
+/// the same.
+TEST_CASE("a pcurve that leaves a B-spline patch is refused", "[surface][certify][regression]")
+{
+    const std::vector<double> edge{0.0, 0.0, 1.0, 1.0};
+    const Interval unit{0.0, 1.0};
+    const Surface flat{Stereon::BSplineSurface{
+        1,
+        1,
+        edge,
+        edge,
+        {{0.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {1.0, 0.0, 0.0}, {1.0, 1.0, 0.0}},
+        {}}};
+    const auto along = [&](const double from, const double to, const double v) {
+        return CertifyDeviation(Curve{Line{Point3{from, v, 0.0}, Vec3{to - from, 0.0, 0.0}}}, flat,
+                                Curve2d{Line2d{Point2{from, v}, Vec2{to - from, 0.0}}}, unit, 1e-6);
+    };
+    const auto refused = [](const auto& result) {
+        return !result && result.error().GetCode() == ErrorCode::InvalidInput;
+    };
+    // Up to the border, and along it, where rounding leaves the domain.
+    CHECK(along(0.0, 1.0, 0.5));
+    CHECK(along(0.0, 1.0, 1.0));
+    CHECK(along(1.0, 0.0, 0.0));
+    for (const double beyond : {1e-9, 0.1, 0.99}) {
+        CAPTURE(beyond);
+        CHECK(refused(along(0.0, 1.0 + beyond, 0.5)));
+        CHECK(refused(along(-beyond, 1.0, 0.5)));
+        CHECK(refused(along(0.0, 1.0, 1.0 + beyond)));
+    }
+    // Out and back in between the ends: a parabola over the border.
+    const Stereon::BSplineCurve2d arch{
+        2, {0.0, 0.0, 0.0, 1.0, 1.0, 1.0}, {{0.2, 0.5}, {0.5, 1.6}, {0.8, 0.5}}, {}};
+    const Stereon::BSplineCurve over{
+        2, arch.Knots, {{0.2, 0.5, 0.0}, {0.5, 1.6, 0.0}, {0.8, 0.5, 0.0}}, {}};
+    CHECK(refused(CertifyDeviation(Curve{over}, flat, Curve2d{arch}, unit, 1e-6)));
+    // The edge x = 1 of z = x^2, the pcurve running on past it.
+    const Surface curved{Stereon::BSplineSurface{2,
+                                                 1,
+                                                 {0.0, 0.0, 0.0, 1.0, 1.0, 1.0},
+                                                 edge,
+                                                 {{0.0, 0.0, 0.0},
+                                                  {0.0, 1.0, 0.0},
+                                                  {0.5, 0.0, 0.0},
+                                                  {0.5, 1.0, 0.0},
+                                                  {1.0, 0.0, 1.0},
+                                                  {1.0, 1.0, 1.0}},
+                                                 {}}};
+    CHECK(refused(CertifyDeviation(Curve{Line{Point3{1.0, 0.0, 1.0}, Vec3{0.0, 1.0, 0.0}}}, curved,
+                                   Curve2d{Line2d{Point2{1.0, 0.0}, Vec2{1.0, 1.0}}}, unit, 0.1)));
+}
+
 namespace {
 
 /// A surface whose x (alongU) or y (across) is exactly linear in one

@@ -540,11 +540,13 @@ template <typename G>
 /// The derivative curve of a non-rational B-spline (The NURBS Book, eq.
 /// 3.8): degree p - 1 on the knots less their first and last, with poles
 /// p (P_{i+1} - P_i) / (u_{i+p+1} - u_{i+1}), outward-rounded. Nothing for
-/// a knot difference that is not positive, which a valid knot vector of
-/// degree >= 1 never has inside its domain.
+/// a knot difference that is not positive, which the first derivative of a
+/// continuous spline never has. With `allowEmpty`, for the orders above it, a
+/// basis function whose support is exactly empty takes the pole zero instead:
+/// it is active in no knot span, and every use of those orders is within one.
 template <std::size_t D>
 [[nodiscard]] std::optional<BasicBSplineCurve<IntervalScalar, D>>
-DerivativeCurve(const BasicBSplineCurve<IntervalScalar, D>& c)
+DerivativeCurve(const BasicBSplineCurve<IntervalScalar, D>& c, const bool allowEmpty)
 {
     const auto p = static_cast<std::size_t>(c.Degree);
     if (p == 0 || c.Poles.size() < 2) {
@@ -556,6 +558,10 @@ DerivativeCurve(const BasicBSplineCurve<IntervalScalar, D>& c)
     d.Poles.reserve(c.Poles.size() - 1);
     const IntervalScalar degree{static_cast<double>(p)};
     for (std::size_t i = 0; i + 1 < c.Poles.size(); ++i) {
+        if (allowEmpty && c.Knots[i + p + 1] == c.Knots[i + 1]) {
+            d.Poles.emplace_back();
+            continue;
+        }
         const Interval step = Interval{c.Knots[i + p + 1]} - Interval{c.Knots[i + 1]};
         if (!(step.GetLower() > 0.0)) {
             return std::nullopt;
@@ -711,22 +717,26 @@ struct SplineEnclosure {
 
 /// The enclosure of a B-spline whose poles are already enclosures, read as
 /// a polynomial spline (its weights, if any, ignored), and its derivative
-/// curves. Nothing below degree 1 or for a knot difference not proved
-/// positive.
+/// curves. Nothing below degree 1, or when a derivative curve up to
+/// min(degree, TaylorOrder) cannot be formed: SplineEnclosure reads an
+/// absent order as zero, which is true only above the degree. `allowEmpty`
+/// as DerivativeCurve's, from the second order on.
 template <std::size_t D>
 [[nodiscard]] std::optional<SplineEnclosure<D>>
-PolynomialEnclosureOf(BasicBSplineCurve<IntervalScalar, D> wide)
+PolynomialEnclosureOf(BasicBSplineCurve<IntervalScalar, D> wide, const bool allowEmpty)
 {
+    const auto needed = static_cast<std::size_t>(std::min(wide.Degree, TaylorOrder)) + 1;
     SplineEnclosure<D> e;
     e.Derivs.push_back(std::move(wide));
     while (e.Derivs.size() <= static_cast<std::size_t>(TaylorOrder)) {
-        std::optional<BasicBSplineCurve<IntervalScalar, D>> next = DerivativeCurve(e.Derivs.back());
+        std::optional<BasicBSplineCurve<IntervalScalar, D>> next =
+            DerivativeCurve(e.Derivs.back(), allowEmpty && e.Derivs.size() > 1);
         if (!next) {
             break;
         }
         e.Derivs.push_back(std::move(*next));
     }
-    if (e.Derivs.size() < 2) {
+    if (e.Derivs.size() < std::max(needed, std::size_t{2})) {
         return std::nullopt;
     }
     for (const BasicBSplineCurve<IntervalScalar, D>& c : e.Derivs) {
@@ -743,7 +753,7 @@ SplineEnclosureOf(const BasicBSplineCurve<double, D>& spline)
     if (IsRational(spline)) {
         return std::nullopt;
     }
-    return PolynomialEnclosureOf(Enclosed(spline));
+    return PolynomialEnclosureOf(Enclosed(spline), true);
 }
 
 /// C(k, i) for k <= TaylorOrder: the Leibniz rule's coefficients, exact.
@@ -857,8 +867,8 @@ RationalEnclosureOf(const BasicBSplineCurve<double, D>& spline)
         least = std::min(least, w);
         most = std::max(most, w);
     }
-    std::optional<SplineEnclosure<D>> a = PolynomialEnclosureOf(std::move(numerator));
-    std::optional<SplineEnclosure<2>> b = PolynomialEnclosureOf(std::move(denominator));
+    std::optional<SplineEnclosure<D>> a = PolynomialEnclosureOf(std::move(numerator), false);
+    std::optional<SplineEnclosure<2>> b = PolynomialEnclosureOf(std::move(denominator), false);
     // A derivative curve that cannot be formed (a knot of multiplicity
     // above the degree it needs) must not stand for zero in the quotient.
     const auto needed = static_cast<std::size_t>(std::min(spline.Degree, TaylorOrder)) + 1;
@@ -2231,6 +2241,63 @@ struct SpanBounds {
     return bounds;
 }
 
+/// Whether a B-spline pcurve's poles all lie in the box, and so the curve: its
+/// weights are positive, which its trace requires. False for any other curve.
+[[nodiscard]] bool PolesWithin(const Curve2d& pcurve, const Box2& box)
+{
+    const auto* spline = pcurve.Target<BSplineCurve2d>();
+    return spline != nullptr &&
+           std::ranges::all_of(spline->Poles, [&](const Point2& p) { return Contains(box, p); });
+}
+
+/// Whether the pcurve stays in a B-spline surface's domain over the range: at
+/// once when its poles do, otherwise by enclosing it over pieces halved until each lies within the
+/// domain widened by 2^-40 of its width, which covers the enclosures' rounding at a pcurve along an
+/// edge. Beyond its domain the surface has no point, so a bound would speak of nothing. False when
+/// a piece is certainly outside, or cannot be settled within the budget. True for any other
+/// surface: their charts are defined everywhere.
+[[nodiscard]] bool StaysInDomain(const Curve2d& pcurve, const PcurveTrace& p,
+                                 const Surface& surface, const Interval& range)
+{
+    const auto* patch = surface.Target<BSplineSurface>();
+    if (patch == nullptr) {
+        return true;
+    }
+    constexpr std::size_t budget = std::size_t{1} << 16;
+    const Box2 domain = Domain(*patch);
+    const Box2 widened{Inflated(domain.X, 0x1p-40 * Width(domain.X)),
+                       Inflated(domain.Y, 0x1p-40 * Width(domain.Y))};
+    if (PolesWithin(pcurve, widened)) {
+        return true;
+    }
+    std::vector<Interval> work{range};
+    for (const double b : p.Breaks) {
+        if (work.back().GetLower() < b && b < work.back().GetUpper()) {
+            const Interval whole = work.back();
+            work.back() = Interval{whole.GetLower(), b};
+            work.emplace_back(b, whole.GetUpper());
+        }
+    }
+    for (std::size_t pieces = 0; !work.empty(); ++pieces) {
+        const Interval span = work.back();
+        work.pop_back();
+        const SpanJets<2> jets = p.Jets(span);
+        if (Contains(widened.X, jets.Over[0].X.Value) &&
+            Contains(widened.Y, jets.Over[0].Y.Value)) {
+            continue;
+        }
+        const double m = 0.5 * (span.GetLower() + span.GetUpper());
+        const bool outside = !Intersects(widened.X, jets.AtMidpoint[0].X.Value) ||
+                             !Intersects(widened.Y, jets.AtMidpoint[0].Y.Value);
+        if (outside || pieces >= budget || !(span.GetLower() < m && m < span.GetUpper())) {
+            return false;
+        }
+        work.emplace_back(span.GetLower(), m);
+        work.emplace_back(m, span.GetUpper());
+    }
+    return true;
+}
+
 /// The breaks of either operand strictly inside the range, sorted, without
 /// repeats: the seams of the starting spans.
 [[nodiscard]] std::vector<double> BreaksWithin(const CurveTrace& c, const PcurveTrace& p,
@@ -2923,6 +2990,10 @@ Result<DeviationCertificate> CertifyDeviation(const Curve& curve, const Surface&
                     "CertifyDeviation: interval evaluation covers lines, conics and B-splines "
                     "(rational ones with finite positive weights) on planes, cylinders, cones, "
                     "spheres, tori, ellipsoids and B-spline surfaces");
+    }
+    if (!StaysInDomain(pcurve, *p, surface, range)) {
+        return Fail(ErrorCode::InvalidInput,
+                    "CertifyDeviation: the pcurve leaves the B-spline surface's domain");
     }
     // Eligible analytic chart sections have a bound over the whole range
     // in one step; one
