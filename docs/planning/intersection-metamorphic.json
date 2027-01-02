@@ -1037,6 +1037,132 @@
       "green": "https://github.com/onurtuncer/Stereon/actions/runs/48768662347/job/149926874177",
       "review": "docs/planning/v0.2-acceptance-ledger.md### PR-387 knot-line isolated-touch qualification (2026-12-11)",
       "evidence_kind": "resolved_geometry"
+    },
+    {
+      "id": "PR-512",
+      "source": "https://github.com/onurtuncer/Stereon/pull/512",
+      "state": "verified",
+      "fixture": "tests/intersect/TiltedChartCircleTests.cpp#a fitted circle's pcurve stays in the base turn where it grazes the seam",
+      "direct": "tests/intersect/TiltedChartCircleTests.cpp#a fitted circle's pcurve stays in the base turn where it grazes the seam",
+      "metamorphic": "tests/intersect/TiltedChartCircleTests.cpp#a fitted circle's pcurve stays in the base turn where it grazes the seam",
+      "relations": [
+        "MR-02"
+      ],
+      "oracle": "docs/planning/v0.2-acceptance-ledger.md#| PR-512 |",
+      "replay": "docs/planning/v0.2-acceptance-ledger.md#| PR-512 |",
+      "repair_commit": "24d6cf4d6998eb8b441b98bdf354113cc0bb03f2",
+      "red": "docs/planning/v0.2-acceptance-ledger.md#| PR-512 |",
+      "green": "https://github.com/onurtuncer/Stereon/actions/runs/53105042074",
+      "review": "docs/planning/v0.2-acceptance-ledger.md#### Defects of #512 to #534 (2027-01-02)",
+      "evidence_kind": "resolved_geometry"
+    },
+    {
+      "id": "PR-513",
+      "source": "https://github.com/onurtuncer/Stereon/pull/513",
+      "state": "verified",
+      "fixture": "tests/intersect/TiltedChartCircleTests.cpp#a fitted circle's pcurve stays in the base turn where it grazes the seam",
+      "direct": "tests/intersect/TiltedChartCircleTests.cpp#a fitted circle's pcurve stays in the base turn where it grazes the seam",
+      "metamorphic": "tests/intersect/TiltedChartCircleTests.cpp#a fitted circle's pcurve stays in the base turn where it grazes the seam",
+      "relations": [
+        "MR-02"
+      ],
+      "oracle": "docs/planning/v0.2-acceptance-ledger.md#| PR-513 |",
+      "replay": "docs/planning/v0.2-acceptance-ledger.md#| PR-513 |",
+      "repair_commit": "6dfbcae68345ef78c8dd2ee8d6cfc105482d7bec",
+      "red": "docs/planning/v0.2-acceptance-ledger.md#| PR-513 |",
+      "green": "https://github.com/onurtuncer/Stereon/actions/runs/53105042074",
+      "review": "docs/planning/v0.2-acceptance-ledger.md#### Defects of #512 to #534 (2027-01-02)",
+      "evidence_kind": "resolved_geometry"
+    },
+    {
+      "id": "PR-519",
+      "source": "https://github.com/onurtuncer/Stereon/pull/519",
+      "state": "verified",
+      "fixture": "tests/intersect/ClosestApproachTests.cpp#the closest approach of nearly parallel segments reaches their ends",
+      "direct": "tests/intersect/ClosestApproachTests.cpp#the closest approach of nearly parallel segments reaches their ends",
+      "metamorphic": "tests/intersect/ClosestApproachTests.cpp#the closest approach of nearly parallel segments reaches their ends",
+      "relations": [
+        "MR-02"
+      ],
+      "oracle": "docs/planning/v0.2-acceptance-ledger.md#| PR-519 |",
+      "replay": "docs/planning/v0.2-acceptance-ledger.md#| PR-519 |",
+      "repair_commit": "7421f24cb8d1071324ae35cecdbd988d226493c8",
+      "red": "docs/planning/v0.2-acceptance-ledger.md#| PR-519 |",
+      "green": "https://github.com/onurtuncer/Stereon/actions/runs/53105042074",
+      "review": "docs/planning/v0.2-acceptance-ledger.md#### Defects of #512 to #534 (2027-01-02)",
+      "evidence_kind": "resolved_geometry"
+    },
+    {
+      "id": "PR-530",
+      "source": "https://github.com/onurtuncer/Stereon/pull/530",
+      "state": "verified",
+      "fixture": "tests/intersect/NonFiniteInputTests.cpp#surfaces with a value that is not finite are refused",
+      "direct": "tests/intersect/NonFiniteInputTests.cpp#surfaces with a value that is not finite are refused",
+      "metamorphic": "tests/intersect/NonFiniteInputTests.cpp#surfaces with a value that is not finite are refused",
+      "relations": [
+        "MR-02"
+      ],
+      "oracle": "docs/planning/v0.2-acceptance-ledger.md#| PR-530 |",
+      "replay": "docs/planning/v0.2-acceptance-ledger.md#| PR-530 |",
+      "repair_commit": "cb7bb298f68e30b2e753eda1eb8f140a5e5ffa15",
+      "red": "docs/planning/v0.2-acceptance-ledger.md#| PR-530 |",
+      "green": "https://github.com/onurtuncer/Stereon/actions/runs/53296976513",
+      "review": "docs/planning/v0.2-acceptance-ledger.md#### Defects of #512 to #534 (2027-01-02)",
+      "evidence_kind": "fail_closed_contract"
+    },
+    {
+      "id": "PR-532",
+      "source": "https://github.com/onurtuncer/Stereon/pull/532",
+      "state": "verified",
+      "fixture": "tests/intersect/GenericSSIOracleTests.cpp#B-splines that meet only at a corner meet in a point",
+      "direct": "tests/intersect/GenericSSIOracleTests.cpp#B-splines that meet only at a corner meet in a point",
+      "metamorphic": "tests/intersect/GenericSSIOracleTests.cpp#B-splines that meet only at a corner meet in a point",
+      "relations": [
+        "MR-02"
+      ],
+      "oracle": "docs/planning/v0.2-acceptance-ledger.md#| PR-532 |",
+      "replay": "docs/planning/v0.2-acceptance-ledger.md#| PR-532 |",
+      "repair_commit": "437642395ef87166dbc870b9cb96eeaefe3f6a37",
+      "red": "docs/planning/v0.2-acceptance-ledger.md#| PR-532 |",
+      "green": "https://github.com/onurtuncer/Stereon/actions/runs/53296976513",
+      "review": "docs/planning/v0.2-acceptance-ledger.md#### Defects of #512 to #534 (2027-01-02)",
+      "evidence_kind": "resolved_geometry"
+    },
+    {
+      "id": "PR-533",
+      "source": "https://github.com/onurtuncer/Stereon/pull/533",
+      "state": "verified",
+      "fixture": "tests/intersect/AnalyticPairsOracleTests.cpp#a plane along a turned cylinder's axis, exactly or up to rounding, cuts two rulings",
+      "direct": "tests/intersect/AnalyticPairsOracleTests.cpp#a plane along a turned cylinder's axis, exactly or up to rounding, cuts two rulings",
+      "metamorphic": "tests/intersect/AnalyticPairsOracleTests.cpp#a plane along a turned cylinder's axis, exactly or up to rounding, cuts two rulings",
+      "relations": [
+        "MR-02"
+      ],
+      "oracle": "docs/planning/v0.2-acceptance-ledger.md#| PR-533 |",
+      "replay": "docs/planning/v0.2-acceptance-ledger.md#| PR-533 |",
+      "repair_commit": "a01738242d097c128e85d0c6e5d5a3a156bfe7f4",
+      "red": "docs/planning/v0.2-acceptance-ledger.md#| PR-533 |",
+      "green": "https://github.com/onurtuncer/Stereon/actions/runs/53296976513",
+      "review": "docs/planning/v0.2-acceptance-ledger.md#### Defects of #512 to #534 (2027-01-02)",
+      "evidence_kind": "resolved_geometry"
+    },
+    {
+      "id": "PR-534",
+      "source": "https://github.com/onurtuncer/Stereon/pull/534",
+      "state": "verified",
+      "fixture": "tests/intersect/ClosestApproachProofTests.cpp#a B-spline far from the origin has the closest approach it has near it",
+      "direct": "tests/intersect/ClosestApproachProofTests.cpp#a B-spline far from the origin has the closest approach it has near it",
+      "metamorphic": "tests/intersect/ClosestApproachProofTests.cpp#a B-spline far from the origin has the closest approach it has near it",
+      "relations": [
+        "MR-01"
+      ],
+      "oracle": "docs/planning/v0.2-acceptance-ledger.md#| PR-534 |",
+      "replay": "docs/planning/v0.2-acceptance-ledger.md#| PR-534 |",
+      "repair_commit": "2952e40a41f596dffb3bf68bb82e3bd38f7f55fd",
+      "red": "docs/planning/v0.2-acceptance-ledger.md#| PR-534 |",
+      "green": "https://github.com/onurtuncer/Stereon/actions/runs/53296976513",
+      "review": "docs/planning/v0.2-acceptance-ledger.md#### Defects of #512 to #534 (2027-01-02)",
+      "evidence_kind": "resolved_geometry"
     }
   ],
   "handlers": {

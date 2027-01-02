@@ -130,7 +130,8 @@ is described in this manual.
 Where things stand
 ------------------
 
-Stereon is pre-alpha software at version 0.1.0, the v0.1 "Geometry" release.
+Stereon is pre-alpha software at version 0.2.0, the v0.2 "Intersections"
+release.
 Its APIs change between minor versions until 1.0. The kernel is organised as
 eleven libraries in a strict dependency order, each depending only on those
 before it (:doc:`architecture`). Their state on ``main`` is:

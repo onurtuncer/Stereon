@@ -18,8 +18,8 @@ Stereon
 
 .. note::
 
-   Stereon is pre-alpha software at version 0.1.0, the v0.1 "Geometry"
-   release; v0.2 "Intersections" is in progress. Its APIs change between
+   Stereon is pre-alpha software at version 0.2.0, the v0.2
+   "Intersections" release; v0.3 "Solids" comes next. Its APIs change between
    minor versions until 1.0. :doc:`intro` says what exists today and how
    this manual is organised; chapters still being written are listed under
    *Open documentation tasks* below. The design decisions are recorded as
