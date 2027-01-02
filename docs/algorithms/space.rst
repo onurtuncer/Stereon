@@ -16,6 +16,7 @@ With several clusters it refines each and reports the best candidate with
 undecided uniqueness. Exhausting the search budget takes a separate path;
 the numerical candidate survives, but the exhausted search cannot certify
 that it excluded all competing minima.
+Its lower bound still covers the boxes left in the queue.
 
 Method references: :cite:p:`patrikalakis2002shape,neumaier1990interval`.
 
