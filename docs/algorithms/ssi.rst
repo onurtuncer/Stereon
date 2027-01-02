@@ -28,6 +28,29 @@ the deviation certificate are unchanged. The regression in
 counterexample, operand exchange, handedness and dyadic scaling, with
 an independent generator--plane intersection oracle.
 
+These rounded forms decide no miss. For an axis within rounding of the
+plane, :math:`\gamma` is rounding alone and the ellipse's centre and major
+radius, both of order :math:`1/\gamma`, say nothing about the requested
+boxes. Where they would place the ellipse off a box, or a plane box cuts
+it, the parametric--implicit trace answers instead: it excludes each
+parameter box by an enclosure or certifies the arcs in it.
+
+A plane within the pair tolerance of a cone's apex meets the cone within
+:math:`d/s` of the apex, with :math:`d` its distance from the apex and
+:math:`s` its least slope to a generator. `PlaneThroughApex` reports the
+apex alone only where :math:`d/s` is within the tolerance. Where the plane
+stays within the tolerance of its nearest generator over the requested
+height, it reports a touch along that generator, which lies on the side
+given by the sign of :math:`n\cdot A`. Otherwise it leaves the pair to the
+later handlers.
+
+The trace certifies an arc as a graph over one parameter. Along a ruling
+that parameter may span less than doubles resolve, so the graph is taken
+over the other one where the partials' sizes call for it, and a branch whose
+samples still coincide is a point only if its enclosure is within the
+tolerance; otherwise it is refused. `tests/intersect/AnalyticPairsOracleTests.cpp`
+checks all pairs of analytic surfaces against an independent evaluator.
+
 A ring torus has support height along a plane normal :math:`n`
 given by :math:`R q + r\sqrt{q^2+z^2}`, where
 :math:`q=\sqrt{(n\cdot X)^2+(n\cdot Y)^2}` and :math:`z=n\cdot A`.
