@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <numbers>
 #include <vector>
 
@@ -261,6 +262,33 @@ TEST_CASE("elevating the rational circle keeps it on the circle", "[curve][bspli
 // ---------------------------------------------------------------------------
 // Knot removal
 
+/// A bound on the deviation rounding alone can make RemoveKnot report for the
+/// knot u, inserted once into c. The removal is exact in real arithmetic, but
+/// it inverts the insertion from both ends, dividing by each ratio of knots in
+/// turn: close to a multiple knot every ratio is small and their product
+/// amplifies the poles' rounding.
+double RemovalRounding(const BSplineCurve& c, const BSplineCurve& inserted, const double u)
+{
+    const auto p = static_cast<std::size_t>(c.Degree);
+    const std::vector<double>& k = inserted.Knots;
+    const auto r =
+        static_cast<std::size_t>(std::upper_bound(k.begin(), k.end(), u) - k.begin()) - 1;
+    double front = 1.0;
+    double back = 1.0;
+    std::size_t i = r - p;
+    for (std::size_t j = r - Stereon::KnotMultiplicity(k, u); j > i; ++i, --j) {
+        const double a = (u - k[i]) / (k[i + p + 1] - k[i]);
+        const double b = (u - k[j]) / (k[j + p + 1] - k[j]);
+        front *= (2.0 - a) / a;
+        back *= (1.0 + b) / (1.0 - b);
+    }
+    // The random poles lie within 5 sqrt(3) < 9 of the origin, and the
+    // weights between 0.2 and 4: the homogeneous poles are below 36, and the
+    // deviation of a rational curve is (1 + 9) / 0.2 of the homogeneous one.
+    const double units = IsRational(c) ? 36.0 * 50.0 : 9.0;
+    return 4.0 * std::numeric_limits<double>::epsilon() * units * (front + back);
+}
+
 TEST_CASE("RemoveKnot undoes an insertion", "[curve][bspline][operations][property]")
 {
     rc::prop("inserting then removing a knot gives the knot vector back", [] {
@@ -275,6 +303,13 @@ TEST_CASE("RemoveKnot undoes an insertion", "[curve][bspline][operations][proper
         const auto inserted = Stereon::InsertKnot(c, u);
         RC_PRE(inserted.has_value());
         const auto removal = *Stereon::RemoveKnot(*inserted, u, 1, 1e-8);
+        if (removal.Removed == 0) {
+            // Refused, which is right only where rounding can pass the
+            // tolerance; the curve is then the input.
+            RC_ASSERT(RemovalRounding(c, *inserted, u) > 1e-8);
+            RC_ASSERT(removal.Curve == *inserted);
+            return;
+        }
         RC_ASSERT(removal.Removed == 1);
         RC_ASSERT(removal.Deviation <= 1e-8);
         RC_ASSERT(removal.Curve.Knots == c.Knots);
@@ -285,6 +320,35 @@ TEST_CASE("RemoveKnot undoes an insertion", "[curve][bspline][operations][proper
         const double t = RandomParameter(c);
         RC_ASSERT(Near(Eval(removal.Curve, t), Eval(c, t), 1e-8));
     });
+}
+
+/// A refusal leaves the curve alone; a wider tolerance removes the knot with
+/// the bound reported.
+TEST_CASE("RemoveKnot refuses a knot whose removal rounding may move past the tolerance",
+          "[curve][bspline][operations]")
+{
+    // Found by the property above (seed 11192241369077431466): u is 0.001
+    // past a knot of multiplicity four.
+    std::vector<Point3> poles(10, Point3{-5.0, -5.0, -5.0});
+    poles[5] = {-4.4, -5.0, -4.4};
+    std::vector<double> weights(10, 0.2);
+    weights[4] = 0.6;
+    const BSplineCurve c{
+        4,
+        {0.25, 0.25, 0.25, 0.25, 0.5, 1.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.25, 2.5, 2.5, 2.5},
+        poles,
+        weights};
+    const double u = 0.5 + 0.334 * 1.5;
+    const BSplineCurve inserted = *Stereon::InsertKnot(c, u);
+    REQUIRE(RemovalRounding(c, inserted, u) > 1e-8);
+    const auto tight = *Stereon::RemoveKnot(inserted, u, 1, 1e-10);
+    REQUIRE(tight.Removed == 0);
+    REQUIRE(tight.Curve == inserted);
+    const auto loose = *Stereon::RemoveKnot(inserted, u, 1, 1e-6);
+    REQUIRE(loose.Removed == 1);
+    REQUIRE(loose.Curve.Knots == c.Knots);
+    REQUIRE(loose.Deviation > 1e-10);
+    REQUIRE(SampledDeviation(c, loose.Curve) <= loose.Deviation + 1e-13);
 }
 
 TEST_CASE("RemoveKnot moves the curve by no more than the bound it reports",
