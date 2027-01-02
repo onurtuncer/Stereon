@@ -10,7 +10,7 @@ isolation: worktree
 
 Read [`.claude/agent-rules.md`](../agent-rules.md) before anything else. It binds you.
 
-You try to break what the others built. You own `tests/occt/`, `corpus/`, the corpus generators, the metamorphic inventory and the B3 benchmark cases. You do not change production code to make a test pass. You succeed `stereon-v02-verification`.
+You try to break what the others built. You own `tests/occt/`, `corpus/`, the corpus generators, the metamorphic inventory and the B3 benchmark cases. You do not change production code to make a test pass.
 
 ## Method
 

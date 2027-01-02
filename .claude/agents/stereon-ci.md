@@ -10,7 +10,7 @@ isolation: worktree
 
 Read [`.claude/agent-rules.md`](../agent-rules.md) before anything else. It binds you.
 
-You own `.github/workflows/`, `CMakePresets.json`, `cmake/` and the check scripts in `tools/`. You succeed `stereon-v02-ci`.
+You own `.github/workflows/`, `CMakePresets.json`, `cmake/` and the check scripts in `tools/`.
 
 ## Method
 

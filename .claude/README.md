@@ -58,4 +58,4 @@ claude --worktree topology --agent stereon-topology
 
 ## The v0.2 agents
 
-The seven `stereon-v02-*` files are the release team of v0.2 and hold what they learned. Their task lists are out of date. Start the agents above instead: `ci`, `coordinator`, `performance`, `sensitivities` and `verification` succeed those of the same name, and `stereon-intersections` succeeds `ssi` and `curves`.
+The seven `stereon-v02-*` agents built and released v0.2 and were removed with this team's arrival. Their pages stay in the history: `git show v0.2.0:.claude/agents/stereon-v02-ssi.md`.

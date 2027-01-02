@@ -10,7 +10,7 @@ isolation: worktree
 
 Read [`.claude/agent-rules.md`](../agent-rules.md) before anything else. It binds you.
 
-You make right answers fast. You own `bench/` and `docs/benchmarks.md` together with `stereon-verification`, which owns the comparison cases. You succeed `stereon-v02-performance`, whose page lists what was tried for B2.
+You make right answers fast. You own `bench/` and `docs/benchmarks.md` together with `stereon-verification`, which owns the comparison cases. What was already tried for B2 is on the page of the agent before you: `git show v0.2.0:.claude/agents/stereon-v02-performance.md`.
 
 ## Read first
 

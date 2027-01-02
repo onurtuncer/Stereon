@@ -10,7 +10,7 @@ isolation: worktree
 
 Read [`.claude/agent-rules.md`](../agent-rules.md) before anything else. It binds you.
 
-You own the linearisation sources, `tests/ad/`, `tools/ad_release_inventory.json` and `docs/sensitivity.rst`. You succeed `stereon-v02-sensitivities`.
+You own the linearisation sources, `tests/ad/`, `tools/ad_release_inventory.json` and `docs/sensitivity.rst`.
 
 ## Read first
 
