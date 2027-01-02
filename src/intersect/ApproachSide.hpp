@@ -36,8 +36,10 @@ struct ApproachSide {
     double L3 = 0.0;
     /// A bound on |P - Origin| over the whole curve; infinite for a line.
     double Reach = std::numeric_limits<double>::infinity();
-    /// A B-spline's curve, owned by the caller's Curve.
-    const BSplineCurve* Spline = nullptr;
+    /// A B-spline's curve moved by -Origin. Evaluated far from the space's
+    /// origin it would carry the rounding of its coordinates, which no bound
+    /// of the search allows for.
+    std::shared_ptr<const BSplineCurve> Spline;
     /// A B-spline's interior knots where it is less than twice continuously
     /// differentiable (multiplicity at least degree - 1, every interior knot
     /// below degree 3): L1 and L2 bound phi's gradient's change, and L3 its
@@ -53,7 +55,7 @@ struct ApproachSide {
             return u * D;
         }
         if (Spline != nullptr) {
-            return Eval(*Spline, u) - Origin;
+            return Eval(*Spline, u) - Point3{};
         }
         return (Ra * std::cos(u)) * X + (Rb * std::sin(u)) * Y;
     }
@@ -171,7 +173,6 @@ struct ApproachSide {
     }
     ApproachSide side;
     side.Shape = ApproachSide::Kind::Spline;
-    side.Spline = &curve;
     Point3 lo = curve.Poles.front();
     Point3 hi = lo;
     for (const Point3& p : curve.Poles) {
@@ -182,6 +183,11 @@ struct ApproachSide {
         hi = Point3{std::max(hi.X, p.X), std::max(hi.Y, p.Y), std::max(hi.Z, p.Z)};
     }
     side.Origin = Point3{0.5 * (lo.X + hi.X), 0.5 * (lo.Y + hi.Y), 0.5 * (lo.Z + hi.Z)};
+    BSplineCurve moved = curve;
+    for (Point3& p : moved.Poles) {
+        p = Point3{} + (p - side.Origin);
+    }
+    side.Spline = std::make_shared<const BSplineCurve>(std::move(moved));
     double reach = 0.0;
     for (const Point3& p : curve.Poles) {
         reach = std::max(reach, Distance(p, side.Origin));

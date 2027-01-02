@@ -536,13 +536,24 @@ never exceeds the oracle's minimum, and a ``Unique`` answer attains it.
 
 How the minimum is proved:
 
-- **Two lines** form a convex quadratic, solved by projected Newton.
+- **Two lines** form a convex quadratic, solved by projected Newton. Where
+  the sine squared of their angle is below 2\ :sup:`-20` the Hessian's
+  determinant is lost to cancellation: the whole lines' minimiser is then
+  formed from exact determinants, and where the domains do not hold it, the
+  best foot from an end of either domain. Nearest points so far out that
+  their rounding exceeds the resolution are ``Undecided``.
 - **A line and a conic, or two conics,** are searched by branch and bound on
   :math:`\varphi = |d|^2 / 2`. A box is pruned when the lower bound
   :math:`\varphi(c) - |\varphi_s| h_s - |\varphi_t| h_t - M_2 (h_s^2 + h_t^2) / 2`
   exceeds the best value found. :math:`M_2` bounds the Hessian through the
   curves' derivative bounds; a line's parameter is first cut to the window
   where its nearest points to the conic lie.
+- ``LowerBound`` is the least bound over every box not pruned, those the
+  budget left unsearched included, less the distance's rounding. A B-spline
+  is searched moved to its poles' centre: far from the origin its
+  coordinates' rounding would exceed what the pruning allows for.
+  ``tests/intersect/ClosestApproachProofTests.cpp`` holds all three to closed
+  forms and to the same curves near the origin.
 - The surviving leaves form clusters, and the hull of all of them holds
   every minimiser. It holds a unique one when :math:`\varphi`'s Hessian
   over the free parameters outweighs a bound on its third derivatives out

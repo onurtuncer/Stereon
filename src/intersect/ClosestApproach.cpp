@@ -16,6 +16,7 @@ module;
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <numbers>
 #include <optional>
 #include <queue>
@@ -207,13 +208,18 @@ struct Search {
     const ApproachSide& B;
     Range RangeS;
     Range RangeT;
-    double Slack = 0.0; // the rounding of phi: boxes within it of the best stay
+    double Slack = 0.0;    // the rounding of phi: boxes within it of the best stay
+    double Rounding = 0.0; // the rounding of |d|
     double Best = std::numeric_limits<double>::infinity();
     double BestS = 0.0;
     double BestT = 0.0;
     std::vector<Box> Leaves{};
     std::size_t Processed = 0;
     bool Exhausted = false;
+    /// A lower bound of phi over the ranges, up to phi's rounding: the least
+    /// over every box not proved worse than the best, those the budget left
+    /// unsearched included.
+    double Lowest = std::numeric_limits<double>::infinity();
 
     /// phi at the box's centre and a lower bound over it: phi(c) - |g_s| h_s
     /// - |g_t| h_t - M2 (h_s^2 + h_t^2) / 2, M2 at the largest |d| the box
@@ -290,15 +296,19 @@ struct Search {
                 break;
             }
             if (Processed > BoxBudget || Leaves.size() > LeafBudget) {
+                // The queue's least bound is this box's.
                 Exhausted = true;
+                Lowest = std::min({Lowest, box.Lower, Best});
                 return;
             }
             if (IsLeaf(box)) {
                 Leaves.push_back(box);
+                Lowest = std::min(Lowest, box.Lower);
             } else {
                 Split(box, queue);
             }
         }
+        Lowest = std::min(Lowest, Best);
         std::erase_if(Leaves, [&](const Box& b) { return b.Lower > Best + Slack; });
     }
 
@@ -755,6 +765,100 @@ using Exact = DynamicExpansion;
             std::isfinite(domain.GetUpper()), false};
 }
 
+/// Lines whose sine squared is below this are solved exactly: the Hessian's
+/// determinant, |D_A x D_B|^2, is then lost to cancellation in doubles and
+/// Newton's steps with it.
+constexpr double NearlyParallel = 0x1p-20;
+
+/// The minimiser of two whole lines that are not parallel, each parameter
+/// the quotient of two exact determinants, rounded once.
+[[nodiscard]] std::array<double, 2> ExactMinimiser(const ApproachSide& a, const ApproachSide& b)
+{
+    const auto da = ExactOf(a.D);
+    const auto db = ExactOf(b.D);
+    const auto w = ExactDifference(b.Origin, a.Origin);
+    const auto n = ExactCross(da, db);
+    const double det = ExactDot(n, n).GetEstimate();
+    return {ExactDot(ExactCross(w, db), n).GetEstimate() / det,
+            ExactDot(ExactCross(w, da), n).GetEstimate() / det};
+}
+
+/// The nearest pair with one parameter held at an end: the other line's foot,
+/// in its range.
+[[nodiscard]] Refined OnEdge(const ApproachSide& a, const ApproachSide& b, const Range& rs,
+                             const Range& rt, const bool holdS, const double at)
+{
+    const Vec3 w = b.Origin - a.Origin;
+    Refined z{at, at};
+    if (holdS) {
+        z.T = Dot(at * a.D - w, b.D) / Dot(b.D, b.D);
+    } else {
+        z.S = Dot(w + at * b.D, a.D) / Dot(a.D, a.D);
+    }
+    std::tie(z.S, z.EndS) = Clamp(z.S, rs);
+    std::tie(z.T, z.EndT) = Clamp(z.T, rt);
+    return z;
+}
+
+/// Whether two points at these parameters round by no more than the
+/// resolution.
+[[nodiscard]] bool Placed(const ApproachSide& a, const ApproachSide& b, const double s,
+                          const double t, const Context& ctx)
+{
+    return 8.0 * Epsilon * (Length(s * a.D) + Length(t * b.D)) <= ctx.GetResolution();
+}
+
+/// The nearest pair with a parameter at a finite end of its range or, when
+/// `interior`, at A's parameter nearest zero.
+[[nodiscard]] Refined NearestEdge(const ApproachSide& a, const Range& rs, const ApproachSide& b,
+                                  const Range& rt, const bool interior)
+{
+    Refined best;
+    double least = std::numeric_limits<double>::infinity();
+    const auto attempt = [&](const bool holdS, const double at) {
+        if (!std::isfinite(at)) {
+            return;
+        }
+        const Refined z = OnEdge(a, b, rs, rt, holdS, at);
+        const double phi = LocalAt(a, b, z.S, z.T).Phi;
+        if (phi < least) {
+            least = phi;
+            best = z;
+        }
+    };
+    attempt(true, rs.Lo);
+    attempt(true, rs.Hi);
+    attempt(false, rt.Lo);
+    attempt(false, rt.Hi);
+    if (interior) {
+        attempt(true, std::clamp(0.0, rs.Lo, rs.Hi));
+    }
+    return best;
+}
+
+/// Two lines nearly parallel but not exactly: phi is convex, so its
+/// minimiser is the whole lines' where the ranges hold it, and on an edge of
+/// the ranges otherwise, where phi is a parabola. Where the points lie so far
+/// out that their rounding exceeds the resolution, the pair is the best found
+/// and not proved.
+[[nodiscard]] ClosestApproachResult NearlyParallelLines(const ApproachSide& a, const Range& rs,
+                                                        const ApproachSide& b, const Range& rt,
+                                                        const Context& ctx)
+{
+    const auto [s, t] = ExactMinimiser(a, b);
+    Refined z;
+    std::tie(z.S, z.EndS) = Clamp(s, rs);
+    std::tie(z.T, z.EndT) = Clamp(t, rt);
+    const bool held = z.S == s && z.T == t;
+    // Infinite or NaN parameters, a determinant below the doubles, fail this.
+    const bool proved = std::isfinite(s + t) && Placed(a, b, z.S, z.T, ctx);
+    if (!held || !proved) {
+        z = NearestEdge(a, rs, b, rt, !proved);
+    }
+    return Assemble(a, b, rs, rt, z,
+                    proved ? ApproachUniqueness::Unique : ApproachUniqueness::Undecided, 0.0, ctx);
+}
+
 [[nodiscard]] ClosestApproachResult TwoLines(const ApproachSide& a, const Interval& domainA,
                                              const ApproachSide& b, const Interval& domainB,
                                              const Context& ctx)
@@ -763,6 +867,10 @@ using Exact = DynamicExpansion;
     const Range rt = WholeLineRange(domainB);
     if (IsZero(ExactCross(ExactOf(a.D), ExactOf(b.D)))) {
         return ParallelLines(a, rs, b, rt, ctx);
+    }
+    const Vec3 n = Cross(a.D, b.D);
+    if (Dot(n, n) < NearlyParallel * Dot(a.D, a.D) * Dot(b.D, b.D)) {
+        return NearlyParallelLines(a, rs, b, rt, ctx);
     }
     // Strictly convex: Newton from any start in range reaches the unique
     // minimiser, in one step when no end binds.
@@ -799,6 +907,7 @@ using Exact = DynamicExpansion;
     };
     const double extent = size(a, s) + size(b, t) + Length(a.Origin - b.Origin) + 1.0;
     search.Slack = 256.0 * Epsilon * extent * extent;
+    search.Rounding = 16.0 * Epsilon * extent;
     search.Run();
     return search;
 }
@@ -891,15 +1000,13 @@ using Exact = DynamicExpansion;
                                              const bool provedSet, const Context& ctx)
 {
     const Search search = SeamFree(a, rs, b, rt);
-    const double lowest = search.Leaves.empty()
-                              ? search.Best
-                              : std::ranges::min(search.Leaves, {}, &Box::Lower).Lower;
-    const double lower = std::sqrt(2.0 * std::max(lowest, 0.0));
-    if (search.Exhausted || provedSet) {
+    const double lower = std::sqrt(2.0 * std::max(search.Lowest, 0.0)) - search.Rounding;
+    // No leaf left is rounding the search did not allow for: no proof.
+    if (search.Exhausted || provedSet || search.Leaves.empty()) {
         const Refined z = Refine(a, b, search.RangeS, search.RangeT, search.BestS, search.BestT);
         const ApproachUniqueness u =
             provedSet ? ApproachUniqueness::NotUnique : ApproachUniqueness::Undecided;
-        return Assemble(a, b, search.RangeS, search.RangeT, z, u, provedSet ? lower : 0.0, ctx);
+        return Assemble(a, b, search.RangeS, search.RangeT, z, u, lower, ctx);
     }
     const std::vector<Box> hulls = Clusters(search.Leaves, search.RangeS, search.RangeT);
     const Box& first = hulls.front();
