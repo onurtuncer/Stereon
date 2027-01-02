@@ -263,6 +263,11 @@ EllipseSection(const Sides& s, const Box2& boxA, const Box2& boxB, const double 
     const Point3 center = s.C.Origin + vCenter * s.Axis;
     const double lambda = -std::hypot(nx, ny) / gamma;
     const Vec3 major = tilt + lambda * s.Axis;
+    // An axis within rounding of the plane can round gamma to zero, and the
+    // ellipse then has no centre in doubles.
+    if (!std::isfinite(vCenter) || !std::isfinite(lambda)) {
+        return ImplicitTraceWithin(s.A, boxA, s.B, boxB, tolerance, ctx);
+    }
     // The exact major radius is never smaller than the minor radius.
     // Clamp only the rounded length; the configuration predicate is unchanged.
     const double majorRadius = s.C.Radius * std::max(1.0, Length(major));
