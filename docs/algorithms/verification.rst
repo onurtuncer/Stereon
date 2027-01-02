@@ -105,6 +105,7 @@ platform qualification, derivative performance or owner sign-off.
    tests/fuzz/StandaloneMain.cpp
    tests/fuzz/StnReadFuzz.cpp
    tests/intersect/AdversarialTests.cpp
+   tests/intersect/AnalyticPairsOracleTests.cpp
    tests/intersect/BranchLinearizationTests.cpp
    tests/intersect/CertificationTests.cpp
    tests/intersect/Checks.hpp

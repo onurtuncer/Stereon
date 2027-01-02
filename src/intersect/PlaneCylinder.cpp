@@ -36,6 +36,7 @@ import Stereon.Robust;
 #include "Analytic.hpp"
 #include "BoxClip.hpp"
 #include "Exact.hpp"
+#include "TraceEntry.hpp"
 
 /// Plane–cylinder (ADR-0010's analytic table, RS-0001 Tier A). The plane's
 /// normal n and the cylinder's axis a are cross products of the input axes,
@@ -244,10 +245,9 @@ template <typename Conic>
 /// cylinder's angle u = u0 + t, where u0 is the angle of the plane's tilt
 /// around the axis. Its major axis lies along the tilt, its minor axis is
 /// the cylinder's radius across it.
-[[nodiscard]] Result<SurfaceSurfaceIntersection> EllipseSection(const Sides& s, const Box2& boxA,
-                                                                const Box2& boxB,
-                                                                const Context& ctx,
-                                                                const ExactVector<4>& normal)
+[[nodiscard]] Result<SurfaceSurfaceIntersection>
+EllipseSection(const Sides& s, const Box2& boxA, const Box2& boxB, const double tolerance,
+               const Context& ctx, const ExactVector<4>& normal)
 {
     const double gamma = Dot(s.Normal, s.Axis);
     // The radial normal's components in the cylinder chart, evaluated
@@ -279,12 +279,12 @@ template <typename Conic>
     const bool heightMiss = !Intersects(boxB.Y, Around(vCenter, std::abs(amplitude)));
     const bool planeBoundsMiss = !Intersects(planeBox, boxA);
     const bool insideConic = ProvenInteriorBox(onPlane, majorRadius, s.C.Radius, boxA);
-    if (range.IsEmpty() || heightMiss || planeBoundsMiss || insideConic) {
-        return result;
-    }
-    if (!Contains(boxA, planeBox)) {
-        return Fail(ErrorCode::NotImplemented,
-                    "PlaneCylinder: partial ellipse needs certified clipping against plane box");
+    // The closed form is rounded, and for an axis within rounding of the plane
+    // it says nothing: no miss is concluded from it. The trace proves the miss
+    // over the boxes, and finds the arcs of an ellipse that the box cuts.
+    if (range.IsEmpty() || heightMiss || planeBoundsMiss || insideConic ||
+        !Contains(boxA, planeBox)) {
+        return ImplicitTraceWithin(s.A, boxA, s.B, boxB, tolerance, ctx);
     }
     STEREON_TRY(Curve2d onCylinder, SinusoidPcurve(u0, vCenter, amplitude, range, ctx));
     STEREON_TRY_VOID(Keep(result,
@@ -295,9 +295,11 @@ template <typename Conic>
 
 } // namespace
 
+/// Dispatches on the exact configuration; contacts that the trace finds are
+/// declared within `tolerance`.
 Result<SurfaceSurfaceIntersection> PlaneCylinder(const Surface& a, const Box2& boxA,
                                                  const Surface& b, const Box2& boxB,
-                                                 const double /*tolerance*/, const Context& ctx)
+                                                 const double tolerance, const Context& ctx)
 {
     const Plane* plane = a.Target<Plane>();
     const Cylinder* cylinder = b.Target<Cylinder>();
@@ -313,7 +315,7 @@ Result<SurfaceSurfaceIntersection> PlaneCylinder(const Surface& a, const Box2& b
         return CircleSection(s, boxA, sectionBox, ctx);
     }
     if (SignOf(ExactDot(normal, axis)) != Sign::Zero) {
-        return EllipseSection(s, boxA, sectionBox, ctx, normal);
+        return EllipseSection(s, boxA, sectionBox, tolerance, ctx, normal);
     }
     // The axis runs along the plane: the axis's height over it against the radius.
     const auto height = ExactDot(ExactOffset(s.C.Origin, s.P.Origin), normal);
