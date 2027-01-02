@@ -154,6 +154,7 @@ platform qualification, derivative performance or owner sign-off.
    tests/intersect/PlanarCorpusTests.cpp
    tests/intersect/PlanarLinearizationTests.cpp
    tests/intersect/PlanarPairTests.cpp
+   tests/intersect/PlanarSensitivityMatrixTests.cpp
    tests/intersect/PlanarSplineEndTests.cpp
    tests/intersect/PlanarSplineKnotTests.cpp
    tests/intersect/PlanarSplineOsculationTests.cpp
