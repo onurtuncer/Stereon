@@ -109,6 +109,7 @@ platform qualification, derivative performance or owner sign-off.
    tests/intersect/BranchLinearizationTests.cpp
    tests/intersect/CertificationTests.cpp
    tests/intersect/Checks.hpp
+   tests/intersect/ClosestApproachProofTests.cpp
    tests/intersect/ClosestApproachTests.cpp
    tests/intersect/CoaxialSpheroidTests.cpp
    tests/intersect/ConicArcCutTests.cpp
