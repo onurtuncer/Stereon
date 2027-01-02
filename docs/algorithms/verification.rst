@@ -180,6 +180,7 @@ platform qualification, derivative performance or owner sign-off.
    tests/intersect/SurfaceRelationTests.cpp
    tests/intersect/TiltedChartCircleTests.cpp
    tests/intersect/TorusNodeTests.cpp
+   tests/intersect/TouchingNurbsTests.cpp
    tests/io/DumpTests.cpp
    tests/io/GeometryArchiveTests.cpp
    tests/mesh/SamplingTests.cpp
