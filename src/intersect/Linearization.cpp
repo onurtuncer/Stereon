@@ -56,8 +56,7 @@ struct PointSystem {
     Vec3 Residual;
     double Det;
     double Conditioning;
-    /// One partial is zero within rounding against the other: a pole of
-    /// the surface's parameters.
+    /// The parameter chart has unresolved rank at the rounding threshold.
     bool AtPole;
     /// The point is at a B-spline curve's own end or corner, or on a
     /// B-spline surface's boundary (SplineJoint.hpp): it leaves the
@@ -66,12 +65,27 @@ struct PointSystem {
     /// The point is on an interior knot line of a B-spline surface where
     /// its partials may jump (SplineJoint.hpp).
     bool OnKnotLine = false;
+    double ChartConditioning = 1.0;
 };
 
-/// A partial shorter than this fraction of the other is zero within the
-/// rounding of its trigonometry: cos(pi/2) is 6e-17, not 0. Well below any
-/// real surface's ratio of partials, well above that rounding.
+/// Chart regularity at or below this fraction is unresolved in double
+/// precision. This also catches trigonometric poles: cos(pi/2) is 6e-17,
+/// not zero. An algorithm threshold, independent of geometric tolerance.
 constexpr double PoleRatio = 0x1p-50;
+
+/// Scale-free area of the parameter parallelogram, divided by its longest
+/// side squared. Detects both unequal partial lengths and nearly parallel
+/// partials. This is a chart regularity indicator, not a matrix rcond.
+[[nodiscard]] double ChartConditioningOf(const Vec3& su, const Vec3& sv)
+{
+    const double u = std::hypot(su.X, su.Y, su.Z);
+    const double v = std::hypot(sv.X, sv.Y, sv.Z);
+    if (!(u > 0.0) || !(v > 0.0) || !std::isfinite(u) || !std::isfinite(v)) {
+        return 0.0;
+    }
+    const Vec3 area = Cross(su / u, sv / v);
+    return (std::min(u, v) / std::max(u, v)) * std::hypot(area.X, area.Y, area.Z);
+}
 
 [[nodiscard]] Vec3 UnitAlong(const int k)
 {
@@ -321,8 +335,8 @@ template <typename Side>
     const Vec3 normal = Cross(s.Su, s.Sv);
     s.Det = Dot(s.Tangent, normal);
     s.Conditioning = std::abs(s.Det) / (Length(s.Tangent) * Length(normal));
-    const double shorter = std::min(Length(s.Su), Length(s.Sv));
-    s.AtPole = !(shorter > PoleRatio * std::max(Length(s.Su), Length(s.Sv)));
+    s.ChartConditioning = ChartConditioningOf(s.Su, s.Sv);
+    s.AtPole = !(s.ChartConditioning > PoleRatio);
     return s;
 }
 
@@ -381,7 +395,7 @@ template <typename Side>
 [[nodiscard]] std::pair<DerivativeStatus, std::string_view> Classify(const CurveSurfacePoint& point,
                                                                      const PointSystem& system)
 {
-    const double conditioning = system.Conditioning;
+    const double conditioning = std::min(system.Conditioning, system.ChartConditioning);
     if (point.Contact != ContactType::Crossing) {
         return {DerivativeStatus::Nondifferentiable,
                 "a tangential contact: the points merge or vanish as the geometry moves"};
@@ -402,8 +416,7 @@ template <typename Side>
     }
     if (system.AtPole) {
         return {DerivativeStatus::Indeterminate,
-                "a crossing at a pole of the surface's parameters: the angle there has no "
-                "derivative"};
+                "a surface parameter chart whose rank is not resolved within rounding"};
     }
     if (!(conditioning > 0.0) || !std::isfinite(conditioning)) { // STEREON-LINT-ALLOW(epsilon)
         return {DerivativeStatus::Indeterminate,
@@ -411,7 +424,8 @@ template <typename Side>
                 "parameters, or tangent within rounding"};
     }
     if (conditioning < NearEventSine) {
-        return {DerivativeStatus::NearEvent, "a crossing at a grazing angle"};
+        return {DerivativeStatus::NearEvent,
+                "a grazing crossing or an ill-conditioned surface parameter chart"};
     }
     return {DerivativeStatus::Valid, {}};
 }
@@ -461,7 +475,7 @@ template <typename Side>
             a.Reason = "point " + std::to_string(k) + ": " + std::string(why);
         }
         a.Residual = std::max(a.Residual, Length(s.Residual));
-        a.Conditioning = std::min(a.Conditioning, s.Conditioning);
+        a.Conditioning = std::min({a.Conditioning, s.Conditioning, s.ChartConditioning});
         a.Systems.push_back(s);
     }
     return a;
@@ -806,8 +820,12 @@ LinearizeOn(const Side& curve, const Surface& surface, const CurveSurfacePoint& 
         return Fail(ErrorCode::InvalidInput, "Linearize: an empty surface");
     }
     const PointSystem s = SystemOf(curve, surface, point);
-    return CurveSurfaceLinearization{s.Residual, s.Tangent,      s.Su,
-                                     s.Sv,       s.Conditioning, Classify(point, s).first};
+    return CurveSurfaceLinearization{s.Residual,
+                                     s.Tangent,
+                                     s.Su,
+                                     s.Sv,
+                                     std::min(s.Conditioning, s.ChartConditioning),
+                                     Classify(point, s).first};
 }
 
 template <typename Side>
@@ -1119,14 +1137,9 @@ struct BranchSystem {
     Vec3 SuB;
     Vec3 SvB;
     double Conditioning = 0.0;
+    double ChartConditioning = 1.0;
     bool AtPole = false;
 };
-
-[[nodiscard]] bool AtPoleOf(const Vec3& su, const Vec3& sv)
-{
-    const double shorter = std::min(Length(su), Length(sv));
-    return !(shorter > PoleRatio * std::max(Length(su), Length(sv)));
-}
 
 /// The system at (onA, onB), for the tangent already in s.
 /// A point of a B-spline surface's parameters held in its domain: a branch
@@ -1155,7 +1168,9 @@ void Fill(const Surface& a, const Surface& b, const Point2& onA, const Point2& o
     s.SvB = Deriv(b, s.OnB, 0, 1);
     const Vec3 normalA = Cross(s.SuA, s.SvA);
     const Vec3 normalB = Cross(s.SuB, s.SvB);
-    s.AtPole = AtPoleOf(s.SuA, s.SvA) || AtPoleOf(s.SuB, s.SvB);
+    s.ChartConditioning =
+        std::min(ChartConditioningOf(s.SuA, s.SvA), ChartConditioningOf(s.SuB, s.SvB));
+    s.AtPole = !(s.ChartConditioning > PoleRatio);
     s.Conditioning =
         std::abs(Dot(s.Tangent, Cross(normalA, normalB))) / (Length(normalA) * Length(normalB));
 }
@@ -1226,15 +1241,16 @@ ClassifyBranch(const IntersectionBranch& branch, const BranchSystem& s)
     }
     if (s.AtPole) {
         return {DerivativeStatus::Indeterminate,
-                "a point at a pole of a surface's parameters: the angle there has no derivative"};
+                "a surface parameter chart whose rank is not resolved within rounding"};
     }
     if (!(s.Conditioning > 0.0) || !std::isfinite(s.Conditioning)) { // STEREON-LINT-ALLOW(epsilon)
         return {DerivativeStatus::Indeterminate,
                 "a crossing whose system is singular: tangent within rounding, or the branch "
                 "inside its tracking plane"};
     }
-    if (s.Conditioning < NearEventSine) {
-        return {DerivativeStatus::NearEvent, "a crossing at a grazing angle"};
+    if (std::min(s.Conditioning, s.ChartConditioning) < NearEventSine) {
+        return {DerivativeStatus::NearEvent,
+                "a grazing crossing or an ill-conditioned surface parameter chart"};
     }
     return {DerivativeStatus::Valid, {}};
 }
@@ -1383,7 +1399,7 @@ struct BranchEnd {
     // At a cusp the fitted endpoint may have a small nonzero conditioning
     // even though the exact intersection is singular. Do not refine it
     // into a nearby regular crossing and report a derivative of that point.
-    if (endpoint && p.Status == DerivativeStatus::NearEvent) {
+    if (endpoint && p.System.Conditioning < NearEventSine) {
         p.Status = DerivativeStatus::Indeterminate;
         p.Reason = "a certified grazing endpoint has no established regular continuation";
         return p;
@@ -1393,9 +1409,9 @@ struct BranchEnd {
         std::tie(p.Status, p.Reason) = ClassifyBranch(branch, p.System);
         return p;
     }
-    if (p.System.Conditioning < NearEventSine) {
+    if (std::min(p.System.Conditioning, p.System.ChartConditioning) < NearEventSine) {
         p.Status = DerivativeStatus::Indeterminate;
-        p.Reason = "a grazing crossing Newton's method could not bring onto both surfaces";
+        p.Reason = "an ill-conditioned crossing Newton's method could not bring onto both surfaces";
         return p;
     }
     if (endpoint) {
@@ -1479,7 +1495,8 @@ struct BranchAnalysis {
             an.Summary.Reason = "sample " + std::to_string(k) + ": " + std::string(p.Reason);
         }
         an.Summary.Residual = std::max(an.Summary.Residual, Length(p.System.Residual));
-        an.Summary.Conditioning = std::min(an.Summary.Conditioning, p.System.Conditioning);
+        an.Summary.Conditioning =
+            std::min({an.Summary.Conditioning, p.System.Conditioning, p.System.ChartConditioning});
         an.Systems.push_back(p.System);
     }
     return an;
@@ -1592,8 +1609,10 @@ Result<BranchPointLinearization> Linearize(const Surface& a, const Surface& b,
     }
     STEREON_TRY(const BranchPoint p, PointOn(a, b, branch, t, false, "Linearize"));
     const BranchSystem& s = p.System;
-    return BranchPointLinearization{s.Position, s.OnA, s.OnB, s.Residual,     s.Tangent, s.SuA,
-                                    s.SvA,      s.SuB, s.SvB, s.Conditioning, p.Status};
+    return BranchPointLinearization{
+        s.Position, s.OnA, s.OnB, s.Residual, s.Tangent,
+        s.SuA,      s.SvA, s.SuB, s.SvB,      std::min(s.Conditioning, s.ChartConditioning),
+        p.Status};
 }
 
 /// The linearisation of a sample read against the whole result: a node's
@@ -1617,8 +1636,10 @@ Result<BranchPointLinearization> Linearize(const Surface& a, const Surface& b,
         p.Status = DerivativeStatus::Nondifferentiable;
     }
     const BranchSystem& s = p.System;
-    return BranchPointLinearization{s.Position, s.OnA, s.OnB, s.Residual,     s.Tangent, s.SuA,
-                                    s.SvA,      s.SuB, s.SvB, s.Conditioning, p.Status};
+    return BranchPointLinearization{
+        s.Position, s.OnA, s.OnB, s.Residual, s.Tangent,
+        s.SuA,      s.SvA, s.SuB, s.SvB,      std::min(s.Conditioning, s.ChartConditioning),
+        p.Status};
 }
 
 Result<SensitivityResult>

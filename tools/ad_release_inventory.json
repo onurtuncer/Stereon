@@ -18,6 +18,7 @@
         "intersect: Linearize exposes the residual, the system and the regularity",
         "intersect: invalid sensitivity input is refused, and other surfaces are NotSupported",
         "intersect: the crossing of a B-spline surface moves with its poles as its closed form says",
+        "intersect: skewed surface charts qualify curve-surface products",
         "intersect: B-spline surface crossings: second-order Taylor decay and the transpose",
         "intersect: JVP and VJP reject intersection results from stale geometry",
         "intersect: a straight B-spline moves as the line it draws",
@@ -46,7 +47,8 @@
         "intersect: a branch point without a derivative says so and carries none",
         "intersect: branch products refuse bad input and other surfaces",
         "intersect: two B-spline patches' branch moves with a pole as its closed form says",
-        "intersect: adaptive cylinder-cone traces retain physical branch sensitivities"
+        "intersect: adaptive cylinder-cone traces retain physical branch sensitivities",
+        "intersect: skewed surface charts qualify branch products in either operand order"
       ]
     },
     {
