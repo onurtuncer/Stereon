@@ -81,3 +81,11 @@ decltype(auto) VisitBuiltin(const Surface& surface, F&& f) STEREON_HOT_PRE(!surf
 }
 
 } // namespace Stereon
+
+export namespace Stereon::Detail {
+
+/// Whether every stored value of a built-in surface is finite; as
+/// HasFiniteData of a curve, a B-spline's weights aside.
+[[nodiscard]] bool HasFiniteData(const Surface& surface);
+
+} // namespace Stereon::Detail

@@ -823,9 +823,9 @@ export namespace Stereon {
 
 /// The intersection of two curves over the requested parameter domains
 /// (ADR-0029): a complete result, or the reason there is none. InvalidInput
-/// for an empty curve or a domain that is empty or NaN-bounded; NotSupported
-/// for a type that is not built in. Built-in pairs dispatch through the pair
-/// table.
+/// for an empty curve, one with a value that is not finite or a domain that
+/// is empty or NaN-bounded; NotSupported for a type that is not built in.
+/// Built-in pairs dispatch through the pair table.
 [[nodiscard]] Result<CurveCurveIntersection> Intersect(const Curve& a, const Interval& domainA,
                                                        const Curve& b, const Interval& domainB,
                                                        const Context& ctx);
@@ -840,12 +840,12 @@ export namespace Stereon {
 /// coincide, or the reason there is none. A point is kept when both its
 /// parameters lie in the requested domains, a periodic curve's taken
 /// modulo its period and placed in its domain. InvalidInput for an empty
-/// curve or a domain that is empty or NaN-bounded; NotSupported for a
-/// type that is not built in, or a periodic B-spline asked beyond its own
-/// domain; IntersectionFailed where a meeting cannot be proved a crossing
-/// or isolated as a touch (a contact of higher order, a tangency or an
-/// overlap of two B-splines): never an empty result that is not a proved
-/// separation. Every pair of built-in types has a handler.
+/// curve, one with a value that is not finite or a domain that is empty or
+/// NaN-bounded; NotSupported for a type that is not built in, or a periodic
+/// B-spline asked beyond its own domain; IntersectionFailed where a meeting cannot be proved a
+/// crossing or isolated as a touch (a contact of higher order, a tangency or an overlap of two
+/// B-splines): never an empty result that is not a proved separation. Every pair of built-in types
+/// has a handler.
 [[nodiscard]] Result<PlanarIntersection> Intersect(const Curve2d& a, const Interval& domainA,
                                                    const Curve2d& b, const Interval& domainB,
                                                    const Context& ctx);
@@ -860,12 +860,12 @@ export namespace Stereon {
 /// the reason there is none. A point is kept when its parameters lie in
 /// the requested domains, a periodic surface's angle taken modulo its
 /// period and placed in the box. InvalidInput for an empty curve or
-/// surface or a domain that is empty or NaN-bounded; NotSupported for a
-/// type that is not built in; NotImplemented for a pair without a handler
-/// yet: lines, circles, ellipses and B-spline curves against planes,
-/// spheres, cylinders, cones and tori have theirs. IntersectionFailed when
-/// a root cannot be decided or placed: never an empty result that is not a
-/// proved separation (tests/intersect/AdversarialTests.cpp).
+/// surface, one with a value that is not finite or a domain that is empty
+/// or NaN-bounded; NotSupported for a type that is not built in;
+/// NotImplemented for a pair without a handler yet: lines, circles, ellipses and B-spline curves
+/// against planes, spheres, cylinders, cones and tori have theirs. IntersectionFailed when a root
+/// cannot be decided or placed: never an empty result that is not a proved separation
+/// (tests/intersect/AdversarialTests.cpp).
 [[nodiscard]] Result<CurveSurfaceIntersection> Intersect(const Curve& curve, const Interval& domain,
                                                          const Surface& surface, const Box2& box,
                                                          const Context& ctx);
@@ -880,8 +880,8 @@ export namespace Stereon {
 /// pair's: the larger of the two faces' (ADR-0001). Exactly parallel
 /// supports within it are declared coincident, with nothing moved
 /// (ADR-0029 section 6); every other decision is made on the input doubles
-/// as they are. InvalidInput unless the tolerance is finite and not
-/// negative.
+/// as they are. InvalidInput unless both surfaces' stored values are finite
+/// and the tolerance is finite and not negative.
 ///
 /// A branch's range is clipped to the requested domains with outward
 /// rounding on the nominal curve: exactly for lines and for the angular

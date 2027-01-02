@@ -91,8 +91,8 @@ struct ClosestApproachResult {
 /// crosses a cut, and a cluster across one is Undecided, with LowerBound
 /// certified. NotSupported for any other curve (a hyperbola, a parabola, a
 /// rational B-spline unless its weights are all equal); InvalidInput for
-/// an empty curve, a zero direction, a domain that is empty or not finite
-/// where it must be, or one that misses a B-spline's own.
+/// an empty curve, one with a value that is not finite, a zero direction, a domain that is empty or
+/// not finite where it must be, or one that misses a B-spline's own.
 [[nodiscard]] Result<ClosestApproachResult> ClosestApproach(const Curve& a, const Interval& domainA,
                                                             const Curve& b, const Interval& domainB,
                                                             const Context& ctx);

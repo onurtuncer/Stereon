@@ -197,12 +197,16 @@ struct ApproachSide {
 }
 
 /// The side of a line, a circle, an ellipse or a polynomial B-spline;
-/// NotSupported for any other curve, InvalidInput for an empty one or a
-/// degenerate line or conic.
+/// NotSupported for any other curve, InvalidInput for an empty one, one
+/// with a value that is not finite or a degenerate line or conic. A conic
+/// with a NaN crashed the search.
 [[nodiscard]] Result<ApproachSide> SideOf(const Curve& curve, const std::string_view where)
 {
     if (curve.IsEmpty()) {
         return Fail(ErrorCode::InvalidInput, std::string(where) + ": an empty curve");
+    }
+    if (!HasFiniteData(curve)) {
+        return Fail(ErrorCode::InvalidInput, std::string(where) + ": the geometry must be finite");
     }
     if (const Line* line = curve.Target<Line>()) {
         const double length = Length(line->Direction);

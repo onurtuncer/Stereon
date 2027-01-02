@@ -14,8 +14,10 @@ module;
 #include <Stereon/Core/Contracts.hpp>
 #include <Stereon/Core/Try.hpp>
 
+#include <algorithm>
 #include <numbers>
 #include <string_view>
+#include <type_traits>
 
 module Stereon.Surface;
 
@@ -101,3 +103,79 @@ Result<Torus> MakeTorus(const Point3& center, const double majorRadius, const do
 }
 
 } // namespace Stereon
+
+namespace Stereon::Detail {
+
+namespace {
+
+/// Whether a point's or a vector's three coordinates are finite.
+template <typename V>
+[[nodiscard]] bool FiniteTriple(const V& v)
+{
+    return IsFiniteValue(v.X) && IsFiniteValue(v.Y) && IsFiniteValue(v.Z);
+}
+
+/// Finite values of a plane: its origin and axes.
+[[nodiscard]] bool FiniteFields(const Plane& g)
+{
+    return FiniteTriple(g.Origin) && FiniteTriple(g.XAxis) && FiniteTriple(g.YAxis);
+}
+
+/// Finite values of a cylinder: its origin, radius and axes.
+[[nodiscard]] bool FiniteFields(const Cylinder& g)
+{
+    return FiniteTriple(g.Origin) && IsFiniteValue(g.Radius) && FiniteTriple(g.XAxis) &&
+           FiniteTriple(g.YAxis);
+}
+
+/// Finite values of a cone: its origin, radius, angle and axes.
+[[nodiscard]] bool FiniteFields(const Cone& g)
+{
+    return FiniteTriple(g.Origin) && IsFiniteValue(g.Radius) && IsFiniteValue(g.SemiAngle) &&
+           FiniteTriple(g.XAxis) && FiniteTriple(g.YAxis);
+}
+
+/// Finite values of a sphere: its centre, radius and axes.
+[[nodiscard]] bool FiniteFields(const Sphere& g)
+{
+    return FiniteTriple(g.Center) && IsFiniteValue(g.Radius) && FiniteTriple(g.XAxis) &&
+           FiniteTriple(g.YAxis);
+}
+
+/// Finite values of a torus: its centre, radii and axes.
+[[nodiscard]] bool FiniteFields(const Torus& g)
+{
+    return FiniteTriple(g.Center) && IsFiniteValue(g.MajorRadius) && IsFiniteValue(g.MinorRadius) &&
+           FiniteTriple(g.XAxis) && FiniteTriple(g.YAxis);
+}
+
+/// Finite values of an ellipsoid: its centre, semi-axes and axes.
+[[nodiscard]] bool FiniteFields(const Ellipsoid& g)
+{
+    return FiniteTriple(g.Center) && IsFiniteValue(g.A) && IsFiniteValue(g.B) &&
+           IsFiniteValue(g.C) && FiniteTriple(g.XAxis) && FiniteTriple(g.YAxis);
+}
+
+/// Finite values of a B-spline surface: its knots and poles.
+[[nodiscard]] bool FiniteFields(const BSplineSurface& g)
+{
+    return std::ranges::all_of(g.KnotsU, IsFiniteValue) &&
+           std::ranges::all_of(g.KnotsV, IsFiniteValue) &&
+           std::ranges::all_of(g.Poles, [](const Point3& pole) { return FiniteTriple(pole); });
+}
+
+} // namespace
+
+/// Visits the built-in type once.
+bool HasFiniteData(const Surface& surface)
+{
+    return surface.IsEmpty() || VisitBuiltin(surface, [](const auto& g) {
+               if constexpr (std::is_same_v<std::remove_cvref_t<decltype(g)>, Surface>) {
+                   return true;
+               } else {
+                   return FiniteFields(g);
+               }
+           });
+}
+
+} // namespace Stereon::Detail

@@ -145,6 +145,7 @@ platform qualification, derivative performance or owner sign-off.
    tests/intersect/LinearizationTests.cpp
    tests/intersect/MetamorphicRegressionTests.cpp
    tests/intersect/NodeLinearizationTests.cpp
+   tests/intersect/NonFiniteInputTests.cpp
    tests/intersect/OpenConicLinearizationTests.cpp
    tests/intersect/OpenConicSurfaceTests.cpp
    tests/intersect/OutcomeTests.cpp
@@ -213,6 +214,7 @@ platform qualification, derivative performance or owner sign-off.
    tests/surface/AnalyticSurfaceTests.cpp
    tests/surface/BSplineSurfaceTests.cpp
    tests/surface/BorrowingTests.cpp
+   tests/surface/CertifyOracleTests.cpp
    tests/surface/CertifyTests.cpp
    tests/surface/ConversionTests.cpp
    tests/surface/DeterminismTests.cpp
@@ -221,6 +223,7 @@ platform qualification, derivative performance or owner sign-off.
    tests/surface/GridEvaluationTests.cpp
    tests/surface/PropertiesTests.cpp
    tests/surface/SurfaceTests.cpp
+   tests/surface/TrigonometryReference.hpp
    tests/surface/SweptTests.cpp
    tests/surface/TrimmedSurfaceTests.cpp
    tests/surface/VisitTests.cpp
@@ -263,6 +266,7 @@ platform qualification, derivative performance or owner sign-off.
    tools/generate_nurbs_corpus.py
    tools/generate_planar_corpus.py
    tools/generate_surface_corpus.py
+   tools/generate_trigonometry_reference.py
    tools/mutate.py
    tools/test_algorithm_docs.py
    tools/test_metamorphic.py

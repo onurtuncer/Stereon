@@ -144,6 +144,57 @@ and on a rational quarter-cylinder patch; a rational pcurve shifted off
 the arc, refuted at the tight target and bounded above the shift at the
 loose one; and weights 0, -0.5 and NaN refused on either operand.
 
+Assumptions on the input and on the math library
+------------------------------------------------
+
+*Finite geometry.* Every bound above is a maximum or a hull, and a maximum
+formed by comparisons drops a NaN. So ``CertifyDeviation`` first asks that
+every stored value of the curve, the surface and the pcurve be finite
+(``Detail::HasFiniteData``) and answers ``InvalidInput`` otherwise, as ADR-0006
+requires of data from outside. Before the check, a rational curve of NaN
+poles was certified on a plane with the bound 0. ``Intersect`` and
+``ClosestApproach`` ask the same. On finite input no interval operation forms a
+NaN: a lower bound is never :math:`+\infty` nor an upper one
+:math:`-\infty`, and zero times infinity is zero.
+
+*The math library.* Sums, products, quotients and square roots rely only on
+IEEE 754's correct rounding. The enclosures of sine and cosine widen the
+library's value by two units in the last place each way, and those of sinh and
+cosh by four, so they hold only where the library is at least that accurate,
+which no standard promises. ``tests/surface/CertifyTests.cpp`` holds each
+platform's library to it on values computed with ``mpmath`` at 2400 bits
+(``tools/generate_trigonometry_reference.py``): about the multiples of
+:math:`\pi/2`, where the relative error is largest, over random turns, and for
+large arguments up to the hardest double for argument reduction.
+
+*Repeated knots.* The Taylor form needs the derivatives up to the fourth over
+each knot span. A knot of multiplicity :math:`m` leaves basis functions of
+empty support in the derivative curves from order :math:`p + 1 - m` after the
+first on. Such a function is active in no knot span, so its pole is immaterial
+and set to zero; every other pole is computed as usual. A derivative curve that
+still cannot be formed, up to the degree or the fourth order, refuses the
+certificate. An absent curve once stood for a zero derivative: a polynomial
+spline with a corner could be certified far below its deviation. Rational
+splines with such knots are refused, as before.
+
+*The surface's domain.* A B-spline surface has no point beyond its domain, so a
+bound there would mean nothing. A B-spline pcurve whose poles lie in the domain
+stays there by the convex hull property. Any other is enclosed piece by piece
+until each piece lies within the domain widened by :math:`2^{-40}` of its width, which
+covers the enclosures' own rounding for a pcurve along an edge; a pcurve that
+does not is ``InvalidInput``. The charts of the analytic surfaces are defined at
+every parameter and need no such check.
+
+*The independent evaluator.* ``tests/surface/CertifyOracleTests.cpp`` evaluates
+random curves, surfaces of every type and pcurves from their definitions, in
+``long double`` and with no kernel code, and holds every certificate to the
+deviation it samples: a fixed set of cases on every pull request, and 40 000
+new ones in the weekly robustness run.
+
+*Roots.* A radicand enclosed below zero throughout has no root. Its enclosure
+is :math:`[0, \infty)`, which no certificate can rest on; the empty interval
+would not do, since its upper end :math:`-\infty` is below every target.
+
 B-spline surfaces: the Taylor form within a knot span
 -----------------------------------------------------
 

@@ -11,6 +11,8 @@
 // over it, and CertifyDeviation bounds a curve's deviation from a surface
 // along a pcurve over a whole range, refusing what it cannot bound.
 
+#include "TrigonometryReference.hpp"
+
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
@@ -104,6 +106,39 @@ TEST_CASE("the trigonometric enclosures cover the extrema inside a span", "[surf
         REQUIRE(Encloses(sin(over(0.3, 2.8)), std::sin(t)));
         REQUIRE(Encloses(cos(over(0.3, 2.8)), std::cos(t)));
     }
+}
+
+/// The enclosures trust the platform's libm to a few units in the last
+/// place. The reference values come from no libm, so this holds each
+/// platform's own to that, near the zeros and the extrema above all.
+TEST_CASE("the function enclosures hold with this platform's libm", "[surface][certify][libm]")
+{
+    const auto holds = [](const IntervalScalar& s, const double below, const double above) {
+        return Encloses(s, below) && Encloses(s, above);
+    };
+    for (const StereonTest::TrigonometryRow& row : StereonTest::circularReference) {
+        CAPTURE(row.Argument);
+        const IntervalScalar x{row.Argument};
+        CHECK(holds(sin(x), row.FirstBelow, row.FirstAbove));
+        CHECK(holds(cos(x), row.SecondBelow, row.SecondAbove));
+    }
+    for (const StereonTest::TrigonometryRow& row : StereonTest::hyperbolicReference) {
+        CAPTURE(row.Argument);
+        const IntervalScalar x{row.Argument};
+        CHECK(holds(sinh(x), row.FirstBelow, row.FirstAbove));
+        CHECK(holds(cosh(x), row.SecondBelow, row.SecondAbove));
+    }
+}
+
+/// A radicand below zero throughout has no root: the result bounds nothing,
+/// so no certificate can rest on it.
+TEST_CASE("the root of a negative enclosure bounds nothing", "[surface][certify]")
+{
+    const double unbounded = std::numeric_limits<double>::infinity();
+    CHECK(sqrt(IntervalScalar{Interval{-2.0, -1.0}}).Value == Interval{0.0, unbounded});
+    CHECK(sqrt(IntervalScalar{Interval{}}).Value == Interval{0.0, unbounded});
+    CHECK(sqrt(IntervalScalar{0.0}).Value == Interval{0.0});
+    CHECK(sqrt(IntervalScalar{Interval{-1.0, 4.0}}).Value.GetUpper() < 2.1);
 }
 
 TEST_CASE("a circle evaluated over a parameter interval encloses its points", "[surface][certify]")
@@ -943,6 +978,51 @@ TEST_CASE("a rational B-spline without positive weights is refused", "[surface][
           ErrorCode::NotSupported);
 }
 
+/// A pole, a knot or a plane's origin that is not finite, on each operand of
+/// a pair the certificate accepts: InvalidInput. With a NaN for a pole the
+/// homogeneous residual's maximum dropped it and the bound came out as 0.
+TEST_CASE("certification refuses geometry that is not finite", "[surface][certify][adr-0006]")
+{
+    const std::vector<double> knots{0.0, 0.0, 0.0, 1.0, 1.0, 1.0};
+    const std::vector<double> edge{0.0, 0.0, 1.0, 1.0};
+    const Interval unit{0.0, 1.0};
+    const auto code = [&](const Stereon::BSplineCurve& c, const Surface& s,
+                          const Stereon::BSplineCurve2d& p) {
+        const auto result = CertifyDeviation(Curve{c}, s, Curve2d{p}, unit, 1e-6);
+        const auto closed =
+            Stereon::Detail::TryClosedFormDeviation(Curve{c}, s, Curve2d{p}, unit, 1e-6);
+        return !result && !closed && result.error().GetCode() == ErrorCode::InvalidInput;
+    };
+    for (const std::vector<double>& weights :
+         {std::vector<double>{}, std::vector<double>{1.0, 2.0, 1.0}}) {
+        const Stereon::BSplineCurve curve{
+            2, knots, {{0.0, 0.0, 0.0}, {0.5, 0.5, 0.0}, {1.0, 0.0, 0.0}}, weights};
+        const Stereon::BSplineCurve2d pcurve{
+            2, knots, {{0.0, 0.0}, {0.5, 0.5}, {1.0, 0.0}}, weights};
+        const Stereon::BSplineSurface patch{
+            1, 1, edge, edge, {{0.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {1.0, 0.0, 0.0}, {1.0, 1.0, 0.0}},
+            {}};
+        REQUIRE(CertifyDeviation(Curve{curve}, xy, Curve2d{pcurve}, unit, 1e-6));
+        REQUIRE(CertifyDeviation(Curve{curve}, Surface{patch}, Curve2d{pcurve}, unit, 1e-6));
+        for (const double bad : {std::nan(""), std::numeric_limits<double>::infinity()}) {
+            auto brokenCurve = curve;
+            brokenCurve.Poles = std::vector<Point3>(3, Point3{bad, bad, bad});
+            CHECK(code(brokenCurve, xy, pcurve));
+            brokenCurve = curve;
+            brokenCurve.Poles[1].Z = bad;
+            CHECK(code(brokenCurve, Surface{patch}, pcurve));
+            auto brokenPcurve = pcurve;
+            brokenPcurve.Poles[1].X = bad;
+            CHECK(code(curve, xy, brokenPcurve));
+            auto brokenPatch = patch;
+            brokenPatch.Poles[3].Z = bad;
+            CHECK(code(curve, Surface{brokenPatch}, pcurve));
+            CHECK(code(curve, Surface{Plane{{0.0, 0.0, bad}, {1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}}},
+                       pcurve));
+        }
+    }
+}
+
 namespace {
 
 /// A biquadratic bump over the unit square with an interior knot in u, so
@@ -1069,6 +1149,101 @@ TEST_CASE("repeated knots do not turn unavailable derivatives into zero",
     const auto certificate =
         CertifyDeviation(Curve{*curve}, Surface{*surface}, Curve2d{*pc}, Interval{0, 1}, 1e-6);
     REQUIRE_FALSE(certificate.has_value());
+}
+
+/// Two halves of (2x - 1)^2, joined with a corner at t = 1/2: value and slope
+/// vanish at each half's middle, and the deviation from the x axis is exactly
+/// 1 at the ends. From the second order on, the derivative curves have a
+/// basis function of empty support; they were dropped and read as zero, and
+/// the spline was certified on the axis with a bound near 4e-14.
+TEST_CASE("a corner in a polynomial spline does not hide its deviation",
+          "[surface][certify][regression]")
+{
+    const Interval unit{0.0, 1.0};
+    for (int degree = 2; degree <= 5; ++degree) {
+        CAPTURE(degree);
+        const auto p = static_cast<std::size_t>(degree);
+        std::vector<double> knots(p + 1, 0.0);
+        knots.insert(knots.end(), p, 0.5);
+        knots.insert(knots.end(), p + 1, 1.0);
+        Stereon::BSplineCurve bumped{degree, knots, {}, {}};
+        Stereon::BSplineCurve flat = bumped;
+        Stereon::BSplineCurve2d bumpedPcurve{degree, knots, {}, {}};
+        Stereon::BSplineCurve2d flatPcurve = bumpedPcurve;
+        for (int i = 0; i <= 2 * degree; ++i) {
+            const int k = i <= degree ? i : i - degree;
+            const double x = i / (2.0 * degree);
+            // The Bernstein ordinates of 4 x^2 - 4 x + 1 at this degree.
+            const double y = 4.0 * k * (k - 1) / (degree * (degree - 1.0)) - 4.0 * k / degree + 1.0;
+            bumped.Poles.push_back({x, y, 0.0});
+            flat.Poles.push_back({x, 0.0, 0.0});
+            bumpedPcurve.Poles.push_back({x, y});
+            flatPcurve.Poles.push_back({x, 0.0});
+        }
+        for (const double target : {1e-6, 0.5, 0.99}) {
+            CHECK_FALSE(CertifyDeviation(Curve{bumped}, xy, Curve2d{flatPcurve}, unit, target));
+            CHECK_FALSE(CertifyDeviation(Curve{flat}, xy, Curve2d{bumpedPcurve}, unit, target));
+        }
+        // The corner itself is no obstacle: the same spline on its own image,
+        // and the deviation with a little room.
+        CHECK(CertifyDeviation(Curve{bumped}, xy, Curve2d{bumpedPcurve}, unit, 1e-9));
+        const auto above = CertifyDeviation(Curve{bumped}, xy, Curve2d{flatPcurve}, unit, 1.5);
+        REQUIRE(above);
+        CHECK(above->Bound >= 1.0);
+    }
+}
+
+/// A pcurve that runs beyond a B-spline patch has no image there. With the
+/// patch flat, or the curve resting on its edge, a bound was certified all
+/// the same.
+TEST_CASE("a pcurve that leaves a B-spline patch is refused", "[surface][certify][regression]")
+{
+    const std::vector<double> edge{0.0, 0.0, 1.0, 1.0};
+    const Interval unit{0.0, 1.0};
+    const Surface flat{Stereon::BSplineSurface{
+        1,
+        1,
+        edge,
+        edge,
+        {{0.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {1.0, 0.0, 0.0}, {1.0, 1.0, 0.0}},
+        {}}};
+    const auto along = [&](const double from, const double to, const double v) {
+        return CertifyDeviation(Curve{Line{Point3{from, v, 0.0}, Vec3{to - from, 0.0, 0.0}}}, flat,
+                                Curve2d{Line2d{Point2{from, v}, Vec2{to - from, 0.0}}}, unit, 1e-6);
+    };
+    const auto refused = [](const auto& result) {
+        return !result && result.error().GetCode() == ErrorCode::InvalidInput;
+    };
+    // Up to the border, and along it, where rounding leaves the domain.
+    CHECK(along(0.0, 1.0, 0.5));
+    CHECK(along(0.0, 1.0, 1.0));
+    CHECK(along(1.0, 0.0, 0.0));
+    for (const double beyond : {1e-9, 0.1, 0.99}) {
+        CAPTURE(beyond);
+        CHECK(refused(along(0.0, 1.0 + beyond, 0.5)));
+        CHECK(refused(along(-beyond, 1.0, 0.5)));
+        CHECK(refused(along(0.0, 1.0, 1.0 + beyond)));
+    }
+    // Out and back in between the ends: a parabola over the border.
+    const Stereon::BSplineCurve2d arch{
+        2, {0.0, 0.0, 0.0, 1.0, 1.0, 1.0}, {{0.2, 0.5}, {0.5, 1.6}, {0.8, 0.5}}, {}};
+    const Stereon::BSplineCurve over{
+        2, arch.Knots, {{0.2, 0.5, 0.0}, {0.5, 1.6, 0.0}, {0.8, 0.5, 0.0}}, {}};
+    CHECK(refused(CertifyDeviation(Curve{over}, flat, Curve2d{arch}, unit, 1e-6)));
+    // The edge x = 1 of z = x^2, the pcurve running on past it.
+    const Surface curved{Stereon::BSplineSurface{2,
+                                                 1,
+                                                 {0.0, 0.0, 0.0, 1.0, 1.0, 1.0},
+                                                 edge,
+                                                 {{0.0, 0.0, 0.0},
+                                                  {0.0, 1.0, 0.0},
+                                                  {0.5, 0.0, 0.0},
+                                                  {0.5, 1.0, 0.0},
+                                                  {1.0, 0.0, 1.0},
+                                                  {1.0, 1.0, 1.0}},
+                                                 {}}};
+    CHECK(refused(CertifyDeviation(Curve{Line{Point3{1.0, 0.0, 1.0}, Vec3{0.0, 1.0, 0.0}}}, curved,
+                                   Curve2d{Line2d{Point2{1.0, 0.0}, Vec2{1.0, 1.0}}}, unit, 0.1)));
 }
 
 namespace {

@@ -64,7 +64,7 @@ struct IntervalScalar {
     // interval.
     friend IntervalScalar sin(const IntervalScalar& x);
     friend IntervalScalar cos(const IntervalScalar& x);
-    /// Over the non-negative part of the interval.
+    /// Over the non-negative part of the interval; [0, inf] when it has none.
     friend IntervalScalar sqrt(const IntervalScalar& x);
     /// The hyperbolic functions of a hyperbola's parameter.
     friend IntervalScalar sinh(const IntervalScalar& x);
@@ -112,13 +112,14 @@ struct DeviationCertificate {
 /// planes, cylinders, cones, spheres, tori, ellipsoids and B-spline
 /// surfaces, rational or not, as the surface; a rational B-spline curve or
 /// pcurve only when every weight is finite and positive. NotSupported
-/// otherwise. On a B-spline surface only the mean-value form is
-/// used, its derivatives enclosed by the hulls of the poles active over a
-/// parameter box, since the Taylor form needs a smoothness the surface may
-/// lack across its knot lines. InvalidInput
-/// for an empty or unbounded range or a target that is not finite and
-/// positive. CertificationFailed when the span budget runs out before every
-/// span is within the target, with the message naming the span and the
+/// otherwise. On a B-spline surface the Taylor form is used over a span
+/// whose pcurve stays within one knot span each way, where the surface is
+/// smooth, and the mean-value form alone elsewhere (ADR-0066); the
+/// derivatives are enclosed by the hulls of the poles active over a
+/// parameter box. InvalidInput for geometry with a value that is not finite,
+/// for a pcurve that leaves a B-spline surface's domain, for an empty or
+/// unbounded range or a target that is not finite and positive. CertificationFailed when the span
+/// budget runs out before every span is within the target, with the message naming the span and the
 /// bound it reached; nothing is sampled, so the failure is never a guess.
 [[nodiscard]] Result<DeviationCertificate> CertifyDeviation(const Curve& curve,
                                                             const Surface& surface,
