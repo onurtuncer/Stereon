@@ -9,7 +9,7 @@ Stereon is pre-alpha (Phase 0). No release is supported for production use yet. 
 | `main` | ✅ |
 | Anything else | ❌ |
 
-This table will be updated when the first release (v0.1) is published.
+The tagged releases, v0.1.0 and v0.2.0, receive no fixes of their own: take `main` or the next release.
 
 ## Scope
 

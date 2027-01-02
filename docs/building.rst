@@ -140,7 +140,7 @@ Each library is a CMake target ``stereon::<library>`` and a module
    include(FetchContent)
    FetchContent_Declare(stereon
        GIT_REPOSITORY https://github.com/onurtuncer/Stereon.git
-       GIT_TAG        v0.1.0)
+       GIT_TAG        v0.2.0)
    set(STEREON_BUILD_TESTS OFF CACHE BOOL "" FORCE)
    FetchContent_MakeAvailable(stereon)
 

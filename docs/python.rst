@@ -23,7 +23,7 @@ reports the kernel's version:
 
    >>> import stereon
    >>> stereon.__version__
-   '0.1.0'
+   '0.2.0'
 
 That is all it exports so far. The bindings of the geometry, topology and
 operation APIs are planned, following the rules below; until they exist,
