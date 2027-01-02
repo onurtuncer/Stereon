@@ -1712,9 +1712,11 @@ struct PrincipalAxis {
 /// direction lies in it: n . (sin a e(u) + cos a A) = 0, that is
 /// n_x cos u + n_y sin u = -cot a (n . A), with n_x and n_y the normal's
 /// components along the cone's X and Y axes. Two solutions, a double one
-/// within rounding of the tangent plane, or none but the apex.
+/// within rounding of the tangent plane or where the plane runs `along` a
+/// generator within the pair tolerance, or none but the apex.
 [[nodiscard]] Result<SurfaceSurfaceIntersection> ApexSection(const Pair& p, const Plane& plane,
-                                                             const Cone& cone, const Context& ctx)
+                                                             const Cone& cone, const bool along,
+                                                             const Context& ctx)
 {
     const Vec3 n = Normalized(Cross(plane.XAxis, plane.YAxis));
     const double nx = Dot(n, cone.XAxis);
@@ -1724,7 +1726,7 @@ struct PrincipalAxis {
     SurfaceSurfaceIntersection result;
     const double phi = std::atan2(ny, nx);
     const double gap = across - std::abs(target);
-    if (gap < -0x1p-40) {
+    if (gap < -0x1p-40 && !along) {
         const Point3 apex = Apex(cone);
         const Point2 onA = ProjectOnto(p.A, apex);
         const Point2 onB = ProjectOnto(p.B, apex);
@@ -1734,7 +1736,10 @@ struct PrincipalAxis {
         return result;
     }
     const bool tangent = gap <= 0x1p-40;
-    const double delta = tangent ? 0.0 : std::acos(std::clamp(target / across, -1.0, 1.0));
+    // The double solution is at phi or opposite it, by the target's sign:
+    // which of the two depends on the side the plane's normal points to.
+    const double cosine = tangent ? std::copysign(1.0, target) : target / across;
+    const double delta = std::acos(std::clamp(cosine, -1.0, 1.0));
     std::array<double, 2> angles{WrappedAngle(Sin(phi - delta), Cos(phi - delta)),
                                  WrappedAngle(Sin(phi + delta), Cos(phi + delta))};
     std::ranges::sort(angles);
@@ -1742,6 +1747,39 @@ struct PrincipalAxis {
         STEREON_TRY_VOID(AddGenerator(result, p, plane, cone, angles[k], tangent, ctx));
     }
     return result;
+}
+
+/// Whether all that a plane `offset` from the apex shares with the cone lies
+/// within the pair tolerance of the apex, the plane leaving every generator
+/// at a slope of `slope` or more: it meets none beyond offset / slope. A
+/// plane all but along a generator meets the cone far from the apex however
+/// near it passes, and the apex alone is then no answer.
+[[nodiscard]] bool OnlyNearApex(const double offset, const double slope, const double tolerance)
+{
+    return slope <= 0.0 || offset <= tolerance * slope;
+}
+
+/// The least slope of the cone's generators from the plane's direction,
+/// |n . g| over the generators g; zero where one lies along the plane.
+[[nodiscard]] double LeastSlope(const Plane& plane, const Cone& cone)
+{
+    const Vec3 n = Normalized(Cross(plane.XAxis, plane.YAxis));
+    const double across = std::hypot(Dot(n, cone.XAxis), Dot(n, cone.YAxis));
+    const double gap =
+        std::abs(Cos(cone.SemiAngle) * Dot(n, Axis(cone))) - std::abs(Sin(cone.SemiAngle)) * across;
+    return gap > 0x1p-40 * std::abs(Sin(cone.SemiAngle)) ? gap : 0.0;
+}
+
+/// Whether the plane, `offset` from the apex and at `slope` to its nearest
+/// generator, stays within the pair tolerance of that generator over the
+/// whole requested height: a touch along it, as one exactly along it is.
+[[nodiscard]] bool AlongGenerator(const double offset, const double slope, const Cone& cone,
+                                  const Interval& height, const double tolerance)
+{
+    const double vApex = -cone.Radius / Sin(cone.SemiAngle);
+    const double reach =
+        std::max(std::abs(height.GetLower() - vApex), std::abs(height.GetUpper() - vApex));
+    return offset + slope * reach <= tolerance;
 }
 
 /// The plane and the cone when the plane passes through the apex within the
@@ -1755,10 +1793,14 @@ struct PrincipalAxis {
         return std::optional<SurfaceSurfaceIntersection>{};
     }
     const Vec3 n = Normalized(Cross(plane->XAxis, plane->YAxis));
-    if (std::abs(Dot(Apex(*cone) - plane->Origin, n)) > p.Tolerance) {
+    const double offset = std::abs(Dot(Apex(*cone) - plane->Origin, n));
+    const double slope = LeastSlope(*plane, *cone);
+    const Box2& coneBox = IsPlane(p.A) ? p.BoxB : p.BoxA;
+    const bool along = AlongGenerator(offset, slope, *cone, coneBox.Y, p.Tolerance);
+    if (offset > p.Tolerance || (!along && !OnlyNearApex(offset, slope, p.Tolerance))) {
         return std::optional<SurfaceSurfaceIntersection>{};
     }
-    STEREON_TRY(SurfaceSurfaceIntersection result, ApexSection(p, *plane, *cone, ctx));
+    STEREON_TRY(SurfaceSurfaceIntersection result, ApexSection(p, *plane, *cone, along, ctx));
     return std::optional<SurfaceSurfaceIntersection>{std::move(result)};
 }
 

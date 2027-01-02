@@ -921,6 +921,21 @@ GraphCrossings(const Roles& r, const Frame2& f, const Corners& c)
     return true;
 }
 
+/// The largest magnitude in an interval.
+[[nodiscard]] double Magnitude(const Interval& i)
+{
+    return std::max(std::abs(i.GetLower()), std::abs(i.GetUpper()));
+}
+
+/// Whether a graph over u would run across the box within a small part of
+/// its range of u, f_v being small beside f_u: a ruling along v all but
+/// exactly. Its points would then not be told apart by u in doubles.
+[[nodiscard]] bool SteepOverU(const BoxValues& values, const Interval& u, const Interval& v)
+{
+    constexpr double Steep = 0x1p10;
+    return Magnitude(values.Fv) * Extent(v) * Steep < Magnitude(values.Fu) * Extent(u);
+}
+
 /// Tries to certify the box: a graph over u where f_v keeps its sign, over
 /// v where f_u does. True when its arcs, if any, joined the trace.
 [[nodiscard]] bool CertifyBox(const Roles& r, Trace& trace, const BoxValues& values,
@@ -932,7 +947,8 @@ GraphCrossings(const Roles& r, const Frame2& f, const Corners& c)
     if (!certain) {
         return false;
     }
-    for (const bool overU : {true, false}) {
+    const bool steep = SteepOverU(values, u, v);
+    for (const bool overU : {!steep, steep}) {
         if (Contains(overU ? values.Fv : values.Fu, 0.0)) {
             continue;
         }
@@ -955,12 +971,6 @@ constexpr int ContactDepth = 20;
 [[nodiscard]] double MidOf(const Interval& i)
 {
     return 0.5 * (i.GetLower() + i.GetUpper());
-}
-
-/// The largest magnitude in an interval.
-[[nodiscard]] double Magnitude(const Interval& i)
-{
-    return std::max(std::abs(i.GetLower()), std::abs(i.GetUpper()));
 }
 
 /// A critical point of f near `from`, by Newton's method on f's gradient:
@@ -2501,9 +2511,11 @@ struct PieceFit {
 /// loop as small. Dropped, it would leave an empty result claiming a
 /// separation there (ADR-0029); it is reported as a point of contact on
 /// the curve at its first point, bounded by the farthest corner of the
-/// enclosures in space of the boxes that hold its arcs (ArcBox).
+/// enclosures in space of the boxes that hold its arcs (ArcBox). A branch
+/// that may reach farther than the tolerance is no point: refused.
 [[nodiscard]] Result<IntersectionPoint> SliverPoint(const Roles& r, const Trace& t,
-                                                    const Chain& chain, const Point2& start)
+                                                    const Chain& chain, const Point2& start,
+                                                    const Context& ctx)
 {
     STEREON_TRY(const Point2 uv, OntoCurve(r, start));
     const Point3 x = PointAt(r.Carrier, uv);
@@ -2517,6 +2529,10 @@ struct PieceFit {
         bound = std::max(bound, std::hypot(farther(x.X, over.X.Value), farther(x.Y, over.Y.Value),
                                            farther(x.Z, over.Z.Value)));
     }
+    if (!(bound <= std::max(r.Tolerance, ctx.GetResolution()))) {
+        return Fail(ErrorCode::IntersectionFailed,
+                    "Intersect: a traced branch whose points are not told apart in doubles");
+    }
     return IntersectionPoint{x, uv, ProjectOnto(r.ImplicitGeometry, x), bound};
 }
 
@@ -2528,7 +2544,7 @@ struct PieceFit {
     const std::vector<Point2> samples = GuideOf(r, t, chain);
     STEREON_TRY(const std::optional<Guide> guide, GuideCurve(r, samples));
     if (!guide) {
-        STEREON_TRY(IntersectionPoint point, SliverPoint(r, t, chain, samples.front()));
+        STEREON_TRY(IntersectionPoint point, SliverPoint(r, t, chain, samples.front(), ctx));
         result.Points.push_back(point);
         return {};
     }

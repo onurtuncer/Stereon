@@ -107,7 +107,9 @@ The configurations:
   Retained arcs keep the cylinder-angle parameter and are certified against
   both surfaces. Isolated box contacts are retained as singleton ranges,
   consistent with clipped rulings; uncertain piece classification fails
-  with ``IntersectionFailed``. Partial ellipse clipping remains unsupported.
+  with ``IntersectionFailed``. An ellipse that the plane's box
+  cuts, or an axis within rounding of the plane, is left to the
+  parametric-implicit trace.
 - **Cylinder–cylinder, parallel axes:** two rulings, an external or
   internal tangent ruling (``SameSide``), a proved separation apart or
   nested, or an overlap, exact or declared: the surfaces' Hausdorff
