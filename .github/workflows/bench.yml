@@ -62,7 +62,7 @@ jobs:
               --benchmark_out="build/bench/attribution-$pair.json" \
               --benchmark_out_format=json
           done
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: analytic-attribution-${{ github.sha }}
           path: build/bench/attribution-*.json

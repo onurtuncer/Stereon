@@ -115,7 +115,7 @@ jobs:
           /opt/gcovr/bin/pip install -q gcovr==8.9
           echo "/opt/gcovr/bin" >> "$GITHUB_PATH"
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           pattern: coverage-shard-*
           path: coverage-shards
