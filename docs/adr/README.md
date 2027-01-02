@@ -36,7 +36,7 @@ Open questions that have to be researched before they can be decided live in [`d
 | [0018](0018-validity-checking.md) | Validity checking | 0 | Proposed |
 | [0019](0019-library-linking-packaging-and-abi.md) | Library linking, packaging and ABI policy | 0 | Proposed |
 | [0020](0020-cpp-c-abi-and-python-bindings.md) | C++ API, C ABI and Python bindings | 0 | Proposed |
-| [0021](0021-shape-derivatives.md) | Shape derivatives as an operation contract | 0 | Proposed |
+| [0021](0021-shape-derivatives.md) | Shape derivatives as an operation contract | 0 | Accepted in part |
 | [0022](0022-function-complexity.md) | Function complexity limits | 0 | Accepted |
 | [0023](0023-logging-and-journal-sinks.md) | Logging and journal sinks | 0 | Proposed |
 | [0024](0024-named-constants.md) | Named constants | 0 | Accepted |
@@ -60,7 +60,7 @@ Open questions that have to be researched before they can be decided live in [`d
 | [0042](0042-cpp26-contract-validation-responsibilities.md) | Assign C++26 contracts and kernel validation distinct responsibilities | 0 | Proposed |
 | [0043](0043-optional-performance-instrumentation.md) | Optional performance instrumentation and reproducible benchmarks | 0 | Proposed |
 | [0044](0044-brep-to-tri-dexel-conversion.md) | B-rep to tri-dexel conversion with bounded endpoints and explicit unresolved rays | 3–5 | Proposed |
-| [0045](0045-cppad-ad-backend.md) | CppAD as the automatic-differentiation backend | 0 | Proposed |
+| [0045](0045-cppad-ad-backend.md) | CppAD as the automatic-differentiation backend | 0 | Accepted |
 | [0046](0046-ownership-borrowing-and-pointer-lifetimes.md) | Explicit ownership, borrowing and pointer lifetimes | 0 | Proposed |
 | [0047](0047-numerical-operation-completion-and-publication.md) | Numerical operation completion and publication | 0–1 | Proposed |
 | [0048](0048-native-ellipsoid-surface.md) | A native ellipsoid surface, with exact decisions where its quadric allows them | 2 | Accepted |

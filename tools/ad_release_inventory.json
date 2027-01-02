@@ -146,6 +146,23 @@
         "intersect: sensitivity matrix: a B-spline surface's branches with every surface type",
         "intersect: sensitivity matrix: the unbounded line of two whole planes has no derivative"
       ]
+    },
+    {
+      "id": "planar_matrix",
+      "source": "tests/intersect/PlanarSensitivityMatrixTests.cpp",
+      "tests": [
+        "intersect: sensitivity matrix: every ordered pair of plane curve types"
+      ]
+    },
+    {
+      "id": "branch_nodes",
+      "source": "tests/intersect/NodeLinearizationTests.cpp",
+      "tests": [
+        "intersect: a sample at a node of two equal cylinders has no derivative",
+        "intersect: a sample at a transverse node of two B-spline surfaces has no derivative",
+        "intersect: two branch ends meeting at a seam are no node",
+        "intersect: Linearize on a whole result refuses what it cannot read"
+      ]
     }
   ]
 }

@@ -1,6 +1,6 @@
 # ADR-0045: CppAD as the automatic-differentiation backend
 
-- **Status:** Proposed
+- **Status:** Accepted (owner, 2027-01-01)
 - **Date:** 2026-10-28
 - **Owner:** Onur Tuncer
 - **Phase:** 0

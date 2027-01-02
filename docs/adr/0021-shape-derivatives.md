@@ -1,8 +1,9 @@
 # ADR-0021: Shape derivatives as an operation contract
 
-- **Status:** Proposed
+- **Status:** Accepted in part (2027-01-01): the contract and the products that v0.2 ships; the rest stays proposed
 - **Date:** 2026-10-11
 - **Revised:** 2026-11-03 (the implicit linearisation of intersections moves forward to v0.2, ahead of the generic SSI it must fit; see §9, stage 4)
+- **Accepted (in part):** 2027-01-01 by Onur Tuncer, in the AD review of v0.2. Accepted: sections 1 to 8, the contract; stage 1 of section 9; of its stage 4, the intersections and the closest approach; and the forward and reverse products that the capability catalogues declare at v0.2, `Eval` of a B-spline curve, `Intersect` and `ClosestApproach`. Still proposed: every other product of stages 2 and 3, area and volume derivatives among them, and of stage 4 the projections, moving trims and Boolean regimes. Section 10 is ADR-0063, accepted on its own.
 - **Owner:** Onur Tuncer
 - **Phase:** 0 (contract and stage 1, the foundation); stage 4's intersection linearisation at v0.2; the other stages staged below, shipped with shape sensitivities at v0.9
 - **Related:** ADR-0001, ADR-0002, ADR-0003, ADR-0004, ADR-0005, ADR-0006, ADR-0007, ADR-0008, ADR-0009, ADR-0010, ADR-0011, ADR-0013, ADR-0014, ADR-0019, ADR-0020
